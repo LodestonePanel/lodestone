@@ -49,6 +49,45 @@ pub enum PowerAction {
     Restart,
 }
 
+/// Server software, passed to the itzg image as `TYPE`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Software {
+    #[default]
+    Vanilla,
+    Paper,
+    Purpur,
+    Fabric,
+    Forge,
+    NeoForge,
+}
+
+impl Software {
+    /// Value stored in the database and returned by the API.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Vanilla => "vanilla",
+            Self::Paper => "paper",
+            Self::Purpur => "purpur",
+            Self::Fabric => "fabric",
+            Self::Forge => "forge",
+            Self::NeoForge => "neoforge",
+        }
+    }
+
+    /// The image's `TYPE` value.
+    fn image_type(self) -> &'static str {
+        match self {
+            Self::Vanilla => "VANILLA",
+            Self::Paper => "PAPER",
+            Self::Purpur => "PURPUR",
+            Self::Fabric => "FABRIC",
+            Self::Forge => "FORGE",
+            Self::NeoForge => "NEOFORGE",
+        }
+    }
+}
+
 /// Returned when another power action on the same container is still running.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PowerError {
@@ -128,6 +167,7 @@ impl Runtime {
         container: &str,
         host_port: u16,
         motd: &str,
+        software: Software,
         server_id: i64,
     ) -> Result<(), String> {
         let label = format!("granite.server-id={server_id}");
@@ -135,6 +175,7 @@ impl Runtime {
         let volume = format!("{container}-data:/data");
         let memory = format!("MEMORY={}", self.memory);
         let motd = format!("MOTD={motd}");
+        let server_type = format!("TYPE={}", software.image_type());
         let args = [
             "run",
             "--detach",
@@ -155,6 +196,8 @@ impl Runtime {
             &memory,
             "--env",
             &motd,
+            "--env",
+            &server_type,
             &self.image,
         ];
 
@@ -318,6 +361,28 @@ mod tests {
         assert_eq!(parse("\"stop\"").unwrap(), PowerAction::Stop);
         assert_eq!(parse("\"restart\"").unwrap(), PowerAction::Restart);
         assert!(parse("\"kill\"").is_err());
+    }
+
+    #[test]
+    fn parses_software() {
+        fn parse(json: &str) -> serde_json::Result<Software> {
+            serde_json::from_str(json)
+        }
+        assert_eq!(parse("\"paper\"").unwrap(), Software::Paper);
+        assert_eq!(parse("\"neoforge\"").unwrap(), Software::NeoForge);
+        assert!(parse("\"PAPER\"").is_err());
+        assert!(parse("\"bukkit\"").is_err());
+        for software in [
+            Software::Vanilla,
+            Software::Paper,
+            Software::Purpur,
+            Software::Fabric,
+            Software::Forge,
+            Software::NeoForge,
+        ] {
+            let json = format!("\"{}\"", software.as_str());
+            assert_eq!(parse(&json).unwrap(), software);
+        }
     }
 
     #[test]

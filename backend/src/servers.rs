@@ -25,7 +25,7 @@ use crate::{
         ApiError, User, UserSummary, bad_request, conflict, current_user, forbidden, internal,
         not_found,
     },
-    containers::{PowerAction, PowerError, strip_formatting},
+    containers::{PowerAction, PowerError, Software, strip_formatting},
 };
 
 const MAX_NAME_LENGTH: usize = 64;
@@ -33,6 +33,8 @@ const MAX_DESCRIPTION_LENGTH: usize = 500;
 const MAX_COMMAND_LENGTH: usize = 256;
 const LOG_TAIL_LINES: u32 = 500;
 const STATUS_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Ports below this need root on most hosts.
+const MIN_PORT: u16 = 1024;
 
 /// Base query for [`ServerRow`]; the argument is appended at compile time so the
 /// SQL stays a static string.
@@ -40,7 +42,8 @@ macro_rules! select_server {
     ($tail:literal) => {
         concat!(
             "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
-                    s.created_by, s.container_name, s.port, s.status, s.error, s.created_at
+                    s.created_by, s.container_name, s.port, s.software, s.status, s.error,
+                    s.created_at
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -58,6 +61,7 @@ struct ServerRow {
     created_by: i64,
     container_name: String,
     port: i64,
+    software: String,
     status: String,
     error: Option<String>,
     created_at: i64,
@@ -76,6 +80,7 @@ pub struct Server {
     description: String,
     owner: UserSummary,
     port: i64,
+    software: String,
     status: String,
     error: Option<String>,
     created_at: i64,
@@ -92,6 +97,7 @@ impl From<ServerRow> for Server {
                 username: row.owner_username,
             },
             port: row.port,
+            software: row.software,
             status: row.status,
             error: row.error,
             created_at: row.created_at,
@@ -128,9 +134,18 @@ pub struct CreateServerInput {
     description: String,
     /// Defaults to the signed-in user.
     owner_id: Option<i64>,
+    /// Host port for the game; the lowest free one when omitted.
+    port: Option<u16>,
+    #[serde(default)]
+    software: Software,
     /// The itzg image refuses to start unless the Minecraft EULA is accepted.
     #[serde(default)]
     accept_eula: bool,
+}
+
+#[derive(Serialize)]
+pub struct PortSuggestion {
+    port: u16,
 }
 
 fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
@@ -191,6 +206,43 @@ async fn next_free_port(state: &AppState) -> Result<u16, ApiError> {
     (state.runtime.port_base..=u16::MAX)
         .find(|port| !used.contains(&i64::from(*port)) && host_port_is_free(*port))
         .ok_or_else(|| internal("No free port is available for a new server."))
+}
+
+/// Check a port the user picked: in range, not taken by another Granite server
+/// and not in use by anything else on the host.
+async fn check_requested_port(state: &AppState, port: u16) -> Result<(), ApiError> {
+    if port < MIN_PORT {
+        return Err(bad_request(format!(
+            "Choose a port between {MIN_PORT} and 65535."
+        )));
+    }
+    let taken = sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE port = ?")
+        .bind(i64::from(port))
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| internal("Could not check the port."))?
+        .is_some();
+    if taken {
+        return Err(conflict(format!(
+            "Port {port} is already used by another server."
+        )));
+    }
+    if !host_port_is_free(port) {
+        return Err(conflict(format!(
+            "Port {port} is already in use on this machine."
+        )));
+    }
+    Ok(())
+}
+
+/// The port a new server gets when none is chosen.
+pub async fn suggest_port(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<PortSuggestion>, ApiError> {
+    current_user(&state.db, &jar).await?;
+    let port = next_free_port(&state).await?;
+    Ok(Json(PortSuggestion { port }))
 }
 
 async fn find_server(state: &AppState, id: i64, user: &User) -> Result<ServerRow, ApiError> {
@@ -350,16 +402,24 @@ pub async fn create_server(
         return Err(bad_request("The selected owner does not exist."));
     }
 
+    if let Some(port) = input.port {
+        check_requested_port(&state, port).await?;
+    }
+
     // Two concurrent creations can pick the same port; the UNIQUE constraint
-    // catches that and we simply try the next one.
+    // catches that and we simply try the next one (or report a chosen port).
     let mut created = None;
     for _ in 0..5 {
-        let port = next_free_port(&state).await?;
+        let port = match input.port {
+            Some(port) => port,
+            None => next_free_port(&state).await?,
+        };
         let container = format!("granite-mc-{:016x}", rand::random::<u64>());
 
         match sqlx::query(
-            "INSERT INTO servers (name, description, owner_id, created_by, container_name, port)
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO servers
+                 (name, description, owner_id, created_by, container_name, port, software)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&name)
         .bind(&description)
@@ -367,6 +427,7 @@ pub async fn create_server(
         .bind(user.id)
         .bind(&container)
         .bind(i64::from(port))
+        .bind(input.software.as_str())
         .execute(&state.db)
         .await
         {
@@ -374,7 +435,13 @@ pub async fn create_server(
                 created = Some((result.last_insert_rowid(), container, port));
                 break;
             }
-            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => continue,
+            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+                if input.port.is_some() {
+                    return Err(conflict(format!(
+                        "Port {port} is already used by another server."
+                    )));
+                }
+            }
             Err(_) => return Err(internal("Could not create the server.")),
         }
     }
@@ -385,7 +452,14 @@ pub async fn create_server(
 
     // Pulling the image can take minutes, so the container is created in the
     // background; the console reports progress via the server status.
-    tokio::spawn(provision(state.clone(), id, container, port, name));
+    tokio::spawn(provision(
+        state.clone(),
+        id,
+        container,
+        port,
+        name,
+        input.software,
+    ));
 
     let row = find_server(&state, id, &user).await?;
     Ok((
@@ -397,10 +471,17 @@ pub async fn create_server(
     ))
 }
 
-async fn provision(state: AppState, id: i64, container: String, port: u16, motd: String) {
+async fn provision(
+    state: AppState,
+    id: i64,
+    container: String,
+    port: u16,
+    motd: String,
+    software: Software,
+) {
     let result = state
         .runtime
-        .create_minecraft(&container, port, &motd, id)
+        .create_minecraft(&container, port, &motd, software, id)
         .await;
 
     let (status, error) = match result {

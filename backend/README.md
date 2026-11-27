@@ -34,10 +34,13 @@ A server is visible to its owner and to the user who created it. Others get `404
 | ------ | ---------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
 | `GET`  | `/v1/users`                  | —                                                           | `{ users: [{ id, username }] }`            |
 | `GET`  | `/v1/servers`                | —                                                           | `{ servers: [{ ...server, container_state? }] }` |
-| `POST` | `/v1/servers`                | `{ "name", "description"?, "owner_id"?, "accept_eula" }`    | `201 { server }` (owner defaults to you)   |
+| `GET`  | `/v1/servers/next-port`      | —                                                           | `{ port }` a new server would get          |
+| `POST` | `/v1/servers`                | `{ "name", "description"?, "owner_id"?, "port"?, "software"?, "accept_eula" }` | `201 { server }` (owner defaults to you)   |
 | `GET`  | `/v1/servers/{id}`           | —                                                           | `{ server, container_state? }`             |
 | `POST` | `/v1/servers/{id}/power`     | `{ "action": "start" \| "stop" \| "restart" }`              | `{ server, container_state? }` when done   |
 | `GET`  | `/v1/servers/{id}/console`   | WebSocket upgrade                                           | console stream, see below                  |
+
+**Creating a server.** `software` is one of `vanilla` (default), `paper`, `purpur`, `fabric`, `forge` or `neoforge` and is passed to the image as `TYPE`, always with the latest Minecraft version. `port` is the host port players join on (1024–65535); without it the lowest free port from `MC_PORT_BASE` is used. A chosen port that another server or another program on the host already uses gets `409`. Servers include `software` in every response.
 
 **Power actions** wait until the runtime is done. Stopping sends SIGTERM so the server saves its world and is killed only after 60 seconds; a stopped server stays stopped until it is started again. A second action on the same server while one is running gets `409`.
 
@@ -66,7 +69,7 @@ Uploads are streamed into a temporary file that only replaces the target once co
 | `CONTAINER_RUNTIME` | `podman`                                   | Container CLI (`docker` works too, e.g. for testing) |
 | `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest`   | Server image                                         |
 | `MC_MEMORY`         | `2G`                                       | Java heap per server (`MEMORY`)                      |
-| `MC_PORT_BASE`      | `25565`                                    | First host port; each server gets the next free one  |
+| `MC_PORT_BASE`      | `25565`                                    | First host port; servers without a chosen port get the next free one|
 | `MC_FILE_USER`      | `1000:1000`                                | `UID:GID` file operations run as (the image's `UID`/`GID`) |
 
 With rootless Podman, the user running the API must be able to run `podman` and publish the chosen ports (ports below 1024 need extra configuration).
