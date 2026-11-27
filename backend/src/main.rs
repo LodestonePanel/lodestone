@@ -1,8 +1,18 @@
 mod auth;
+mod containers;
 mod db;
+mod servers;
 
 use axum::{Json, Router, routing::get, routing::post};
 use serde::Serialize;
+use sqlx::SqlitePool;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: SqlitePool,
+    pub runtime: Arc<containers::Runtime>,
+}
 
 const DEFAULT_PORT: u16 = 3001;
 
@@ -13,7 +23,14 @@ struct HealthResponse {
 
 #[tokio::main]
 async fn main() {
-    let state = db::connect().await.expect("failed to initialize database");
+    let db = db::connect().await.expect("failed to initialize database");
+    let state = AppState {
+        db,
+        runtime: Arc::new(containers::Runtime::from_env()),
+    };
+    servers::recover_interrupted(&state)
+        .await
+        .expect("failed to recover interrupted servers");
 
     let app = Router::new()
         .route("/", get(root))
@@ -23,6 +40,13 @@ async fn main() {
         .route("/v1/auth/login", post(auth::login))
         .route("/v1/auth/logout", post(auth::logout))
         .route("/v1/auth/me", get(auth::me))
+        .route("/v1/users", get(auth::list_users))
+        .route(
+            "/v1/servers",
+            get(servers::list_servers).post(servers::create_server),
+        )
+        .route("/v1/servers/{id}", get(servers::get_server))
+        .route("/v1/servers/{id}/console", get(servers::console))
         .with_state(state);
 
     let port = std::env::var("PORT")
@@ -43,7 +67,7 @@ async fn main() {
 }
 
 async fn root() -> &'static str {
-    "Granite API is running. See /v1/auth/* for authentication endpoints."
+    "Granite API is running. See /v1/auth/* and /v1/servers/* for endpoints."
 }
 
 async fn health() -> Json<HealthResponse> {

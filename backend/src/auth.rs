@@ -15,7 +15,7 @@ use sqlx::{FromRow, SqlitePool};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::Duration as CookieDuration;
 
-use crate::db::AppState;
+use crate::AppState;
 
 pub const SESSION_COOKIE: &str = "granite_session";
 const SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24 * 7);
@@ -38,6 +38,18 @@ pub struct User {
     pub id: i64,
     pub email: String,
     pub username: String,
+}
+
+/// Public view of a user, safe to show to other signed-in users (no email).
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct UserSummary {
+    pub id: i64,
+    pub username: String,
+}
+
+#[derive(Serialize)]
+pub struct UsersResponse {
+    pub users: Vec<UserSummary>,
 }
 
 #[derive(Debug, FromRow)]
@@ -85,16 +97,24 @@ impl IntoResponse for ApiError {
     }
 }
 
-fn bad_request(message: impl Into<String>) -> ApiError {
+pub fn bad_request(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, message)
 }
 
-fn unauthorized() -> ApiError {
+pub fn unauthorized() -> ApiError {
     ApiError::new(StatusCode::UNAUTHORIZED, "Invalid or missing session.")
 }
 
-fn internal(message: impl Into<String>) -> ApiError {
+pub fn internal(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+}
+
+pub fn forbidden(message: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::FORBIDDEN, message)
+}
+
+pub fn not_found(message: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, message)
 }
 
 fn now() -> i64 {
@@ -283,4 +303,21 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> (CookieJar
 
     let jar = jar.remove(Cookie::from(SESSION_COOKIE));
     (jar, StatusCode::NO_CONTENT)
+}
+
+/// All registered users, used e.g. to pick a server owner.
+pub async fn list_users(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<UsersResponse>, ApiError> {
+    current_user(&state.db, &jar).await?;
+
+    let users = sqlx::query_as::<_, UserSummary>(
+        "SELECT id, username FROM users ORDER BY username COLLATE NOCASE",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| internal("Could not list users."))?;
+
+    Ok(Json(UsersResponse { users }))
 }

@@ -23,3 +23,30 @@ Sessions are opaque random tokens stored hashed in SQLite and sent in an `httpOn
 | `GET`  | `/v1/health`          | —                                           | `{"status":"ok"}`                         |
 
 Errors are JSON: `{ "error": "message" }`. Passwords must be at least 8 characters; usernames are 3-32 letters, numbers, or underscores.
+
+## Minecraft servers
+
+Servers run as [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) containers managed through the Podman CLI. Creation returns immediately with status `provisioning`; the image is pulled and the container started in the background, then the status becomes `ready` (or `failed` with an `error`). World data is kept in a named volume `<container>-data`.
+
+A server is visible to its owner and to the user who created it. Others get `404`.
+
+| Method | Path                         | Body                                                        | Response                                   |
+| ------ | ---------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
+| `GET`  | `/v1/users`                  | —                                                           | `{ users: [{ id, username }] }`            |
+| `GET`  | `/v1/servers`                | —                                                           | `{ servers: [...] }`                       |
+| `POST` | `/v1/servers`                | `{ "name", "description"?, "owner_id"?, "accept_eula" }`    | `201 { server }` (owner defaults to you)   |
+| `GET`  | `/v1/servers/{id}`           | —                                                           | `{ server, container_state? }`             |
+| `GET`  | `/v1/servers/{id}/console`   | WebSocket upgrade                                           | console stream, see below                  |
+
+**Console protocol** (JSON text frames). The server sends `{"type":"status","status","error"}` while the container is provisioned, then `{"type":"log","line"}` for the last 500 log lines and every new one, `{"type":"response","command","output","ok"}` for each command, and `{"type":"closed","reason"}` when the log stream ends. The client sends `{"type":"command","command":"list"}`. Commands go through the image's bundled `rcon-cli` and are serialized per container. Cross-origin handshakes are rejected.
+
+### Configuration
+
+| Variable            | Default                                    | Purpose                                              |
+| ------------------- | ------------------------------------------ | ---------------------------------------------------- |
+| `CONTAINER_RUNTIME` | `podman`                                   | Container CLI (`docker` works too, e.g. for testing) |
+| `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest`   | Server image                                         |
+| `MC_MEMORY`         | `2G`                                       | Java heap per server (`MEMORY`)                      |
+| `MC_PORT_BASE`      | `25565`                                    | First host port; each server gets the next free one  |
+
+With rootless Podman, the user running the API must be able to run `podman` and publish the chosen ports (ports below 1024 need extra configuration).

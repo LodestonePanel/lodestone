@@ -1,0 +1,671 @@
+//! Minecraft server management: create servers backed by itzg/minecraft-server
+//! containers and expose their console over a WebSocket.
+
+use axum::{
+    Json,
+    extract::{
+        Path, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode, header},
+    response::Response,
+};
+use axum_extra::extract::cookie::CookieJar;
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use std::{collections::HashSet, net::TcpListener, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    sync::mpsc,
+};
+
+use crate::{
+    AppState,
+    auth::{
+        ApiError, User, UserSummary, bad_request, current_user, forbidden, internal, not_found,
+    },
+    containers::strip_formatting,
+};
+
+const MAX_NAME_LENGTH: usize = 64;
+const MAX_DESCRIPTION_LENGTH: usize = 500;
+const MAX_COMMAND_LENGTH: usize = 256;
+const LOG_TAIL_LINES: u32 = 500;
+const STATUS_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Base query for [`ServerRow`]; the argument is appended at compile time so the
+/// SQL stays a static string.
+macro_rules! select_server {
+    ($tail:literal) => {
+        concat!(
+            "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
+                    s.created_by, s.container_name, s.port, s.status, s.error, s.created_at
+               FROM servers s
+               JOIN users o ON o.id = s.owner_id ",
+            $tail
+        )
+    };
+}
+
+#[derive(Debug, FromRow)]
+struct ServerRow {
+    id: i64,
+    name: String,
+    description: String,
+    owner_id: i64,
+    owner_username: String,
+    created_by: i64,
+    container_name: String,
+    port: i64,
+    status: String,
+    error: Option<String>,
+    created_at: i64,
+}
+
+impl ServerRow {
+    fn accessible_by(&self, user: &User) -> bool {
+        self.owner_id == user.id || self.created_by == user.id
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Server {
+    id: i64,
+    name: String,
+    description: String,
+    owner: UserSummary,
+    port: i64,
+    status: String,
+    error: Option<String>,
+    created_at: i64,
+}
+
+impl From<ServerRow> for Server {
+    fn from(row: ServerRow) -> Self {
+        Self {
+            id: row.id,
+            name: row.name,
+            description: row.description,
+            owner: UserSummary {
+                id: row.owner_id,
+                username: row.owner_username,
+            },
+            port: row.port,
+            status: row.status,
+            error: row.error,
+            created_at: row.created_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ServersResponse {
+    servers: Vec<Server>,
+}
+
+#[derive(Serialize)]
+pub struct ServerResponse {
+    server: Server,
+    /// Live container state (`running`, `exited`, …) when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    container_state: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateServerInput {
+    name: String,
+    #[serde(default)]
+    description: String,
+    /// Defaults to the signed-in user.
+    owner_id: Option<i64>,
+    /// The itzg image refuses to start unless the Minecraft EULA is accepted.
+    #[serde(default)]
+    accept_eula: bool,
+}
+
+fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
+    let name_length = name.chars().count();
+    if name_length == 0 || name_length > MAX_NAME_LENGTH {
+        return Err(bad_request(format!(
+            "Server name must be 1-{MAX_NAME_LENGTH} characters."
+        )));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(bad_request(
+            "Server name cannot contain control characters.",
+        ));
+    }
+    if description.chars().count() > MAX_DESCRIPTION_LENGTH {
+        return Err(bad_request(format!(
+            "Description can be at most {MAX_DESCRIPTION_LENGTH} characters."
+        )));
+    }
+    Ok(())
+}
+
+/// Normalize a console command (optional leading `/` removed) and reject input
+/// that `rcon-cli` or the server could misinterpret.
+fn normalize_command(input: &str) -> Result<String, &'static str> {
+    let trimmed = input.trim();
+    let command = trimmed.strip_prefix('/').unwrap_or(trimmed).trim();
+
+    if command.is_empty() {
+        return Err("Enter a command.");
+    }
+    if command.chars().count() > MAX_COMMAND_LENGTH {
+        return Err("Commands can be at most 256 characters.");
+    }
+    if command.chars().any(char::is_control) {
+        return Err("Commands cannot contain control characters.");
+    }
+    if command.starts_with('-') {
+        return Err("Commands cannot start with '-'.");
+    }
+    Ok(command.to_string())
+}
+
+fn host_port_is_free(port: u16) -> bool {
+    TcpListener::bind(("0.0.0.0", port)).is_ok()
+}
+
+/// Lowest port at or above the configured base that no Granite server uses and
+/// nothing else on the host is currently listening on.
+async fn next_free_port(state: &AppState) -> Result<u16, ApiError> {
+    let used: HashSet<i64> = sqlx::query_scalar::<_, i64>("SELECT port FROM servers")
+        .fetch_all(&state.db)
+        .await
+        .map_err(|_| internal("Could not allocate a port."))?
+        .into_iter()
+        .collect();
+
+    (state.runtime.port_base..=u16::MAX)
+        .find(|port| !used.contains(&i64::from(*port)) && host_port_is_free(*port))
+        .ok_or_else(|| internal("No free port is available for a new server."))
+}
+
+async fn find_server(state: &AppState, id: i64, user: &User) -> Result<ServerRow, ApiError> {
+    let row = sqlx::query_as::<_, ServerRow>(select_server!("WHERE s.id = ?"))
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| internal("Could not look up the server."))?;
+
+    // Servers the user cannot access are reported as missing, not forbidden, so
+    // their existence is not leaked.
+    match row {
+        Some(row) if row.accessible_by(user) => Ok(row),
+        _ => Err(not_found("Server not found.")),
+    }
+}
+
+pub async fn list_servers(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<ServersResponse>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+
+    let servers = sqlx::query_as::<_, ServerRow>(select_server!(
+        "WHERE s.owner_id = ? OR s.created_by = ? ORDER BY s.id DESC"
+    ))
+    .bind(user.id)
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| internal("Could not list servers."))?
+    .into_iter()
+    .map(Server::from)
+    .collect();
+
+    Ok(Json(ServersResponse { servers }))
+}
+
+pub async fn get_server(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+) -> Result<Json<ServerResponse>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let row = find_server(&state, id, &user).await?;
+
+    let container_state = if row.status == "ready" {
+        state.runtime.state(&row.container_name).await
+    } else {
+        None
+    };
+
+    Ok(Json(ServerResponse {
+        server: row.into(),
+        container_state,
+    }))
+}
+
+pub async fn create_server(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(input): Json<CreateServerInput>,
+) -> Result<(StatusCode, Json<ServerResponse>), ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+
+    let name = input.name.trim().to_string();
+    let description = input.description.trim().to_string();
+    validate_server(&name, &description)?;
+
+    if !input.accept_eula {
+        return Err(bad_request(
+            "You must accept the Minecraft EULA to create a server.",
+        ));
+    }
+
+    let owner_id = input.owner_id.unwrap_or(user.id);
+    let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = ?")
+        .bind(owner_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| internal("Could not look up the owner."))?
+        .is_some();
+    if !owner_exists {
+        return Err(bad_request("The selected owner does not exist."));
+    }
+
+    // Two concurrent creations can pick the same port; the UNIQUE constraint
+    // catches that and we simply try the next one.
+    let mut created = None;
+    for _ in 0..5 {
+        let port = next_free_port(&state).await?;
+        let container = format!("granite-mc-{:016x}", rand::random::<u64>());
+
+        match sqlx::query(
+            "INSERT INTO servers (name, description, owner_id, created_by, container_name, port)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&name)
+        .bind(&description)
+        .bind(owner_id)
+        .bind(user.id)
+        .bind(&container)
+        .bind(i64::from(port))
+        .execute(&state.db)
+        .await
+        {
+            Ok(result) => {
+                created = Some((result.last_insert_rowid(), container, port));
+                break;
+            }
+            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => continue,
+            Err(_) => return Err(internal("Could not create the server.")),
+        }
+    }
+
+    let Some((id, container, port)) = created else {
+        return Err(internal("Could not allocate a port for the server."));
+    };
+
+    // Pulling the image can take minutes, so the container is created in the
+    // background; the console reports progress via the server status.
+    tokio::spawn(provision(state.clone(), id, container, port, name));
+
+    let row = find_server(&state, id, &user).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ServerResponse {
+            server: row.into(),
+            container_state: None,
+        }),
+    ))
+}
+
+async fn provision(state: AppState, id: i64, container: String, port: u16, motd: String) {
+    let result = state
+        .runtime
+        .create_minecraft(&container, port, &motd, id)
+        .await;
+
+    let (status, error) = match result {
+        Ok(()) => ("ready", None),
+        Err(error) => {
+            eprintln!("Failed to create container {container}: {error}");
+            ("failed", Some(error))
+        }
+    };
+
+    if let Err(error) = sqlx::query("UPDATE servers SET status = ?, error = ? WHERE id = ?")
+        .bind(status)
+        .bind(error)
+        .bind(id)
+        .execute(&state.db)
+        .await
+    {
+        eprintln!("Failed to store status of server {id}: {error}");
+    }
+}
+
+/// Provisioning runs in background tasks, so servers still marked as in progress
+/// at startup were interrupted. Keep the ones whose container exists anyway.
+pub async fn recover_interrupted(state: &AppState) -> Result<(), sqlx::Error> {
+    let pending: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, container_name FROM servers WHERE status = 'provisioning'")
+            .fetch_all(&state.db)
+            .await?;
+
+    for (id, container) in pending {
+        let (status, error) = match state.runtime.state(&container).await {
+            Some(_) => ("ready", None),
+            None => ("failed", Some("Interrupted by an API restart.")),
+        };
+        sqlx::query("UPDATE servers SET status = ?, error = ? WHERE id = ?")
+            .bind(status)
+            .bind(error)
+            .bind(id)
+            .execute(&state.db)
+            .await?;
+    }
+
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Console
+// ---------------------------------------------------------------------------
+
+/// Messages sent to the browser.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ConsoleEvent {
+    Status {
+        status: String,
+        error: Option<String>,
+    },
+    Log {
+        line: String,
+    },
+    Response {
+        command: String,
+        output: String,
+        ok: bool,
+    },
+    Closed {
+        reason: String,
+    },
+}
+
+/// Messages received from the browser.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ConsoleRequest {
+    Command { command: String },
+}
+
+/// Reject WebSocket handshakes started by other sites. Browsers always send
+/// `Origin`; it must match the host the page was served from (the Next.js
+/// rewrite forwards that as `X-Forwarded-Host`).
+fn origin_allowed(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        // Non-browser clients; they still need a valid session cookie.
+        return true;
+    };
+    let origin_host = origin
+        .split_once("://")
+        .map_or(origin, |(_, rest)| rest)
+        .trim_end_matches('/');
+
+    ["x-forwarded-host", "host"]
+        .iter()
+        .filter_map(|name| headers.get(*name).and_then(|v| v.to_str().ok()))
+        .any(|host| host.eq_ignore_ascii_case(origin_host))
+}
+
+pub async fn console(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    if !origin_allowed(&headers) {
+        return Err(forbidden("Cross-origin console access is not allowed."));
+    }
+
+    let user = current_user(&state.db, &jar).await?;
+    let server = find_server(&state, id, &user).await?;
+
+    Ok(ws.on_upgrade(move |socket| run_console(state, server.id, server.container_name, socket)))
+}
+
+async fn send(socket: &mut WebSocket, event: ConsoleEvent) -> bool {
+    match serde_json::to_string(&event) {
+        Ok(text) => socket.send(Message::Text(text.into())).await.is_ok(),
+        Err(_) => false,
+    }
+}
+
+async fn run_console(state: AppState, id: i64, container: String, mut socket: WebSocket) {
+    if !wait_until_ready(&state, id, &mut socket).await {
+        let _ = socket.send(Message::Close(None)).await;
+        return;
+    }
+
+    let mut child = match state.runtime.follow_logs(&container, LOG_TAIL_LINES) {
+        Ok(child) => child,
+        Err(error) => {
+            send(
+                &mut socket,
+                ConsoleEvent::Closed {
+                    reason: format!("Could not read the server log: {error}"),
+                },
+            )
+            .await;
+            return;
+        }
+    };
+
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        return;
+    };
+    let mut stdout = BufReader::new(stdout).lines();
+    let mut stderr = BufReader::new(stderr).lines();
+    let (mut stdout_open, mut stderr_open) = (true, true);
+
+    // Command responses arrive from spawned tasks so a slow command never
+    // blocks the log stream.
+    let (responses_tx, mut responses) = mpsc::channel::<ConsoleEvent>(16);
+
+    while stdout_open || stderr_open {
+        let event = tokio::select! {
+            line = stdout.next_line(), if stdout_open => match line {
+                Ok(Some(line)) => Some(ConsoleEvent::Log { line: strip_formatting(&line) }),
+                _ => { stdout_open = false; None }
+            },
+            line = stderr.next_line(), if stderr_open => match line {
+                Ok(Some(line)) => Some(ConsoleEvent::Log { line: strip_formatting(&line) }),
+                _ => { stderr_open = false; None }
+            },
+            Some(response) = responses.recv() => Some(response),
+            message = socket.recv() => match message {
+                Some(Ok(Message::Text(text))) => {
+                    handle_request(&state, &container, &text, &responses_tx);
+                    None
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => None,
+            },
+        };
+
+        if let Some(event) = event
+            && !send(&mut socket, event).await
+        {
+            return;
+        }
+    }
+
+    send(
+        &mut socket,
+        ConsoleEvent::Closed {
+            reason: "The log stream ended. The server is probably stopped.".to_string(),
+        },
+    )
+    .await;
+}
+
+/// Report the provisioning status until the container exists. Returns `false`
+/// if the console should close (creation failed or the client left).
+async fn wait_until_ready(state: &AppState, id: i64, socket: &mut WebSocket) -> bool {
+    let mut last_status: Option<String> = None;
+
+    loop {
+        let row: Option<(String, Option<String>)> =
+            match sqlx::query_as("SELECT status, error FROM servers WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&state.db)
+                .await
+            {
+                Ok(row) => row,
+                Err(_) => return false,
+            };
+
+        let Some((status, error)) = row else {
+            send(
+                socket,
+                ConsoleEvent::Closed {
+                    reason: "The server no longer exists.".to_string(),
+                },
+            )
+            .await;
+            return false;
+        };
+
+        if last_status.as_deref() != Some(status.as_str()) {
+            let event = ConsoleEvent::Status {
+                status: status.clone(),
+                error,
+            };
+            if !send(socket, event).await {
+                return false;
+            }
+        }
+
+        match status.as_str() {
+            "ready" => return true,
+            "provisioning" => {}
+            _ => return false,
+        }
+        last_status = Some(status);
+
+        tokio::select! {
+            () = tokio::time::sleep(STATUS_POLL_INTERVAL) => {}
+            message = socket.recv() => match message {
+                Some(Ok(Message::Text(_))) => {
+                    let event = ConsoleEvent::Response {
+                        command: String::new(),
+                        output: "The server is still being created. Try again in a moment.".to_string(),
+                        ok: false,
+                    };
+                    if !send(socket, event).await {
+                        return false;
+                    }
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return false,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
+fn handle_request(
+    state: &AppState,
+    container: &str,
+    text: &str,
+    responses: &mpsc::Sender<ConsoleEvent>,
+) {
+    let responses = responses.clone();
+
+    let command = match serde_json::from_str::<ConsoleRequest>(text) {
+        Ok(ConsoleRequest::Command { command }) => command,
+        Err(_) => {
+            let _ = responses.try_send(ConsoleEvent::Response {
+                command: String::new(),
+                output: "Malformed console message.".to_string(),
+                ok: false,
+            });
+            return;
+        }
+    };
+
+    let command = match normalize_command(&command) {
+        Ok(command) => command,
+        Err(message) => {
+            let _ = responses.try_send(ConsoleEvent::Response {
+                command,
+                output: message.to_string(),
+                ok: false,
+            });
+            return;
+        }
+    };
+
+    let runtime = state.runtime.clone();
+    let container = container.to_string();
+    tokio::spawn(async move {
+        let event = match runtime.rcon(&container, &command).await {
+            Ok(output) => ConsoleEvent::Response {
+                command,
+                output: strip_formatting(&output),
+                ok: true,
+            },
+            Err(error) => ConsoleEvent::Response {
+                command,
+                output: strip_formatting(&error),
+                ok: false,
+            },
+        };
+        let _ = responses.send(event).await;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn normalizes_commands() {
+        assert_eq!(normalize_command("  /list "), Ok("list".to_string()));
+        assert_eq!(normalize_command("say hello"), Ok("say hello".to_string()));
+        assert!(normalize_command("   ").is_err());
+        assert!(normalize_command("/").is_err());
+        assert!(normalize_command("say a\nstop").is_err());
+        assert!(normalize_command("--help").is_err());
+        assert!(normalize_command(&"a".repeat(MAX_COMMAND_LENGTH + 1)).is_err());
+    }
+
+    #[test]
+    fn validates_servers() {
+        assert!(validate_server("Survival", "").is_ok());
+        assert!(validate_server("", "").is_err());
+        assert!(validate_server(&"a".repeat(MAX_NAME_LENGTH + 1), "").is_err());
+        assert!(validate_server("Bad\u{0}name", "").is_err());
+        assert!(validate_server("ok", &"a".repeat(MAX_DESCRIPTION_LENGTH + 1)).is_err());
+    }
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.insert(*name, HeaderValue::from_static(value));
+        }
+        map
+    }
+
+    #[test]
+    fn checks_websocket_origin() {
+        assert!(origin_allowed(&headers(&[("host", "localhost:3001")])));
+        assert!(origin_allowed(&headers(&[
+            ("origin", "http://localhost:3000"),
+            ("host", "localhost:3001"),
+            ("x-forwarded-host", "localhost:3000"),
+        ])));
+        assert!(!origin_allowed(&headers(&[
+            ("origin", "https://evil.example"),
+            ("host", "localhost:3001"),
+            ("x-forwarded-host", "localhost:3000"),
+        ])));
+    }
+}

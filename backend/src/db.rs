@@ -1,13 +1,8 @@
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 use std::{fs, str::FromStr};
 
-#[derive(Clone)]
-pub struct AppState {
-    pub db: SqlitePool,
-}
-
 /// Open (and create if needed) the SQLite database, then apply bundled migrations.
-pub async fn connect() -> Result<AppState, Box<dyn std::error::Error + Send + Sync>> {
+pub async fn connect() -> Result<SqlitePool, Box<dyn std::error::Error + Send + Sync>> {
     fs::create_dir_all("data")?;
 
     let url =
@@ -20,5 +15,5 @@ pub async fn connect() -> Result<AppState, Box<dyn std::error::Error + Send + Sy
 
     sqlx::migrate!("./migrations").run(&db).await?;
 
-    Ok(AppState { db })
+    Ok(db)
 }

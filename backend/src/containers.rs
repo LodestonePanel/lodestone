@@ -1,0 +1,231 @@
+//! Thin wrapper around the Podman CLI used to run itzg/minecraft-server containers.
+//!
+//! Every call passes arguments directly to the binary (never through a shell), so
+//! user-provided values such as the server name cannot inject extra arguments.
+//! The binary is configurable via `CONTAINER_RUNTIME` (default `podman`); the
+//! Docker CLI is argument-compatible for everything used here.
+
+use std::{
+    collections::HashMap,
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::process::{Child, Command};
+
+const DEFAULT_IMAGE: &str = "docker.io/itzg/minecraft-server:latest";
+const DEFAULT_PORT_BASE: u16 = 25565;
+const DEFAULT_MEMORY: &str = "2G";
+const RCON_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_ERROR_LENGTH: usize = 1000;
+
+#[derive(Debug)]
+pub struct Runtime {
+    binary: String,
+    image: String,
+    memory: String,
+    pub port_base: u16,
+    /// Minecraft collects RCON output in one buffer shared by all connections,
+    /// so concurrent commands can receive each other's responses. Commands are
+    /// therefore serialized per container.
+    rcon_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl Runtime {
+    pub fn from_env() -> Self {
+        let env = |key: &str, default: &str| {
+            std::env::var(key)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| default.to_string())
+        };
+
+        Self {
+            binary: env("CONTAINER_RUNTIME", "podman"),
+            image: env("MC_IMAGE", DEFAULT_IMAGE),
+            memory: env("MC_MEMORY", DEFAULT_MEMORY),
+            port_base: std::env::var("MC_PORT_BASE")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(DEFAULT_PORT_BASE),
+            rcon_locks: Mutex::default(),
+        }
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.binary);
+        command.stdin(Stdio::null()).kill_on_drop(true);
+        command
+    }
+
+    /// Run the runtime with `args`, returning stdout on success and a readable
+    /// error (stderr, or the spawn error) on failure.
+    async fn run_checked(&self, args: &[&str]) -> Result<String, String> {
+        let output = self
+            .command()
+            .args(args)
+            .output()
+            .await
+            .map_err(|error| format!("Could not run `{}`: {error}", self.binary))?;
+
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let message = stderr.trim();
+            Err(truncate(if message.is_empty() {
+                "The container runtime exited with an error."
+            } else {
+                message
+            }))
+        }
+    }
+
+    /// Create and start a Minecraft server container (pulling the image if needed).
+    /// World data lives in a named volume so it survives container re-creation.
+    pub async fn create_minecraft(
+        &self,
+        container: &str,
+        host_port: u16,
+        motd: &str,
+        server_id: i64,
+    ) -> Result<(), String> {
+        let label = format!("granite.server-id={server_id}");
+        let publish = format!("{host_port}:25565");
+        let volume = format!("{container}-data:/data");
+        let memory = format!("MEMORY={}", self.memory);
+        let motd = format!("MOTD={motd}");
+        let args = [
+            "run",
+            "--detach",
+            "--pull=missing",
+            "--name",
+            container,
+            "--label",
+            &label,
+            "--restart",
+            "unless-stopped",
+            "--publish",
+            &publish,
+            "--volume",
+            &volume,
+            "--env",
+            "EULA=TRUE",
+            "--env",
+            &memory,
+            "--env",
+            &motd,
+            &self.image,
+        ];
+
+        self.run_checked(&args).await.map(|_| ())
+    }
+
+    /// The container's current state (`running`, `exited`, …), or `None` if it
+    /// does not exist or the runtime is unavailable.
+    pub async fn state(&self, container: &str) -> Option<String> {
+        self.run_checked(&["inspect", "--format", "{{.State.Status}}", container])
+            .await
+            .ok()
+            .map(|output| output.trim().to_string())
+            .filter(|state| !state.is_empty())
+    }
+
+    /// Follow the container log, starting with the last `tail` lines. The child is
+    /// killed when dropped, so the stream ends with the console connection.
+    pub fn follow_logs(&self, container: &str, tail: u32) -> std::io::Result<Child> {
+        self.command()
+            .args(["logs", "--follow", "--tail", &tail.to_string(), container])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    }
+
+    /// Send a console command through the image's bundled `rcon-cli` and return
+    /// its response.
+    pub async fn rcon(&self, container: &str, command: &str) -> Result<String, String> {
+        let lock = self
+            .rcon_locks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(container.to_string())
+            .or_default()
+            .clone();
+        let _guard = lock.lock().await;
+
+        let args = ["exec", container, "rcon-cli", command];
+        match tokio::time::timeout(RCON_TIMEOUT, self.run_checked(&args)).await {
+            Ok(result) => result.map(|output| output.trim_end().to_string()),
+            Err(_) => Err("The server did not answer in time.".to_string()),
+        }
+    }
+}
+
+fn truncate(message: &str) -> String {
+    if message.chars().count() <= MAX_ERROR_LENGTH {
+        message.to_string()
+    } else {
+        let mut short: String = message.chars().take(MAX_ERROR_LENGTH).collect();
+        short.push('…');
+        short
+    }
+}
+
+/// Remove ANSI escape sequences and Minecraft `§` formatting codes so the
+/// console can render plain text.
+pub fn strip_formatting(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\u{1b}' => {
+                // CSI sequence: ESC [ params… final-byte (0x40..=0x7e)
+                if chars.peek() == Some(&'[') {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&next) {
+                            break;
+                        }
+                    }
+                } else {
+                    chars.next();
+                }
+            }
+            '§' => {
+                chars.next();
+            }
+            '\r' => {}
+            _ => output.push(ch),
+        }
+    }
+
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_ansi_and_minecraft_codes() {
+        assert_eq!(
+            strip_formatting("\u{1b}[0;32m[Server] §aHello§r world\u{1b}[m\r"),
+            "[Server] Hello world"
+        );
+    }
+
+    #[test]
+    fn keeps_plain_text() {
+        assert_eq!(
+            strip_formatting("There are 0 of a max of 20 players online"),
+            "There are 0 of a max of 20 players online"
+        );
+    }
+
+    #[test]
+    fn truncates_long_errors() {
+        let long = "x".repeat(MAX_ERROR_LENGTH + 10);
+        assert_eq!(truncate(&long).chars().count(), MAX_ERROR_LENGTH + 1);
+    }
+}
