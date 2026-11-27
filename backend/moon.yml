@@ -15,6 +15,7 @@ tasks:
     inputs:
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'migrations/**/*'
       - 'src/**/*'
 
   build:
@@ -23,6 +24,7 @@ tasks:
     inputs:
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'migrations/**/*'
       - 'src/**/*'
     outputs:
       - 'target/debug/granite-backend'

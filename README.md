@@ -2,12 +2,12 @@
 
 A [moonrepo](https://moonrepo.dev/) monorepo with two independently configured projects:
 
-| Project                            | Stack                                                                                  |
-| ---------------------------------- | -------------------------------------------------------------------------------------- |
-| [`backend/`](./backend)            | Rust API built with [axum](https://github.com/tokio-rs/axum)                           |
-| [`frontend/`](./frontend)          | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS, Biome, React Compiler, Cache Components, `@/*` alias) |
+| Project                   | Stack                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| [`backend/`](./backend)   | Rust axum API with SQLite (sqlx), Argon2id passwords, cookie sessions                   |
+| [`frontend/`](./frontend) | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS, Biome, React Compiler, Cache Components, `@/*` alias) |
 
-The projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolchains and tasks are configured in [`.moon/toolchains.yml`](./.moon/toolchains.yml) and each project's `moon.yml`. The `frontend:dev` task waits on `backend:dev`, so one target starts the whole stack.
+The projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolchains and tasks live in [`.moon/toolchains.yml`](./.moon/toolchains.yml) and each project's `moon.yml`. The `frontend:dev` task waits on `backend:dev`, so one target starts the whole stack.
 
 ## Requirements
 
@@ -16,25 +16,17 @@ The projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); t
 
 ## Getting started
 
-Install moon if needed:
-
 ```bash
 curl -fsSL https://moonrepo.dev/install/moon.sh | bash
 source "$HOME/.moon/bin/env"
-```
-
-Run both servers (frontend at `http://localhost:3000`, API at `http://localhost:3001`):
-
-```bash
 moon run frontend:dev
 ```
 
-Or run a single project:
+Frontend: `http://localhost:3000` — API: `http://localhost:3001`.
 
-```bash
-moon run backend:dev
-moon run frontend:dev
-```
+Routes: `/` (landing), `/login`, `/register`, `/dashboard`. The dashboard is protected: a proxy redirects visitors without a session cookie, and the page's data access layer validates the session against `GET /v1/auth/me` before rendering any user data.
+
+The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. Override the backend origin with the `API_URL` environment variable. The database is created at `backend/data/granite.db` on first start; override with `DATABASE_URL`.
 
 ## Common tasks
 
@@ -49,10 +41,6 @@ moon query projects          # inspect the project graph
 
 Individual targets are `backend:{dev,build,check,test,format,lint}` and `frontend:{dev,build,lint,format,typecheck}`.
 
-## API endpoints
+## API
 
-| Method | Path           | Response                                            |
-| ------ | -------------- | --------------------------------------------------- |
-| `GET`  | `/`            | `Granite API is running.`                           |
-| `GET`  | `/health`      | `{"status":"ok"}`                                   |
-| `GET`  | `/api/message` | `{"message":"Hello from the Rust backend."}`        |
+See [`backend/README.md`](./backend/README.md) for the full `/v1/auth/*` endpoint table.
