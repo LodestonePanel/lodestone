@@ -19,7 +19,7 @@ The projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); t
 ```bash
 curl -fsSL https://moonrepo.dev/install/moon.sh | bash
 source "$HOME/.moon/bin/env"
-moon run frontend:dev
+moon run root:all
 ```
 
 Frontend: `http://localhost:3000` — API: `http://localhost:3001`.
@@ -31,7 +31,7 @@ The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://local
 ## Common tasks
 
 ```bash
-moon run root:all            # run every check, test, and build
+moon run root:check          # run every check, test, and build
 moon run :build              # build both projects
 moon run :lint               # clippy + Biome
 moon run :check              # type-check both projects
@@ -40,7 +40,7 @@ moon run frontend:typecheck
 moon query projects          # inspect the project graph
 ```
 
-The `all` task is defined on the root project in [`moon.yml`](./moon.yml); it fans out to backend lint/check/test/build and frontend lint/typecheck/build. Formatting tasks are intentionally excluded because they modify files.
+The root project in [`moon.yml`](./moon.yml) defines two convenience tasks: `root:all` starts the full stack (both dev servers) and keeps it running until you stop it, while `root:check` runs backend lint/check/test/build and frontend lint/typecheck/build. Formatting tasks are intentionally excluded from `check` because they modify files.
 
 Individual targets are `backend:{dev,build,check,test,format,lint}` and `frontend:{dev,build,lint,format,typecheck}`.
 

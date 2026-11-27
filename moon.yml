@@ -2,6 +2,19 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 
 tasks:
   all:
+    description: 'Start the full stack (API + web) and keep it running'
+    command: 'noop'
+    inputs: []
+    options:
+      cache: false
+      runInCI: false
+    deps:
+      - target: 'backend:dev'
+        type: 'wait'
+      - target: 'frontend:dev'
+        type: 'wait'
+
+  check:
     description: 'Run every check, test, and build in the workspace'
     command: 'noop'
     inputs: []
