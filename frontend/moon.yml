@@ -11,13 +11,13 @@ project:
 tasks:
   dev:
     description: 'Run the Next.js dev server (also starts the API)'
-    command: 'npm run dev'
+    command: 'pnpm run dev'
     deps:
       - target: 'backend:dev'
         type: 'wait'
     inputs:
       - 'package.json'
-      - 'package-lock.json'
+      - 'pnpm-lock.yaml'
       - 'next.config.ts'
       - 'tsconfig.json'
       - 'src/**/*'
@@ -25,10 +25,10 @@ tasks:
 
   build:
     description: 'Build the Next.js app'
-    command: 'npm run build'
+    command: 'pnpm run build'
     inputs:
       - 'package.json'
-      - 'package-lock.json'
+      - 'pnpm-lock.yaml'
       - 'next.config.ts'
       - 'tsconfig.json'
       - 'src/**/*'
@@ -39,12 +39,12 @@ tasks:
 
   lint:
     description: 'Check sources with Biome'
-    command: 'npm run lint'
+    command: 'pnpm run lint'
 
   format:
     description: 'Format sources with Biome'
-    command: 'npm run format'
+    command: 'pnpm run format'
 
   typecheck:
     description: 'Type-check with TypeScript'
-    command: 'npx tsc --noEmit'
+    command: 'pnpm exec tsc --noEmit'

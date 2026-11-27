@@ -1,8 +1,8 @@
 $schema: 'https://moonrepo.dev/schemas/toolchains.json'
 
 javascript:
-  packageManager: 'npm'
+  packageManager: 'pnpm'
 
 node: {}
-npm: {}
+pnpm: {}
 rust: {}

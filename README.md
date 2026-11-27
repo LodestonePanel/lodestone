@@ -12,7 +12,7 @@ The projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); t
 ## Requirements
 
 - [`moon`](https://moonrepo.dev/docs/install) on your `PATH`
-- Rust (`cargo`) and Node.js with npm — versions are read from your `PATH`, moon does not download toolchains
+- Rust (`cargo`) and Node.js with pnpm — versions are read from your `PATH`, moon does not download toolchains
 
 ## Getting started
 
