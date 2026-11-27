@@ -1,8 +1,20 @@
 "use client";
 
+import { Loader2Icon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { Brand } from "@/components/brand";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import type { AuthResponse } from "@/lib/types";
 
 type AuthMode = "login" | "register";
@@ -52,91 +64,103 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-6 py-12 dark:bg-black">
-      <div className="w-full max-w-sm rounded-2xl border border-black/10 bg-white p-8 shadow-sm dark:border-white/10 dark:bg-zinc-900">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-          {isRegister ? "Create an account" : "Welcome back"}
-        </h1>
-        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-          {isRegister
-            ? "Sign up to access your dashboard."
-            : "Sign in to access your dashboard."}
-        </p>
-
-        <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-4">
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            Email
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="rounded-lg border border-black/15 bg-white px-3 py-2 text-base outline-none focus:border-zinc-900 dark:border-white/15 dark:bg-black dark:focus:border-white"
-            />
-          </label>
-
-          {isRegister && (
-            <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              Username
-              <input
-                type="text"
+    <main className="flex min-h-screen flex-col items-center justify-center gap-6 px-4 py-12">
+      <Brand />
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle className="text-xl">
+            {isRegister ? "Create your account" : "Welcome back"}
+          </CardTitle>
+          <CardDescription>
+            {isRegister
+              ? "You can create servers right after signing up."
+              : "Sign in to manage your servers."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="grid gap-5">
+            <div className="grid gap-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
                 required
-                minLength={3}
-                maxLength={32}
-                autoComplete="username"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                className="rounded-lg border border-black/15 bg-white px-3 py-2 text-base outline-none focus:border-zinc-900 dark:border-white/15 dark:bg-black dark:focus:border-white"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className="h-10 text-base sm:text-sm"
               />
-            </label>
-          )}
+            </div>
 
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            Password
-            <input
-              type="password"
-              required
-              minLength={8}
-              autoComplete={isRegister ? "new-password" : "current-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="rounded-lg border border-black/15 bg-white px-3 py-2 text-base outline-none focus:border-zinc-900 dark:border-white/15 dark:bg-black dark:focus:border-white"
-            />
-          </label>
+            {isRegister && (
+              <div className="grid gap-2">
+                <Label htmlFor="username">Username</Label>
+                <Input
+                  id="username"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={32}
+                  autoComplete="username"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  className="h-10 text-base sm:text-sm"
+                />
+                <p className="text-xs text-muted-foreground">
+                  3–32 characters. Other players see this name.
+                </p>
+              </div>
+            )}
 
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
-            >
-              {error}
-            </p>
-          )}
+            <div className="grid gap-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete={isRegister ? "new-password" : "current-password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className="h-10 text-base sm:text-sm"
+              />
+              {isRegister && (
+                <p className="text-xs text-muted-foreground">
+                  At least 8 characters.
+                </p>
+              )}
+            </div>
 
-          <button
-            type="submit"
-            disabled={pending}
-            className="mt-2 rounded-lg bg-zinc-900 px-4 py-2.5 font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-zinc-300"
-          >
-            {pending
-              ? "Please wait…"
-              : isRegister
-                ? "Create account"
-                : "Sign in"}
-          </button>
-        </form>
+            {error && (
+              <p
+                role="alert"
+                className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                {error}
+              </p>
+            )}
 
-        <p className="mt-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
-          {isRegister ? "Already have an account?" : "Need an account?"}{" "}
-          <Link
-            href={isRegister ? "/login" : "/register"}
-            className="font-medium text-zinc-900 underline underline-offset-4 dark:text-zinc-50"
-          >
-            {isRegister ? "Sign in" : "Register"}
-          </Link>
-        </p>
-      </div>
+            <Button type="submit" disabled={pending} className="mt-1 h-10">
+              {pending && (
+                <Loader2Icon
+                  className="animate-spin"
+                  data-icon="inline-start"
+                />
+              )}
+              {isRegister ? "Create account" : "Sign in"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+      <p className="text-sm text-muted-foreground">
+        {isRegister ? "Already have an account?" : "New to Granite?"}{" "}
+        <Link
+          href={isRegister ? "/login" : "/register"}
+          className="font-medium text-foreground underline underline-offset-4"
+        >
+          {isRegister ? "Sign in" : "Create an account"}
+        </Link>
+      </p>
     </main>
   );
 }

@@ -31,8 +31,14 @@ export type Server = {
   created_at: number;
 };
 
+/** A server with the live container state, when known. */
+export type ServerWithState = Server & {
+  /** Live container state such as `running` or `exited`. */
+  container_state?: string;
+};
+
 export type ServersResponse = {
-  servers: Server[];
+  servers: ServerWithState[];
 };
 
 export type ServerResponse = {
@@ -51,3 +57,23 @@ export type ConsoleEvent =
   | { type: "log"; line: string }
   | { type: "response"; command: string; output: string; ok: boolean }
   | { type: "closed"; reason: string };
+
+export type FileEntryKind = "directory" | "file" | "other";
+
+export type FileEntry = {
+  name: string;
+  kind: FileEntryKind;
+  size: number;
+  /** Unix timestamp in seconds. */
+  modified: number;
+};
+
+export type FileListResponse = {
+  path: string;
+  entries: FileEntry[];
+};
+
+export type FileContentResponse = {
+  path: string;
+  content: string;
+};

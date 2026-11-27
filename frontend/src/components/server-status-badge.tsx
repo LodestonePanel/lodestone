@@ -6,32 +6,58 @@ type ServerStatusBadgeProps = {
   status: ServerStatus;
   /** Live container state, e.g. `running` or `exited`. */
   containerState?: string;
+  className?: string;
 };
 
+type Tone = "online" | "busy" | "offline" | "error";
+
+const dots: Record<Tone, string> = {
+  online: "bg-emerald-500",
+  busy: "bg-amber-500 animate-pulse motion-reduce:animate-none",
+  offline: "bg-muted-foreground/50",
+  error: "bg-destructive",
+};
+
+const containerLabels: Record<string, [string, Tone]> = {
+  running: ["Running", "online"],
+  restarting: ["Restarting", "busy"],
+  created: ["Starting", "busy"],
+  paused: ["Paused", "offline"],
+  exited: ["Stopped", "offline"],
+  stopped: ["Stopped", "offline"],
+  dead: ["Crashed", "error"],
+};
+
+function describe(status: ServerStatus, containerState?: string) {
+  if (status === "failed") {
+    return ["Failed", "error"] as const;
+  }
+  if (status === "provisioning") {
+    return ["Creating", "busy"] as const;
+  }
+  if (containerState === undefined) {
+    return ["Unknown", "offline"] as const;
+  }
+  return (
+    containerLabels[containerState] ?? [
+      containerState.charAt(0).toUpperCase() + containerState.slice(1),
+      "offline",
+    ]
+  );
+}
+
+/** Server state as an outline badge with a colored dot. */
 export function ServerStatusBadge({
   status,
   containerState,
+  className,
 }: ServerStatusBadgeProps) {
-  if (status === "failed") {
-    return <Badge variant="destructive">Failed</Badge>;
-  }
-  if (status === "provisioning") {
-    return <Badge variant="secondary">Creating…</Badge>;
-  }
+  const [label, tone] = describe(status, containerState);
 
-  const running = containerState === undefined || containerState === "running";
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        running
-          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-          : "text-muted-foreground",
-      )}
-    >
-      {containerState === undefined
-        ? "Ready"
-        : containerState.charAt(0).toUpperCase() + containerState.slice(1)}
+    <Badge variant="outline" className={cn("gap-1.5", className)}>
+      <span aria-hidden className={cn("size-1.5 rounded-full", dots[tone])} />
+      {label}
     </Badge>
   );
 }

@@ -1,0 +1,864 @@
+"use client";
+
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  EllipsisIcon,
+  FilePlusIcon,
+  FolderOpenIcon,
+  FolderPlusIcon,
+  HardDriveIcon,
+  Loader2Icon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ServerOffIcon,
+  SquarePenIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  type DragEvent,
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { toast } from "sonner";
+import { FileEditorDialog } from "@/components/file-editor-dialog";
+import { FileNameDialog } from "@/components/file-name-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  errorMessage,
+  filesUrl,
+  formatModified,
+  formatSize,
+  iconFor,
+  joinPath,
+  opensInEditor,
+  parentPath,
+} from "@/lib/files";
+import type { FileEntry, FileListResponse } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+type Listing =
+  | { state: "loading" }
+  | { state: "error"; status: number; message: string }
+  | { state: "ready"; path: string; entries: FileEntry[] };
+
+type Upload = {
+  id: number;
+  name: string;
+  progress: number;
+  state: "queued" | "uploading" | "done" | "error";
+  error?: string;
+};
+
+type NameDialog =
+  | { kind: "folder" }
+  | { kind: "file" }
+  | { kind: "rename"; entry: FileEntry };
+
+/** PUT a file with upload progress, which `fetch` cannot report. */
+function uploadFile(
+  url: string,
+  file: File,
+  onProgress: (fraction: number) => void,
+) {
+  return new Promise<void>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("PUT", url);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress(event.loaded / event.total);
+      }
+    };
+    request.onload = () => {
+      if (request.status < 300) {
+        resolve();
+        return;
+      }
+      let message = "The upload failed.";
+      try {
+        message =
+          (JSON.parse(request.responseText) as { error?: string }).error ??
+          message;
+      } catch {}
+      reject(new Error(message));
+    };
+    request.onerror = () =>
+      reject(new Error("The upload failed. Check your connection."));
+    request.send(file);
+  });
+}
+
+export function FileManager({ serverId }: { serverId: number }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const path = joinPath(searchParams.get("path") ?? "");
+
+  const [listing, setListing] = useState<Listing>({ state: "loading" });
+  const [reload, setReload] = useState(0);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
+  const [deleting, setDeleting] = useState<FileEntry | null>(null);
+  const [deletePending, setDeletePending] = useState(false);
+  const [replacing, setReplacing] = useState<File[] | null>(null);
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  const dragDepth = useRef(0);
+  const nextUploadId = useRef(0);
+
+  // `reload` is not read inside; changing it re-runs the fetch on refresh.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  useEffect(() => {
+    const controller = new AbortController();
+    // Keep showing the previous folder while refreshing it; only show the
+    // skeleton when changing folders.
+    setListing((previous) =>
+      previous.state === "ready" && previous.path === path
+        ? previous
+        : { state: "loading" },
+    );
+
+    (async () => {
+      try {
+        const response = await fetch(filesUrl(serverId, "", { path }), {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          setListing({
+            state: "error",
+            status: response.status,
+            message: await errorMessage(response, "Could not load the files."),
+          });
+          return;
+        }
+        const data = (await response.json()) as FileListResponse;
+        setListing({ state: "ready", path: data.path, entries: data.entries });
+      } catch {
+        if (!controller.signal.aborted) {
+          setListing({
+            state: "error",
+            status: 0,
+            message: "Could not reach the panel. Check your connection.",
+          });
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  }, [serverId, path, reload]);
+
+  const refresh = () => setReload((value) => value + 1);
+  const entries = listing.state === "ready" ? listing.entries : [];
+
+  function navigate(target: string) {
+    const query = target ? `?${new URLSearchParams({ path: target })}` : "";
+    router.push(`${pathname}${query}`, { scroll: false });
+  }
+
+  function download(target: string) {
+    const link = document.createElement("a");
+    link.href = filesUrl(serverId, "/download", { path: target });
+    link.download = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  function open(entry: FileEntry) {
+    const target = joinPath(path, entry.name);
+    if (entry.kind === "directory") {
+      navigate(target);
+    } else if (opensInEditor(entry)) {
+      setEditing(target);
+    } else {
+      download(target);
+    }
+  }
+
+  async function runUploads(files: File[], overwrite: boolean) {
+    const queued = files.map((file) => ({
+      id: nextUploadId.current++,
+      name: file.name,
+      progress: 0,
+      state: "queued" as const,
+    }));
+    setUploads((previous) => [...previous, ...queued]);
+    const update = (id: number, change: Partial<Upload>) =>
+      setUploads((previous) =>
+        previous.map((upload) =>
+          upload.id === id ? { ...upload, ...change } : upload,
+        ),
+      );
+
+    // One at a time keeps big uploads from competing for bandwidth.
+    for (const [index, file] of files.entries()) {
+      const { id } = queued[index];
+      update(id, { state: "uploading" });
+      try {
+        await uploadFile(
+          filesUrl(serverId, "/content", {
+            path: joinPath(path, file.name),
+            overwrite: String(overwrite),
+          }),
+          file,
+          (progress) => update(id, { progress }),
+        );
+        update(id, { state: "done", progress: 1 });
+        window.setTimeout(
+          () =>
+            setUploads((previous) =>
+              previous.filter((upload) => upload.id !== id),
+            ),
+          2500,
+        );
+      } catch (cause) {
+        update(id, {
+          state: "error",
+          error: cause instanceof Error ? cause.message : "The upload failed.",
+        });
+      }
+    }
+    refresh();
+  }
+
+  function startUpload(files: File[]) {
+    if (files.length === 0) {
+      return;
+    }
+    const existing = new Set(entries.map((entry) => entry.name));
+    if (files.some((file) => existing.has(file.name))) {
+      setReplacing(files);
+    } else {
+      void runUploads(files, false);
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    if (listing.state !== "ready") {
+      return;
+    }
+
+    const items = Array.from(event.dataTransfer.items);
+    const folders = items.filter(
+      (item) => item.webkitGetAsEntry?.()?.isDirectory,
+    ).length;
+    if (folders > 0) {
+      toast.warning("Folders cannot be uploaded directly.", {
+        description: "Upload the files inside, or a .zip of the folder.",
+      });
+    }
+    const files = items
+      .filter((item) => !item.webkitGetAsEntry?.()?.isDirectory)
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    startUpload(files);
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) {
+      return;
+    }
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  }
+
+  function handleDragLeave() {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) {
+      setDragging(false);
+    }
+  }
+
+  async function submitName(name: string): Promise<string | null> {
+    if (!nameDialog) {
+      return null;
+    }
+    const target = joinPath(path, name);
+    let response: Response;
+    if (nameDialog.kind === "folder") {
+      response = await fetch(filesUrl(serverId, "/folders"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: target }),
+      });
+    } else if (nameDialog.kind === "file") {
+      response = await fetch(filesUrl(serverId, "/content", { path: target }), {
+        method: "PUT",
+        body: "",
+      });
+    } else {
+      response = await fetch(filesUrl(serverId, "/move"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: joinPath(path, nameDialog.entry.name),
+          to: target,
+        }),
+      });
+    }
+
+    if (!response.ok) {
+      return errorMessage(response, "That did not work. Try again.");
+    }
+    refresh();
+    if (nameDialog.kind === "file") {
+      setEditing(target);
+    } else if (nameDialog.kind === "folder") {
+      toast.success(`Created folder ${name}`);
+    } else {
+      toast.success(`Renamed to ${name}`);
+    }
+    return null;
+  }
+
+  async function confirmDelete() {
+    if (!deleting) {
+      return;
+    }
+    setDeletePending(true);
+    const response = await fetch(
+      filesUrl(serverId, "", { path: joinPath(path, deleting.name) }),
+      { method: "DELETE" },
+    );
+    setDeletePending(false);
+    if (response.ok) {
+      toast.success(`Deleted ${deleting.name}`);
+      setDeleting(null);
+      refresh();
+    } else {
+      toast.error(await errorMessage(response, "Could not delete it."));
+    }
+  }
+
+  const segments = path ? path.split("/") : [];
+  const ready = listing.state === "ready";
+
+  return (
+    <section
+      aria-label="Server files"
+      className="overflow-hidden rounded-xl border bg-card shadow-xs"
+    >
+      {/* Toolbar */}
+      <div className="flex flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:gap-3 sm:px-3">
+        <nav
+          aria-label="Folder"
+          className="flex min-w-0 flex-1 items-center overflow-x-auto text-sm [scrollbar-width:none]"
+        >
+          <button
+            type="button"
+            onClick={() => navigate("")}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 font-medium outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+              segments.length > 0 && "text-muted-foreground",
+            )}
+            aria-current={segments.length === 0 ? "page" : undefined}
+          >
+            <HardDriveIcon className="size-4" />
+            Server
+          </button>
+          {segments.map((segment, index) => {
+            const target = segments.slice(0, index + 1).join("/");
+            const current = index === segments.length - 1;
+            return (
+              <Fragment key={target}>
+                <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+                <button
+                  type="button"
+                  onClick={() => navigate(target)}
+                  aria-current={current ? "page" : undefined}
+                  className={cn(
+                    "max-w-[12rem] shrink-0 truncate rounded-md px-2 py-1.5 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+                    current
+                      ? "font-medium"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {segment}
+                </button>
+              </Fragment>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={!path}
+                  onClick={() => navigate(parentPath(path))}
+                  aria-label="Up one folder"
+                />
+              }
+            >
+              <ArrowUpIcon />
+            </TooltipTrigger>
+            <TooltipContent>Up one folder</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={refresh}
+                  aria-label="Refresh"
+                />
+              }
+            >
+              <RefreshCwIcon />
+            </TooltipTrigger>
+            <TooltipContent>Refresh</TooltipContent>
+          </Tooltip>
+
+          <div className="ml-auto flex items-center gap-1 sm:ml-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                disabled={!ready}
+                render={<Button variant="outline" />}
+              >
+                <PlusIcon data-icon="inline-start" />
+                New
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-40">
+                <DropdownMenuItem
+                  onClick={() => setNameDialog({ kind: "folder" })}
+                >
+                  <FolderPlusIcon />
+                  Folder
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => setNameDialog({ kind: "file" })}
+                >
+                  <FilePlusIcon />
+                  Text file
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              disabled={!ready}
+              onClick={() => fileInput.current?.click()}
+            >
+              <UploadIcon data-icon="inline-start" />
+              Upload
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => {
+                startUpload(Array.from(event.target.files ?? []));
+                event.target.value = "";
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {uploads.length > 0 && (
+        <ul aria-label="Uploads" className="divide-y border-b bg-muted/40">
+          {uploads.map((upload) => (
+            <li
+              key={upload.id}
+              className="flex items-center gap-3 px-4 py-2 text-sm"
+            >
+              {upload.state === "done" ? (
+                <CheckIcon className="size-4 shrink-0 text-emerald-600" />
+              ) : upload.state === "error" ? (
+                <TriangleAlertIcon className="size-4 shrink-0 text-destructive" />
+              ) : (
+                <Loader2Icon className="size-4 shrink-0 animate-spin text-muted-foreground" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{upload.name}</p>
+                {upload.state === "error" ? (
+                  <p className="truncate text-destructive">{upload.error}</p>
+                ) : (
+                  <Progress
+                    value={Math.round(upload.progress * 100)}
+                    aria-label={`Uploading ${upload.name}`}
+                    className="mt-1"
+                  />
+                )}
+              </div>
+              {upload.state === "error" && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Dismiss"
+                  onClick={() =>
+                    setUploads((previous) =>
+                      previous.filter((item) => item.id !== upload.id),
+                    )
+                  }
+                >
+                  <XIcon />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Listing, also the drop target for uploads */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: drag and drop is an optional shortcut for the Upload button. */}
+      <div
+        className="relative min-h-80"
+        onDragEnter={handleDragEnter}
+        onDragOver={(event) => {
+          if (dragging) {
+            event.preventDefault();
+          }
+        }}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {listing.state === "loading" && <ListingSkeleton />}
+
+        {listing.state === "error" && (
+          <ListingMessage
+            icon={listing.status === 409 ? ServerOffIcon : TriangleAlertIcon}
+            title={
+              listing.status === 409
+                ? "Files are available while the server runs"
+                : "Could not open this folder"
+            }
+            description={listing.message}
+            action={
+              listing.status === 409 || listing.status === 0 ? (
+                <Button variant="outline" onClick={refresh}>
+                  <RefreshCwIcon data-icon="inline-start" />
+                  Try again
+                </Button>
+              ) : path ? (
+                <Button variant="outline" onClick={() => navigate("")}>
+                  <HardDriveIcon data-icon="inline-start" />
+                  Go to the top folder
+                </Button>
+              ) : null
+            }
+          />
+        )}
+
+        {ready && entries.length === 0 && (
+          <ListingMessage
+            icon={FolderOpenIcon}
+            title="This folder is empty"
+            description="Drop files here or use Upload to add some."
+          />
+        )}
+
+        {ready && entries.length > 0 && (
+          <div className="text-sm">
+            <div
+              aria-hidden
+              className="hidden grid-cols-[minmax(0,1fr)_6rem_11rem_2.5rem] gap-4 border-b px-4 py-2 text-xs font-medium text-muted-foreground md:grid"
+            >
+              <span>Name</span>
+              <span className="text-right">Size</span>
+              <span>Modified</span>
+            </div>
+            <ul aria-label="Files">
+              {entries.map((entry) => {
+                const Icon = iconFor(entry);
+                const isFolder = entry.kind === "directory";
+                const target = joinPath(path, entry.name);
+                return (
+                  <li
+                    key={entry.name}
+                    className="group grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-x-4 border-b px-2 last:border-b-0 hover:bg-accent/40 md:grid-cols-[minmax(0,1fr)_6rem_11rem_2.5rem] md:px-4"
+                  >
+                    <span className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => open(entry)}
+                        disabled={entry.kind === "other"}
+                        className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default md:px-0"
+                      >
+                        <Icon
+                          className={cn(
+                            "size-5 shrink-0",
+                            isFolder
+                              ? "fill-muted-foreground/15 text-muted-foreground"
+                              : "text-muted-foreground",
+                          )}
+                        />
+                        <span className="min-w-0">
+                          <span
+                            className={cn(
+                              "block truncate",
+                              isFolder && "font-medium",
+                              entry.name.startsWith(".") &&
+                                "text-muted-foreground",
+                            )}
+                          >
+                            {entry.name}
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground tabular-nums md:hidden">
+                            {isFolder ? "Folder" : formatSize(entry.size)},{" "}
+                            {formatModified(entry.modified)}
+                          </span>
+                        </span>
+                      </button>
+                    </span>
+                    <span className="hidden text-right text-muted-foreground tabular-nums md:block">
+                      {isFolder ? "" : formatSize(entry.size)}
+                    </span>
+                    <span className="hidden truncate text-muted-foreground tabular-nums md:block">
+                      {formatModified(entry.modified)}
+                    </span>
+                    <span className="flex justify-end">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Actions for ${entry.name}`}
+                              className="text-muted-foreground"
+                            />
+                          }
+                        >
+                          <EllipsisIcon />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-44">
+                          {isFolder ? (
+                            <DropdownMenuItem onClick={() => navigate(target)}>
+                              <FolderOpenIcon />
+                              Open
+                            </DropdownMenuItem>
+                          ) : (
+                            entry.kind === "file" && (
+                              <DropdownMenuItem
+                                onClick={() => setEditing(target)}
+                              >
+                                <SquarePenIcon />
+                                Edit
+                              </DropdownMenuItem>
+                            )
+                          )}
+                          <DropdownMenuItem onClick={() => download(target)}>
+                            <DownloadIcon />
+                            {isFolder ? "Download as .tar.gz" : "Download"}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() =>
+                              setNameDialog({ kind: "rename", entry })
+                            }
+                          >
+                            <PencilIcon />
+                            Rename
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={() => setDeleting(entry)}
+                          >
+                            <Trash2Icon />
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {dragging && (
+          <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-xl border-2 border-dashed border-foreground/30 bg-background/85 backdrop-blur-sm">
+            <div className="text-center">
+              <UploadIcon className="mx-auto size-8 text-muted-foreground" />
+              <p className="mt-2 font-medium">
+                Drop to upload to {segments.at(-1) ?? "the server folder"}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <FileEditorDialog
+        serverId={serverId}
+        path={editing}
+        onClose={() => setEditing(null)}
+        onSaved={refresh}
+        onDownload={download}
+      />
+
+      <FileNameDialog
+        open={nameDialog !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            setNameDialog(null);
+          }
+        }}
+        title={
+          nameDialog?.kind === "folder"
+            ? "New folder"
+            : nameDialog?.kind === "file"
+              ? "New text file"
+              : `Rename ${nameDialog?.entry.name ?? ""}`
+        }
+        description={
+          nameDialog?.kind === "rename"
+            ? "Plugins and the server look for files by name, so renaming can change what gets loaded."
+            : `It is created in ${path ? `/${path}` : "the server folder"}.`
+        }
+        submitLabel={nameDialog?.kind === "rename" ? "Rename" : "Create"}
+        initialName={nameDialog?.kind === "rename" ? nameDialog.entry.name : ""}
+        onSubmit={submitName}
+      />
+
+      <AlertDialog
+        open={deleting !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            setDeleting(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleting?.kind === "directory"
+                ? "The folder and everything in it are deleted. This cannot be undone."
+                : "The file is deleted. This cannot be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deletePending}
+              onClick={confirmDelete}
+            >
+              {deletePending ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={replacing !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            setReplacing(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace existing files?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {(() => {
+                const existing = new Set(entries.map((entry) => entry.name));
+                const names = (replacing ?? [])
+                  .map((file) => file.name)
+                  .filter((name) => existing.has(name));
+                return names.length === 1
+                  ? `${names[0]} already exists here and will be replaced.`
+                  : `${names.length} files already exist here and will be replaced.`;
+              })()}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const files = replacing ?? [];
+                setReplacing(null);
+                void runUploads(files, true);
+              }}
+            >
+              Replace
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
+
+function ListingSkeleton() {
+  return (
+    <div className="divide-y" aria-busy>
+      {[72, 56, 64, 48, 60, 40].map((width) => (
+        <div key={width} className="flex items-center gap-3 px-4 py-3">
+          <Skeleton className="size-5 rounded" />
+          <Skeleton className="h-4" style={{ width: `${width * 3}px` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ListingMessage({
+  icon: Icon,
+  title,
+  description,
+  action,
+}: {
+  icon: typeof HardDriveIcon;
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center px-6 py-16 text-center">
+      <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+        <Icon className="size-6" />
+      </span>
+      <h3 className="mt-4 text-base font-semibold">{title}</h3>
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+        {description}
+      </p>
+      {action && <div className="mt-5">{action}</div>}
+    </div>
+  );
+}

@@ -1,6 +1,10 @@
 "use client";
 
-import { RotateCwIcon, SendHorizontalIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  RotateCwIcon,
+  SendHorizontalIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -22,11 +26,11 @@ type Line = { id: number; kind: LineKind; text: string };
 type Connection = "connecting" | "open" | "closed";
 
 const lineStyles: Record<LineKind, string> = {
-  log: "text-zinc-300",
-  command: "text-sky-300",
-  response: "text-emerald-300",
-  error: "text-red-400",
-  system: "text-amber-300/90 italic",
+  log: "text-foreground",
+  command: "text-sky-700",
+  response: "text-emerald-700",
+  error: "text-destructive",
+  system: "text-muted-foreground italic",
 };
 
 export function ServerConsole({ serverId }: { serverId: number }) {
@@ -204,21 +208,21 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const canSend = connection === "open" && status === "ready";
 
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5">
-        <div className="flex items-center gap-2 text-sm font-medium text-zinc-200">
+    <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+      <div className="flex min-h-12 items-center justify-between gap-3 border-b px-4 py-2">
+        <div className="flex items-center gap-2 text-sm font-medium">
           <span
             className={cn(
               "size-2 rounded-full",
               canSend
-                ? "bg-emerald-400"
+                ? "bg-emerald-500"
                 : connection === "closed" || status === "failed"
-                  ? "bg-red-400"
-                  : "animate-pulse bg-amber-400",
+                  ? "bg-destructive"
+                  : "animate-pulse bg-amber-500 motion-reduce:animate-none",
             )}
           />
           Console
-          <span className="font-normal text-zinc-500">
+          <span className="font-normal text-muted-foreground">
             {canSend
               ? "connected"
               : connection === "closed"
@@ -229,12 +233,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           </span>
         </div>
         {connection === "closed" && status !== "failed" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={reconnect}
-            className="text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
-          >
+          <Button size="sm" variant="ghost" onClick={reconnect}>
             <RotateCwIcon data-icon="inline-start" />
             Reconnect
           </Button>
@@ -246,7 +245,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
         onScroll={handleScroll}
         role="log"
         aria-live="polite"
-        className="h-[28rem] overflow-y-auto px-4 py-3 font-mono text-[0.8rem] leading-relaxed"
+        className="h-[max(18rem,calc(100dvh-26rem))] overflow-y-auto px-4 py-3 font-mono text-xs leading-relaxed sm:h-[max(22rem,calc(100dvh-30rem))] sm:text-[0.8rem]"
       >
         {lines.map((line) => (
           <div
@@ -263,9 +262,12 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-zinc-800 px-3 py-2.5"
+        className="flex items-center gap-2 border-t px-3 py-2"
       >
-        <span className="pl-1 font-mono text-sm text-zinc-500">&gt;</span>
+        <ChevronRightIcon
+          aria-hidden
+          className="ml-1 size-4 shrink-0 text-muted-foreground"
+        />
         <Input
           value={command}
           onChange={(event) => setCommand(event.target.value)}
@@ -278,7 +280,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           placeholder={
             canSend ? "Type a command, e.g. list" : "Console not available yet"
           }
-          className="border-none bg-transparent font-mono text-zinc-100 shadow-none placeholder:text-zinc-600 focus-visible:ring-0 dark:bg-transparent"
+          className="border-none bg-transparent px-1 font-mono text-base shadow-none focus-visible:ring-0 sm:text-sm dark:bg-transparent"
         />
         <Button
           type="submit"
@@ -286,7 +288,6 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           variant="ghost"
           disabled={!canSend || !command.trim()}
           aria-label="Send command"
-          className="text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
         >
           <SendHorizontalIcon />
         </Button>

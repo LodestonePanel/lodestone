@@ -1,37 +1,78 @@
+import { FolderIcon, SquareTerminalIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
+import { Brand } from "@/components/brand";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+
+const features = [
+  {
+    icon: SquareTerminalIcon,
+    title: "Live console",
+    text: "Read the server log as it happens and run commands from the browser.",
+  },
+  {
+    icon: FolderIcon,
+    title: "Files",
+    text: "Edit server.properties, upload mods and download world backups.",
+  },
+  {
+    icon: UsersIcon,
+    title: "Shared servers",
+    text: "Create a server for a friend and hand them ownership.",
+  },
+];
 
 export default function Home() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-6 dark:bg-black">
-      <div className="w-full max-w-lg text-center">
-        <h1 className="text-4xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-          Granite
-        </h1>
-        <p className="mt-4 text-lg text-zinc-600 dark:text-zinc-400">
-          A minimal full-stack auth example: Next.js on the front, a Rust axum
-          API and SQLite on the back.
-        </p>
-        <div className="mt-10 flex items-center justify-center gap-4">
-          <Link
-            href="/login"
-            className="rounded-lg bg-zinc-900 px-5 py-2.5 font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-white dark:text-black dark:hover:bg-zinc-300"
-          >
+    <div className="flex min-h-screen flex-col">
+      <header className="border-b">
+        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4 sm:px-6">
+          <Brand />
+          <Link href="/login" className={buttonVariants({ variant: "ghost" })}>
             Sign in
           </Link>
-          <Link
-            href="/register"
-            className="rounded-lg border border-black/15 px-5 py-2.5 font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-white/15 dark:text-zinc-50 dark:hover:bg-zinc-900"
-          >
-            Create account
-          </Link>
-          <Link
-            href="/dashboard"
-            className="font-medium text-zinc-600 underline underline-offset-4 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50"
-          >
-            Dashboard
-          </Link>
         </div>
-      </div>
-    </main>
+      </header>
+
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-16 sm:px-6 sm:py-24">
+        <div className="max-w-2xl">
+          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+            Run your Minecraft servers from one panel.
+          </h1>
+          <p className="mt-4 text-lg text-muted-foreground">
+            Granite starts each server in its own container and gives you its
+            console and files in the browser.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link href="/register" className={buttonVariants({ size: "lg" })}>
+              Create an account
+            </Link>
+            <Link
+              href="/dashboard"
+              className={buttonVariants({ size: "lg", variant: "outline" })}
+            >
+              Open the dashboard
+            </Link>
+          </div>
+        </div>
+
+        <div className="mt-16 grid gap-4 sm:grid-cols-3">
+          {features.map(({ icon: Icon, title, text }) => (
+            <Card key={title}>
+              <CardHeader>
+                <Icon className="mb-2 size-5 text-muted-foreground" />
+                <CardTitle>{title}</CardTitle>
+                <CardDescription>{text}</CardDescription>
+              </CardHeader>
+            </Card>
+          ))}
+        </div>
+      </main>
+    </div>
   );
 }

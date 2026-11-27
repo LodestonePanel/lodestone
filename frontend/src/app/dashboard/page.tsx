@@ -1,26 +1,38 @@
-import { ServerIcon } from "lucide-react";
+import { ChevronRightIcon, ServerIcon, UserIcon } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { CreateServerDialog } from "@/components/create-server-dialog";
-import { LogoutButton } from "@/components/logout-button";
+import { ServerAvatar } from "@/components/server-avatar";
 import { ServerStatusBadge } from "@/components/server-status-badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import type { ServersResponse, UsersResponse } from "@/lib/types";
 
+export const metadata: Metadata = { title: "Servers" };
+
 export default function DashboardPage() {
   return (
-    <main className="min-h-screen bg-zinc-50 px-6 py-10 dark:bg-black">
-      <Suspense
-        fallback={
-          <p className="text-center text-sm text-zinc-600 dark:text-zinc-400">
-            Loading your dashboard…
-          </p>
-        }
-      >
-        <Dashboard />
-      </Suspense>
-    </main>
+    <Suspense fallback={<DashboardSkeleton />}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div>
+      <div className="flex items-end justify-between gap-4">
+        <Skeleton className="h-9 w-40" />
+        <Skeleton className="h-8 w-32" />
+      </div>
+      <div className="mt-8 grid gap-2">
+        {[0, 1, 2].map((row) => (
+          <Skeleton key={row} className="h-[4.5rem] w-full rounded-xl" />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -34,65 +46,71 @@ async function Dashboard() {
   const users = userData?.users ?? [];
 
   return (
-    <div className="mx-auto w-full max-w-4xl">
-      <header className="flex items-center justify-between gap-4">
+    <div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-            Granite
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-            Hello, {user.username}
-          </h1>
-        </div>
-        <LogoutButton />
-      </header>
-
-      <section className="mt-10">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
             Servers
-          </h2>
-          <CreateServerDialog currentUser={user} users={users} />
+          </h1>
+          <p className="mt-1 text-muted-foreground">
+            {servers.length === 0
+              ? "You have no servers yet."
+              : servers.length === 1
+                ? "1 server you own or created."
+                : `${servers.length} servers you own or created.`}
+          </p>
         </div>
+        <CreateServerDialog currentUser={user} users={users} />
+      </div>
 
-        {servers.length === 0 ? (
-          <div className="mt-4 rounded-2xl border border-dashed border-black/15 px-6 py-12 text-center dark:border-white/15">
-            <ServerIcon className="mx-auto size-8 text-zinc-400" />
-            <p className="mt-3 font-medium text-zinc-900 dark:text-zinc-100">
-              No servers yet
-            </p>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-              Create your first Minecraft server to get started.
-            </p>
-          </div>
-        ) : (
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-            {servers.map((server) => (
-              <li key={server.id}>
-                <Link
-                  href={`/dashboard/servers/${server.id}`}
-                  className="block h-full rounded-2xl border border-black/10 bg-white p-5 shadow-sm transition-colors hover:border-black/25 dark:border-white/10 dark:bg-zinc-900 dark:hover:border-white/25"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <h3 className="truncate font-semibold text-zinc-900 dark:text-zinc-50">
-                      {server.name}
-                    </h3>
-                    <ServerStatusBadge status={server.status} />
+      {servers.length === 0 ? (
+        <div className="mt-8 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
+          <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+            <ServerIcon className="size-6" />
+          </span>
+          <h2 className="mt-4 text-lg font-semibold">No servers yet</h2>
+          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+            Create a server, then use its console and files right here.
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-8 grid gap-2">
+          {servers.map((server) => (
+            <li key={server.id}>
+              <Link
+                href={`/dashboard/servers/${server.id}`}
+                className="group flex items-center gap-4 rounded-xl border bg-card p-3 pr-4 shadow-xs outline-none transition-colors hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50 sm:p-4"
+              >
+                <ServerAvatar name={server.name} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <h2 className="truncate font-medium">{server.name}</h2>
+                    <ServerStatusBadge
+                      status={server.status}
+                      containerState={server.container_state}
+                    />
                   </div>
-                  {server.description && (
-                    <p className="mt-1.5 line-clamp-2 text-sm text-zinc-600 dark:text-zinc-400">
-                      {server.description}
-                    </p>
-                  )}
-                  <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
-                    Owner {server.owner.username} · Port {server.port}
+                  <p className="truncate text-sm text-muted-foreground">
+                    {server.description || "No description"}
                   </p>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                </div>
+                <dl className="hidden shrink-0 grid-cols-[auto_auto] gap-x-6 text-sm md:grid">
+                  <dt className="sr-only">Owner</dt>
+                  <dd className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <UserIcon className="size-3.5" />
+                    {server.owner.username}
+                  </dd>
+                  <dt className="sr-only">Port</dt>
+                  <dd className="w-16 text-right tabular-nums text-muted-foreground">
+                    :{server.port}
+                  </dd>
+                </dl>
+                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
