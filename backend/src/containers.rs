@@ -149,6 +149,28 @@ impl Runtime {
             .filter(|state| !state.is_empty())
     }
 
+    /// States of all Granite containers by name, from a single `ps` call.
+    /// Empty if the runtime is unavailable.
+    pub async fn states(&self) -> HashMap<String, String> {
+        let output = self
+            .run_checked(&[
+                "ps",
+                "--all",
+                "--filter",
+                "label=granite.server-id",
+                "--format",
+                "{{.Names}}\t{{.State}}",
+            ])
+            .await
+            .unwrap_or_default();
+
+        output
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(name, state)| (name.trim().to_string(), state.trim().to_lowercase()))
+            .collect()
+    }
+
     /// Follow the container log, starting with the last `tail` lines. The child is
     /// killed when dropped, so the stream ends with the console connection.
     pub fn follow_logs(&self, container: &str, tail: u32) -> std::io::Result<Child> {

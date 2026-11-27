@@ -100,8 +100,17 @@ impl From<ServerRow> for Server {
 }
 
 #[derive(Serialize)]
+pub struct ServerListItem {
+    #[serde(flatten)]
+    server: Server,
+    /// Live container state (`running`, `exited`, …) when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    container_state: Option<String>,
+}
+
+#[derive(Serialize)]
 pub struct ServersResponse {
-    servers: Vec<Server>,
+    servers: Vec<ServerListItem>,
 }
 
 #[derive(Serialize)]
@@ -219,17 +228,29 @@ pub async fn list_servers(
 ) -> Result<Json<ServersResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
 
-    let servers = sqlx::query_as::<_, ServerRow>(select_server!(
+    let rows = sqlx::query_as::<_, ServerRow>(select_server!(
         "WHERE s.owner_id = ? OR s.created_by = ? ORDER BY s.id DESC"
     ))
     .bind(user.id)
     .bind(user.id)
     .fetch_all(&state.db)
     .await
-    .map_err(|_| internal("Could not list servers."))?
-    .into_iter()
-    .map(Server::from)
-    .collect();
+    .map_err(|_| internal("Could not list servers."))?;
+
+    let mut states = if rows.iter().any(|row| row.status == "ready") {
+        state.runtime.states().await
+    } else {
+        Default::default()
+    };
+    let servers = rows
+        .into_iter()
+        .map(|row| ServerListItem {
+            container_state: (row.status == "ready")
+                .then(|| states.remove(&row.container_name))
+                .flatten(),
+            server: row.into(),
+        })
+        .collect();
 
     Ok(Json(ServersResponse { servers }))
 }

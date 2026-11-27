@@ -33,7 +33,7 @@ A server is visible to its owner and to the user who created it. Others get `404
 | Method | Path                         | Body                                                        | Response                                   |
 | ------ | ---------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
 | `GET`  | `/v1/users`                  | —                                                           | `{ users: [{ id, username }] }`            |
-| `GET`  | `/v1/servers`                | —                                                           | `{ servers: [...] }`                       |
+| `GET`  | `/v1/servers`                | —                                                           | `{ servers: [{ ...server, container_state? }] }` |
 | `POST` | `/v1/servers`                | `{ "name", "description"?, "owner_id"?, "accept_eula" }`    | `201 { server }` (owner defaults to you)   |
 | `GET`  | `/v1/servers/{id}`           | —                                                           | `{ server, container_state? }`             |
 | `GET`  | `/v1/servers/{id}/console`   | WebSocket upgrade                                           | console stream, see below                  |
