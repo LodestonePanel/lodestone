@@ -10,6 +10,12 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  experimental: {
+    // The API rewrite proxy aborts requests after 30 s by default. Stopping a
+    // server waits up to 60 s for the world to save, and large uploads take
+    // longer still.
+    proxyTimeout: 10 * 60 * 1000,
+  },
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,

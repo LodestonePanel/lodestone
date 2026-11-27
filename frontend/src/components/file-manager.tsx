@@ -12,6 +12,7 @@ import {
   HardDriveIcon,
   Loader2Icon,
   PencilIcon,
+  PlayIcon,
   PlusIcon,
   RefreshCwIcon,
   ServerOffIcon,
@@ -33,6 +34,7 @@ import {
 import { toast } from "sonner";
 import { FileEditorDialog } from "@/components/file-editor-dialog";
 import { FileNameDialog } from "@/components/file-name-dialog";
+import { useServerLive } from "@/components/server-live";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -128,6 +130,7 @@ export function FileManager({ serverId }: { serverId: number }) {
   const searchParams = useSearchParams();
   const path = joinPath(searchParams.get("path") ?? "");
 
+  const { status, pending, revision, power } = useServerLive();
   const [listing, setListing] = useState<Listing>({ state: "loading" });
   const [reload, setReload] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -142,7 +145,8 @@ export function FileManager({ serverId }: { serverId: number }) {
   const dragDepth = useRef(0);
   const nextUploadId = useRef(0);
 
-  // `reload` is not read inside; changing it re-runs the fetch on refresh.
+  // `reload` and `revision` are not read inside; changing them re-runs the
+  // fetch on refresh and after the server was started, stopped or restarted.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     const controller = new AbortController();
@@ -181,7 +185,7 @@ export function FileManager({ serverId }: { serverId: number }) {
     })();
 
     return () => controller.abort();
-  }, [serverId, path, reload]);
+  }, [serverId, path, reload, revision]);
 
   const refresh = () => setReload((value) => value + 1);
   const entries = listing.state === "ready" ? listing.entries : [];
@@ -568,7 +572,15 @@ export function FileManager({ serverId }: { serverId: number }) {
             }
             description={listing.message}
             action={
-              listing.status === 409 || listing.status === 0 ? (
+              listing.status === 409 && status === "ready" ? (
+                <Button
+                  onClick={() => void power("start")}
+                  disabled={pending !== null}
+                >
+                  <PlayIcon data-icon="inline-start" />
+                  Start server
+                </Button>
+              ) : listing.status === 409 || listing.status === 0 ? (
                 <Button variant="outline" onClick={refresh}>
                   <RefreshCwIcon data-icon="inline-start" />
                   Try again

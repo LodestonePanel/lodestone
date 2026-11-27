@@ -4,7 +4,11 @@ import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 import { ServerAddress } from "@/components/server-address";
 import { ServerAvatar } from "@/components/server-avatar";
-import { ServerStatusBadge } from "@/components/server-status-badge";
+import {
+  LiveStatusBadge,
+  ServerLiveProvider,
+  ServerPowerControls,
+} from "@/components/server-live";
 import { ServerTabs } from "@/components/server-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
@@ -25,10 +29,10 @@ export default function ServerLayout({
         <ArrowLeftIcon className="size-4" />
         All servers
       </Link>
+      {/* Header and page share the live server state, so both wait for it. */}
       <Suspense fallback={<HeaderSkeleton />}>
-        <ServerHeader params={params} />
+        <ServerShell params={params}>{children}</ServerShell>
       </Suspense>
-      <div className="mt-6">{children}</div>
     </div>
   );
 }
@@ -64,7 +68,13 @@ function Fact({
   );
 }
 
-async function ServerHeader({ params }: { params: Params }) {
+async function ServerShell({
+  params,
+  children,
+}: {
+  params: Params;
+  children: ReactNode;
+}) {
   const { id } = await params;
   if (!/^\d+$/.test(id)) {
     notFound();
@@ -80,40 +90,47 @@ async function ServerHeader({ params }: { params: Params }) {
   });
 
   return (
-    <section className="mt-4 overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="px-4 pt-4 sm:px-6 sm:pt-6">
-        <div className="flex items-center gap-3">
-          <ServerAvatar name={server.name} size="lg" />
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">
-              {server.name}
-            </h1>
-            <ServerStatusBadge
-              status={server.status}
-              containerState={container_state}
-            />
+    <ServerLiveProvider
+      serverId={server.id}
+      initialStatus={server.status}
+      initialContainerState={container_state}
+    >
+      <section className="mt-4 overflow-hidden rounded-xl border bg-card shadow-xs">
+        <div className="px-4 pt-4 sm:px-6 sm:pt-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-3">
+              <ServerAvatar name={server.name} size="lg" />
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">
+                  {server.name}
+                </h1>
+                <LiveStatusBadge />
+              </div>
+            </div>
+            <ServerPowerControls />
           </div>
+          {server.description && (
+            <p className="mt-3 max-w-prose text-sm text-muted-foreground">
+              {server.description}
+            </p>
+          )}
+          <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 pb-2 text-sm">
+            <Fact icon={PlugIcon} label="Address">
+              <ServerAddress port={server.port} />
+            </Fact>
+            <Fact icon={UserIcon} label="Owner">
+              {server.owner.username}
+            </Fact>
+            <Fact icon={CalendarIcon} label="Created">
+              {created}
+            </Fact>
+          </dl>
         </div>
-        {server.description && (
-          <p className="mt-3 max-w-prose text-sm text-muted-foreground">
-            {server.description}
-          </p>
-        )}
-        <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 pb-2 text-sm">
-          <Fact icon={PlugIcon} label="Address">
-            <ServerAddress port={server.port} />
-          </Fact>
-          <Fact icon={UserIcon} label="Owner">
-            {server.owner.username}
-          </Fact>
-          <Fact icon={CalendarIcon} label="Created">
-            {created}
-          </Fact>
-        </dl>
-      </div>
-      <div className="border-t">
-        <ServerTabs serverId={server.id} />
-      </div>
-    </section>
+        <div className="border-t">
+          <ServerTabs serverId={server.id} />
+        </div>
+      </section>
+      <div className="mt-6">{children}</div>
+    </ServerLiveProvider>
   );
 }

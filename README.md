@@ -25,9 +25,9 @@ moon run root:all
 
 Frontend: `http://localhost:3000` — API: `http://localhost:3001`.
 
-Routes: `/` (landing), `/login`, `/register`, `/dashboard` (server list with a **Create Server** dialog), `/dashboard/servers/[id]` (server details and live console), `/dashboard/servers/[id]/files` (file manager: browse, edit text files, upload with drag and drop, download, rename, delete). The dashboard is protected: a proxy redirects visitors without a session cookie, and the page's data access layer validates the session against `GET /v1/auth/me` before rendering any user data.
+Routes: `/` (landing), `/login`, `/register`, `/dashboard` (server list with a **Create Server** dialog), `/dashboard/servers/[id]` (server details with Start/Restart/Stop and the live console), `/dashboard/servers/[id]/files` (file manager: browse, edit text files, upload with drag and drop, download, rename, delete). The dashboard is protected: a proxy redirects visitors without a session cookie, and the page's data access layer validates the session against `GET /v1/auth/me` before rendering any user data.
 
-The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This includes the console WebSocket (`/v1/servers/{id}/console`) and file uploads. Override the backend origin with the `API_URL` environment variable. The database is created at `backend/data/granite.db` on first start; override with `DATABASE_URL`.
+The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This includes the console WebSocket (`/v1/servers/{id}/console`) and file uploads. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a server can take up to a minute; a reverse proxy in front of the panel needs a similar read timeout. Override the backend origin with the `API_URL` environment variable. The database is created at `backend/data/granite.db` on first start; override with `DATABASE_URL`.
 
 ## Common tasks
 

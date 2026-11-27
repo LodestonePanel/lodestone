@@ -20,6 +20,8 @@ const dots: Record<Tone, string> = {
 
 const containerLabels: Record<string, [string, Tone]> = {
   running: ["Running", "online"],
+  starting: ["Starting", "busy"],
+  stopping: ["Stopping", "busy"],
   restarting: ["Restarting", "busy"],
   created: ["Starting", "busy"],
   paused: ["Paused", "offline"],

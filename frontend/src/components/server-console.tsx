@@ -5,14 +5,15 @@ import {
   RotateCwIcon,
   SendHorizontalIcon,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   type KeyboardEvent,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { useServerLive } from "@/components/server-live";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ConsoleEvent, ServerStatus } from "@/lib/types";
@@ -34,7 +35,7 @@ const lineStyles: Record<LineKind, string> = {
 };
 
 export function ServerConsole({ serverId }: { serverId: number }) {
-  const router = useRouter();
+  const { revision, refresh } = useServerLive();
   const [lines, setLines] = useState<Line[]>([]);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [status, setStatus] = useState<ServerStatus | null>(null);
@@ -69,7 +70,9 @@ export function ServerConsole({ serverId }: { serverId: number }) {
         id: nextLineId.current++,
         kind: "system",
         text:
-          attempt === 0 ? "Connecting to console…" : "Reconnecting to console…",
+          attempt === 0 && revision === 0
+            ? "Connecting to console…"
+            : "Reconnecting to console…",
       },
     ]);
     setConnection("connecting");
@@ -96,10 +99,9 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           break;
         case "status":
           setStatus(event.status);
-          // The page header was rendered while the server was being created;
-          // re-fetch it once creation finished.
+          // Creation finished; update the header's status badge.
           if (previousStatus === "provisioning") {
-            router.refresh();
+            void refresh();
           }
           previousStatus = event.status;
           if (event.status === "provisioning") {
@@ -125,6 +127,8 @@ export function ServerConsole({ serverId }: { serverId: number }) {
         case "closed":
           closedByServer = true;
           append("system", event.reason);
+          // The server stopped or crashed on its own; update the header.
+          void refresh();
           break;
       }
     };
@@ -143,10 +147,13 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       socketRef.current = null;
       socket.close();
     };
-  }, [serverId, attempt, router]);
+    // `revision` changes after start/stop/restart, which reconnects.
+  }, [serverId, attempt, revision, refresh]);
 
-  // Keep the newest output in view unless the user scrolled up to read.
-  useEffect(() => {
+  // Keep the newest output in view unless the user scrolled up to read. A
+  // layout effect scrolls right after the commit, before a scroll event from
+  // the previous auto-scroll can mistake the new lines for the user scrolling.
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (viewport && lines.length > 0 && followOutput.current) {
       viewport.scrollTop = viewport.scrollHeight;
@@ -208,8 +215,8 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const canSend = connection === "open" && status === "ready";
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="flex min-h-12 items-center justify-between gap-3 border-b px-4 py-2">
+    <div className="flex h-[32rem] w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
+      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
         <div className="flex items-center gap-2 text-sm font-medium">
           <span
             className={cn(
@@ -245,24 +252,24 @@ export function ServerConsole({ serverId }: { serverId: number }) {
         onScroll={handleScroll}
         role="log"
         aria-live="polite"
-        className="h-[max(18rem,calc(100dvh-26rem))] overflow-y-auto px-4 py-3 font-mono text-xs leading-relaxed sm:h-[max(22rem,calc(100dvh-30rem))] sm:text-[0.8rem]"
+        // Fixed box: lines never wrap, long ones scroll sideways like a terminal.
+        className="min-h-0 flex-1 overflow-auto py-3 font-mono text-xs leading-relaxed sm:text-[0.8rem]"
       >
-        {lines.map((line) => (
-          <div
-            key={line.id}
-            className={cn(
-              "whitespace-pre-wrap break-words",
-              lineStyles[line.kind],
-            )}
-          >
-            {line.text}
-          </div>
-        ))}
+        <div className="w-max min-w-full px-4">
+          {lines.map((line) => (
+            <div
+              key={line.id}
+              className={cn("whitespace-pre", lineStyles[line.kind])}
+            >
+              {line.text}
+            </div>
+          ))}
+        </div>
       </div>
 
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t px-3 py-2"
+        className="flex shrink-0 items-center gap-2 border-t px-3 py-2"
       >
         <ChevronRightIcon
           aria-hidden
