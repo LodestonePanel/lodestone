@@ -1,0 +1,17 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+tasks:
+  all:
+    description: 'Run every check, test, and build in the workspace'
+    command: 'noop'
+    inputs: []
+    options:
+      cache: false
+    deps:
+      - 'backend:lint'
+      - 'backend:check'
+      - 'backend:test'
+      - 'backend:build'
+      - 'frontend:lint'
+      - 'frontend:typecheck'
+      - 'frontend:build'
