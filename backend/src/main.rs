@@ -1,9 +1,13 @@
 mod auth;
 mod containers;
 mod db;
+mod files;
 mod servers;
 
-use axum::{Json, Router, routing::get, routing::post};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::sync::Arc;
@@ -47,6 +51,17 @@ async fn main() {
         )
         .route("/v1/servers/{id}", get(servers::get_server))
         .route("/v1/servers/{id}/console", get(servers::console))
+        .route(
+            "/v1/servers/{id}/files",
+            get(files::list).delete(files::remove),
+        )
+        .route(
+            "/v1/servers/{id}/files/content",
+            get(files::read).put(files::write),
+        )
+        .route("/v1/servers/{id}/files/download", get(files::download))
+        .route("/v1/servers/{id}/files/folders", post(files::create_folder))
+        .route("/v1/servers/{id}/files/move", post(files::rename))
         .with_state(state);
 
     let port = std::env::var("PORT")

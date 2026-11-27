@@ -16,6 +16,9 @@ use tokio::process::{Child, Command};
 const DEFAULT_IMAGE: &str = "docker.io/itzg/minecraft-server:latest";
 const DEFAULT_PORT_BASE: u16 = 25565;
 const DEFAULT_MEMORY: &str = "2G";
+/// The itzg image runs the server as UID/GID 1000, so files are managed as that
+/// user to keep them writable for the server.
+const DEFAULT_FILE_USER: &str = "1000:1000";
 const RCON_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ERROR_LENGTH: usize = 1000;
 
@@ -24,6 +27,7 @@ pub struct Runtime {
     binary: String,
     image: String,
     memory: String,
+    file_user: String,
     pub port_base: u16,
     /// Minecraft collects RCON output in one buffer shared by all connections,
     /// so concurrent commands can receive each other's responses. Commands are
@@ -44,6 +48,7 @@ impl Runtime {
             binary: env("CONTAINER_RUNTIME", "podman"),
             image: env("MC_IMAGE", DEFAULT_IMAGE),
             memory: env("MC_MEMORY", DEFAULT_MEMORY),
+            file_user: env("MC_FILE_USER", DEFAULT_FILE_USER),
             port_base: std::env::var("MC_PORT_BASE")
                 .ok()
                 .and_then(|value| value.parse().ok())
@@ -55,6 +60,19 @@ impl Runtime {
     fn command(&self) -> Command {
         let mut command = Command::new(&self.binary);
         command.stdin(Stdio::null()).kill_on_drop(true);
+        command
+    }
+
+    /// A command that runs inside `container` as the server's file owner; append
+    /// the program and its arguments. With `stdin`, the request body can be piped
+    /// into the program.
+    pub fn exec(&self, container: &str, stdin: bool) -> Command {
+        let mut command = self.command();
+        command.arg("exec");
+        if stdin {
+            command.arg("--interactive").stdin(Stdio::piped());
+        }
+        command.args(["--user", &self.file_user, container]);
         command
     }
 

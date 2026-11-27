@@ -40,6 +40,22 @@ A server is visible to its owner and to the user who created it. Others get `404
 
 **Console protocol** (JSON text frames). The server sends `{"type":"status","status","error"}` while the container is provisioned, then `{"type":"log","line"}` for the last 500 log lines and every new one, `{"type":"response","command","output","ok"}` for each command, and `{"type":"closed","reason"}` when the log stream ends. The client sends `{"type":"command","command":"list"}`. Commands go through the image's bundled `rcon-cli` and are serialized per container. Cross-origin handshakes are rejected.
 
+### Files
+
+The file manager works on the server's `/data` directory (world, `server.properties`, mods, …). Each operation runs a coreutils program inside the container via `exec`, as the user the server runs as, so the server must be running (`409` otherwise). `path` is always relative to `/data`; `..` is rejected.
+
+| Method   | Path                                   | Body / query                          | Response                                        |
+| -------- | -------------------------------------- | ------------------------------------- | ----------------------------------------------- |
+| `GET`    | `/v1/servers/{id}/files?path=`         | —                                     | `{ path, entries: [{ name, kind, size, modified }] }`, folders first |
+| `DELETE` | `/v1/servers/{id}/files?path=`         | —                                     | `204`, deletes folders recursively              |
+| `GET`    | `/v1/servers/{id}/files/content?path=` | —                                     | `{ path, content }` for UTF-8 text up to 2 MiB  |
+| `PUT`    | `/v1/servers/{id}/files/content?path=&overwrite=` | raw file bytes (max. 512 MiB) | `204`; `409` if it exists and `overwrite` is not `true` |
+| `GET`    | `/v1/servers/{id}/files/download?path=` | —                                    | the file, or a folder as `.tar.gz`              |
+| `POST`   | `/v1/servers/{id}/files/folders`       | `{ "path" }`                          | `201`                                           |
+| `POST`   | `/v1/servers/{id}/files/move`          | `{ "from", "to" }`                    | `204`; never replaces an existing entry         |
+
+Uploads are streamed into a temporary file that only replaces the target once complete.
+
 ### Configuration
 
 | Variable            | Default                                    | Purpose                                              |
@@ -48,5 +64,6 @@ A server is visible to its owner and to the user who created it. Others get `404
 | `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest`   | Server image                                         |
 | `MC_MEMORY`         | `2G`                                       | Java heap per server (`MEMORY`)                      |
 | `MC_PORT_BASE`      | `25565`                                    | First host port; each server gets the next free one  |
+| `MC_FILE_USER`      | `1000:1000`                                | `UID:GID` file operations run as (the image's `UID`/`GID`) |
 
 With rootless Podman, the user running the API must be able to run `podman` and publish the chosen ports (ports below 1024 need extra configuration).

@@ -22,7 +22,8 @@ use tokio::{
 use crate::{
     AppState,
     auth::{
-        ApiError, User, UserSummary, bad_request, current_user, forbidden, internal, not_found,
+        ApiError, User, UserSummary, bad_request, conflict, current_user, forbidden, internal,
+        not_found,
     },
     containers::strip_formatting,
 };
@@ -195,6 +196,20 @@ async fn find_server(state: &AppState, id: i64, user: &User) -> Result<ServerRow
     match row {
         Some(row) if row.accessible_by(user) => Ok(row),
         _ => Err(not_found("Server not found.")),
+    }
+}
+
+/// Container of a server the user may access, once it has been created.
+pub(crate) async fn ready_container(
+    state: &AppState,
+    id: i64,
+    user: &User,
+) -> Result<String, ApiError> {
+    let row = find_server(state, id, user).await?;
+    match row.status.as_str() {
+        "ready" => Ok(row.container_name),
+        "failed" => Err(conflict("This server could not be created.")),
+        _ => Err(conflict("The server is still being created.")),
     }
 }
 
