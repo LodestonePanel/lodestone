@@ -25,12 +25,30 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { softwareOptions } from "@/lib/software";
 import type {
   ApiErrorBody,
+  PortSuggestion,
   ServerResponse,
+  ServerSoftware,
   User,
   UserSummary,
 } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const MIN_PORT = 1024;
+const MAX_PORT = 65535;
+
+/** `null` when the field is empty (the API then picks a port). */
+function parsePort(value: string): number | null | "invalid" {
+  if (!value.trim()) {
+    return null;
+  }
+  const port = Number(value);
+  return Number.isInteger(port) && port >= MIN_PORT && port <= MAX_PORT
+    ? port
+    : "invalid";
+}
 
 type CreateServerDialogProps = {
   currentUser: User;
@@ -46,6 +64,9 @@ export function CreateServerDialog({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [ownerId, setOwnerId] = useState(String(currentUser.id));
+  const [software, setSoftware] = useState<ServerSoftware>("vanilla");
+  const [port, setPort] = useState("");
+  const [suggestedPort, setSuggestedPort] = useState<number | null>(null);
   const [acceptEula, setAcceptEula] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -56,12 +77,33 @@ export function CreateServerDialog({
       user.id === currentUser.id ? `${user.username} (you)` : user.username,
   }));
 
+  const parsedPort = parsePort(port);
+
+  async function suggestPort() {
+    try {
+      const response = await fetch("/v1/servers/next-port");
+      if (response.ok) {
+        const data = (await response.json()) as PortSuggestion;
+        setSuggestedPort(data.port);
+        // Prefill unless the user already typed a port.
+        setPort((current) => current || String(data.port));
+      }
+    } catch {
+      // Leaving the field empty lets the API pick a port.
+    }
+  }
+
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
-    if (!nextOpen) {
+    if (nextOpen) {
+      void suggestPort();
+    } else {
       setName("");
       setDescription("");
       setOwnerId(String(currentUser.id));
+      setSoftware("vanilla");
+      setPort("");
+      setSuggestedPort(null);
       setAcceptEula(false);
       setError(null);
       setPending(false);
@@ -70,6 +112,10 @@ export function CreateServerDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (parsedPort === "invalid") {
+      setError(`Choose a port between ${MIN_PORT} and ${MAX_PORT}.`);
+      return;
+    }
     setError(null);
     setPending(true);
 
@@ -81,6 +127,8 @@ export function CreateServerDialog({
           name,
           description,
           owner_id: Number(ownerId),
+          software,
+          ...(parsedPort === null ? {} : { port: parsedPort }),
           accept_eula: acceptEula,
         }),
       });
@@ -136,6 +184,66 @@ export function CreateServerDialog({
               value={description}
               onChange={(event) => setDescription(event.target.value)}
             />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+            <div className="grid gap-2">
+              <Label htmlFor="server-software">Software</Label>
+              <Select
+                items={softwareOptions}
+                value={software}
+                onValueChange={(value) => {
+                  if (value !== null) {
+                    setSoftware(value);
+                  }
+                }}
+              >
+                <SelectTrigger id="server-software" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {softwareOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      <span className="flex flex-col">
+                        <span>{option.label}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {option.description}
+                        </span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="server-port">Port</Label>
+              <Input
+                id="server-port"
+                type="number"
+                inputMode="numeric"
+                min={MIN_PORT}
+                max={MAX_PORT}
+                placeholder={suggestedPort ? String(suggestedPort) : "Auto"}
+                value={port}
+                onChange={(event) => setPort(event.target.value)}
+                aria-invalid={parsedPort === "invalid" || undefined}
+                aria-describedby="server-port-hint"
+              />
+            </div>
+            <p
+              id="server-port-hint"
+              className={cn(
+                "-mt-2 text-xs sm:col-span-2",
+                parsedPort === "invalid"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )}
+            >
+              {parsedPort === "invalid"
+                ? `Choose a port between ${MIN_PORT} and ${MAX_PORT}.`
+                : "Players join on this port. Leave it empty to use the next free one."}
+            </p>
           </div>
 
           <div className="grid gap-2">
@@ -197,7 +305,12 @@ export function CreateServerDialog({
             </DialogClose>
             <Button
               type="submit"
-              disabled={pending || !name.trim() || !acceptEula}
+              disabled={
+                pending ||
+                !name.trim() ||
+                !acceptEula ||
+                parsedPort === "invalid"
+              }
             >
               {pending ? "Creating…" : "Create"}
             </Button>

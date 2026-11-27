@@ -1,4 +1,9 @@
-import { ChevronRightIcon, ServerIcon, UserIcon } from "lucide-react";
+import {
+  BoxesIcon,
+  ChevronRightIcon,
+  ServerIcon,
+  UserIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -8,6 +13,7 @@ import { ServerStatusBadge } from "@/components/server-status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
+import { softwareLabel } from "@/lib/software";
 import type { ServersResponse, UsersResponse } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Servers" };
@@ -95,6 +101,11 @@ async function Dashboard() {
                   </p>
                 </div>
                 <dl className="hidden shrink-0 grid-cols-[auto_auto] gap-x-6 text-sm md:grid">
+                  <dt className="sr-only">Software</dt>
+                  <dd className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <BoxesIcon className="size-3.5" />
+                    {softwareLabel(server.software)}
+                  </dd>
                   <dt className="sr-only">Owner</dt>
                   <dd className="inline-flex items-center gap-1.5 text-muted-foreground">
                     <UserIcon className="size-3.5" />

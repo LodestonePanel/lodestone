@@ -20,12 +20,22 @@ export type UsersResponse = {
 /** `provisioning` while the container is pulled/created, then `ready` or `failed`. */
 export type ServerStatus = "provisioning" | "ready" | "failed";
 
+/** Server software, passed to the itzg image as `TYPE`. */
+export type ServerSoftware =
+  | "vanilla"
+  | "paper"
+  | "purpur"
+  | "fabric"
+  | "forge"
+  | "neoforge";
+
 export type Server = {
   id: number;
   name: string;
   description: string;
   owner: UserSummary;
   port: number;
+  software: ServerSoftware;
   status: ServerStatus;
   error: string | null;
   created_at: number;
@@ -45,6 +55,10 @@ export type ServerResponse = {
   server: Server;
   /** Live container state such as `running` or `exited`, when known. */
   container_state?: string;
+};
+
+export type PortSuggestion = {
+  port: number;
 };
 
 export type ApiErrorBody = {

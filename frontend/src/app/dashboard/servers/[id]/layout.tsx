@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, CalendarIcon, PlugIcon, UserIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  BoxesIcon,
+  CalendarIcon,
+  PlugIcon,
+  UserIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
@@ -12,6 +18,7 @@ import {
 import { ServerTabs } from "@/components/server-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
+import { softwareLabel } from "@/lib/software";
 import type { ServerResponse } from "@/lib/types";
 
 type Params = LayoutProps<"/dashboard/servers/[id]">["params"];
@@ -117,6 +124,9 @@ async function ServerShell({
           <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 pb-2 text-sm">
             <Fact icon={PlugIcon} label="Address">
               <ServerAddress port={server.port} />
+            </Fact>
+            <Fact icon={BoxesIcon} label="Software">
+              {softwareLabel(server.software)}
             </Fact>
             <Fact icon={UserIcon} label="Owner">
               {server.owner.username}
