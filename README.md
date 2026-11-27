@@ -1,19 +1,27 @@
 # Granite
 
-A [moonrepo](https://moonrepo.dev/) monorepo with two independently configured projects:
+Granite is a Minecraft server panel: a Next.js UI for creating and managing servers, backed by a Rust API that runs each world in its own container. It is a [moonrepo](https://moonrepo.dev/) monorepo with two independently configured projects.
 
-| Project                   | Stack                                                                                  |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| [`backend/`](./backend)   | Rust axum API with SQLite (sqlx), Argon2id passwords, cookie sessions                   |
-| [`frontend/`](./frontend) | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS, Biome, React Compiler, Cache Components, `@/*` alias) |
+| Project                   | Stack                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`backend/`](./backend)   | Rust axum API, SQLite via [sqlx](https://github.com/launchbadge/sqlx), Argon2id passwords, cookie sessions, [Podman](https://podman.io/) CLI for containers |
+| [`frontend/`](./frontend) | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS 4, Biome, React Compiler, Cache Components, shadcn/ui, `@/*` alias), pnpm                         |
 
-The projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolchains and tasks live in [`.moon/toolchains.yml`](./.moon/toolchains.yml) and each project's `moon.yml`. The `frontend:dev` task waits on `backend:dev`, so one target starts the whole stack.
+Projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolchains and tasks live in [`.moon/toolchains.yml`](./.moon/toolchains.yml) and each project's `moon.yml`.
+
+## Features
+
+- **Accounts** — email/username/password registration, login, logout, and opaque httpOnly session cookies.
+- **Server lifecycle** — create servers with a choice of software (vanilla, Paper, Purpur, Fabric, Forge, NeoForge) and port; Start, Restart, and Stop; provisioning happens in the background and survives an API restart.
+- **Live console** — a WebSocket streams the last 500 log lines and new output; commands are sent through the image's `rcon-cli`.
+- **File manager** — browse the server's `/data` directory, edit text files, upload (including drag and drop), download files or folders as `.tar.gz`, rename, and delete.
+- **Access control** — a server is visible only to its owner and creator; API requests are authenticated with the session cookie.
 
 ## Requirements
 
 - [`moon`](https://moonrepo.dev/docs/install) on your `PATH`
 - Rust (`cargo`) and Node.js with pnpm — versions are read from your `PATH`, moon does not download toolchains
-- [Podman](https://podman.io/) for running Minecraft servers (see [`backend/README.md`](./backend/README.md#minecraft-servers))
+- [Podman](https://podman.io/) to run Minecraft servers (Docker works too — see [Configuration](#configuration)); the user running the API must be able to publish the chosen ports
 
 ## Getting started
 
@@ -23,15 +31,41 @@ source "$HOME/.moon/bin/env"
 moon run root:all
 ```
 
-Frontend: `http://localhost:3000` — API: `http://localhost:3001`.
+Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first start the API creates `backend/data/granite.db` and applies the migrations in `backend/migrations/` automatically. Register an account, then create a server from the dashboard.
 
-Routes: `/` (landing), `/login`, `/register`, `/dashboard` (server list with a **Create Server** dialog: name, software such as Paper or Fabric, port, owner), `/dashboard/servers/[id]` (server details with Start/Restart/Stop and the live console), `/dashboard/servers/[id]/files` (file manager: browse, edit text files, upload with drag and drop, download, rename, delete). The dashboard is protected: a proxy redirects visitors without a session cookie, and the page's data access layer validates the session against `GET /v1/auth/me` before rendering any user data.
+## Pages
 
-The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This includes the console WebSocket (`/v1/servers/{id}/console`) and file uploads. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a server can take up to a minute; a reverse proxy in front of the panel needs a similar read timeout. Override the backend origin with the `API_URL` environment variable. The database is created at `backend/data/granite.db` on first start; override with `DATABASE_URL`.
+- `/` — landing page with sign-in and registration links
+- `/login`, `/register` — authentication forms
+- `/dashboard` — your servers, with a **Create Server** dialog (name, description, software, port, owner)
+- `/dashboard/servers/[id]` — server details, power controls, and the live console
+- `/dashboard/servers/[id]/files` — the file manager
+
+The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Unauthorized API responses from server components also redirect to `/login`.
+
+## How it fits together
+
+The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This covers the console WebSocket (`/v1/servers/{id}/console`) and file uploads as well. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a server waits up to a minute for the world to save; a reverse proxy in front of the panel needs a similar read timeout.
+
+Each server is an [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) container with a named volume for its world data. Creation returns immediately with status `provisioning`, then becomes `ready` (or `failed` with an error). Power actions wait for the runtime to finish, and stop sends SIGTERM so the world can save. File operations run coreutils inside the container via `exec`, so the server must be running.
+
+## Configuration
+
+| Variable            | Default                                  | Used by  | Purpose                                                       |
+| ------------------- | ---------------------------------------- | -------- | ------------------------------------------------------------- |
+| `API_URL`           | `http://localhost:3001`                  | frontend | API origin for the rewrite and server-side data fetching      |
+| `PORT`              | `3001`                                   | backend  | API listen port                                               |
+| `DATABASE_URL`      | `sqlite://data/granite.db`               | backend  | SQLite database file                                          |
+| `CONTAINER_RUNTIME` | `podman`                                 | backend  | Container CLI (`docker` also works)                            |
+| `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest` | backend  | Server image                                                  |
+| `MC_MEMORY`         | `2G`                                     | backend  | Java heap per server                                          |
+| `MC_PORT_BASE`      | `25565`                                  | backend  | First host port; servers without a chosen port get the next free one |
+| `MC_FILE_USER`      | `1000:1000`                              | backend  | `UID:GID` used for file operations inside the container       |
 
 ## Common tasks
 
 ```bash
+moon run root:all            # start the full stack (API + web), stays running
 moon run root:check          # run every check, test, and build
 moon run :build              # build both projects
 moon run :lint               # clippy + Biome
@@ -41,10 +75,12 @@ moon run frontend:typecheck
 moon query projects          # inspect the project graph
 ```
 
-The root project in [`moon.yml`](./moon.yml) defines two convenience tasks: `root:all` starts the full stack (both dev servers) and keeps it running until you stop it, while `root:check` runs backend lint/check/test/build and frontend lint/typecheck/build. Formatting tasks are intentionally excluded from `check` because they modify files.
-
-Individual targets are `backend:{dev,build,check,test,format,lint}` and `frontend:{dev,build,lint,format,typecheck}`.
+The root project in [`moon.yml`](./moon.yml) defines `root:all` (starts both dev servers and keeps them running until you stop it) and `root:check` (backend lint/check/test/build and frontend lint/typecheck/build). Formatting tasks are excluded from `check` because they modify files. Individual targets are `backend:{dev,build,check,test,format,lint}` and `frontend:{dev,build,lint,format,typecheck}`.
 
 ## API
 
-See [`backend/README.md`](./backend/README.md) for the full `/v1/auth/*` endpoint table.
+All endpoints are under `/v1/`. See [`backend/README.md`](./backend/README.md) for the complete tables and protocols:
+
+- [Authentication](./backend/README.md#authentication) — register, login, logout, `me`, and user listing
+- [Minecraft servers](./backend/README.md#minecraft-servers) — create, list, get, power actions, and the console WebSocket
+- [Files](./backend/README.md#files) — listing, read/write, download, folders, and move

@@ -8,9 +8,11 @@ First, run the development server:
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. From the repository root, `moon run root:all` starts this dev server together with the Rust API.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+This app is the Granite Minecraft server panel: `/login` and `/register` authenticate against the API through a `/v1/*` rewrite, `/dashboard` lists servers, and `/dashboard/servers/[id]` and `/dashboard/servers/[id]/files` provide power controls, a live console, and file management. See the [root README](../README.md) for the full picture.
+
+You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 
 Fonts are loaded with [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts): Inter for the interface and JetBrains Mono for the console and editor. UI components are plain [shadcn/ui](https://ui.shadcn.com) (Base UI, neutral theme, light mode); the theme tokens live in `src/app/globals.css`.
 
