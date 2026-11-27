@@ -13,6 +13,7 @@ The projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); t
 
 - [`moon`](https://moonrepo.dev/docs/install) on your `PATH`
 - Rust (`cargo`) and Node.js with pnpm — versions are read from your `PATH`, moon does not download toolchains
+- [Podman](https://podman.io/) for running Minecraft servers (see [`backend/README.md`](./backend/README.md#minecraft-servers))
 
 ## Getting started
 
@@ -24,9 +25,9 @@ moon run root:all
 
 Frontend: `http://localhost:3000` — API: `http://localhost:3001`.
 
-Routes: `/` (landing), `/login`, `/register`, `/dashboard`. The dashboard is protected: a proxy redirects visitors without a session cookie, and the page's data access layer validates the session against `GET /v1/auth/me` before rendering any user data.
+Routes: `/` (landing), `/login`, `/register`, `/dashboard` (server list with a **Create Server** dialog), `/dashboard/servers/[id]` (server details and live console). The dashboard is protected: a proxy redirects visitors without a session cookie, and the page's data access layer validates the session against `GET /v1/auth/me` before rendering any user data.
 
-The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. Override the backend origin with the `API_URL` environment variable. The database is created at `backend/data/granite.db` on first start; override with `DATABASE_URL`.
+The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This includes the console WebSocket (`/v1/servers/{id}/console`). Override the backend origin with the `API_URL` environment variable. The database is created at `backend/data/granite.db` on first start; override with `DATABASE_URL`.
 
 ## Common tasks
 
