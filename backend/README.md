@@ -36,7 +36,10 @@ A server is visible to its owner and to the user who created it. Others get `404
 | `GET`  | `/v1/servers`                | —                                                           | `{ servers: [{ ...server, container_state? }] }` |
 | `POST` | `/v1/servers`                | `{ "name", "description"?, "owner_id"?, "accept_eula" }`    | `201 { server }` (owner defaults to you)   |
 | `GET`  | `/v1/servers/{id}`           | —                                                           | `{ server, container_state? }`             |
+| `POST` | `/v1/servers/{id}/power`     | `{ "action": "start" \| "stop" \| "restart" }`              | `{ server, container_state? }` when done   |
 | `GET`  | `/v1/servers/{id}/console`   | WebSocket upgrade                                           | console stream, see below                  |
+
+**Power actions** wait until the runtime is done. Stopping sends SIGTERM so the server saves its world and is killed only after 60 seconds; a stopped server stays stopped until it is started again. A second action on the same server while one is running gets `409`.
 
 **Console protocol** (JSON text frames). The server sends `{"type":"status","status","error"}` while the container is provisioned, then `{"type":"log","line"}` for the last 500 log lines and every new one, `{"type":"response","command","output","ok"}` for each command, and `{"type":"closed","reason"}` when the log stream ends. The client sends `{"type":"command","command":"list"}`. Commands go through the image's bundled `rcon-cli` and are serialized per container. Cross-origin handshakes are rejected.
 

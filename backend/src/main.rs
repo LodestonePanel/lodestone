@@ -51,6 +51,7 @@ async fn main() {
         )
         .route("/v1/servers/{id}", get(servers::get_server))
         .route("/v1/servers/{id}/console", get(servers::console))
+        .route("/v1/servers/{id}/power", post(servers::power))
         .route(
             "/v1/servers/{id}/files",
             get(files::list).delete(files::remove),

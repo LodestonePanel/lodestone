@@ -20,6 +20,9 @@ const DEFAULT_MEMORY: &str = "2G";
 /// user to keep them writable for the server.
 const DEFAULT_FILE_USER: &str = "1000:1000";
 const RCON_TIMEOUT: Duration = Duration::from_secs(10);
+/// Seconds the server gets to save the world after SIGTERM before it is killed.
+/// The runtime default of 10 s can cut off saving large worlds.
+const STOP_TIMEOUT_SECS: &str = "60";
 const MAX_ERROR_LENGTH: usize = 1000;
 
 #[derive(Debug)]
@@ -33,6 +36,24 @@ pub struct Runtime {
     /// so concurrent commands can receive each other's responses. Commands are
     /// therefore serialized per container.
     rcon_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// One start/stop/restart at a time per container.
+    power_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+/// Lifecycle actions for a server container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PowerAction {
+    Start,
+    Stop,
+    Restart,
+}
+
+/// Returned when another power action on the same container is still running.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PowerError {
+    Busy,
+    Failed(String),
 }
 
 impl Runtime {
@@ -54,6 +75,7 @@ impl Runtime {
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(DEFAULT_PORT_BASE),
             rcon_locks: Mutex::default(),
+            power_locks: Mutex::default(),
         }
     }
 
@@ -171,6 +193,32 @@ impl Runtime {
             .collect()
     }
 
+    /// Start, stop or restart a container. Stopping sends SIGTERM so the server
+    /// saves the world; it is killed only after [`STOP_TIMEOUT_SECS`]. A stopped
+    /// container stays stopped (`unless-stopped`) until it is started again.
+    pub async fn power(&self, container: &str, action: PowerAction) -> Result<(), PowerError> {
+        let lock = self
+            .power_locks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(container.to_string())
+            .or_default()
+            .clone();
+        let Ok(_guard) = lock.try_lock() else {
+            return Err(PowerError::Busy);
+        };
+
+        let args: &[&str] = match action {
+            PowerAction::Start => &["start", container],
+            PowerAction::Stop => &["stop", "--time", STOP_TIMEOUT_SECS, container],
+            PowerAction::Restart => &["restart", "--time", STOP_TIMEOUT_SECS, container],
+        };
+        self.run_checked(args)
+            .await
+            .map(|_| ())
+            .map_err(PowerError::Failed)
+    }
+
     /// Follow the container log, starting with the last `tail` lines. The child is
     /// killed when dropped, so the stream ends with the console connection.
     pub fn follow_logs(&self, container: &str, tail: u32) -> std::io::Result<Child> {
@@ -261,6 +309,15 @@ mod tests {
             strip_formatting("There are 0 of a max of 20 players online"),
             "There are 0 of a max of 20 players online"
         );
+    }
+
+    #[test]
+    fn parses_power_actions() {
+        let parse = |json| serde_json::from_str::<PowerAction>(json);
+        assert_eq!(parse("\"start\"").unwrap(), PowerAction::Start);
+        assert_eq!(parse("\"stop\"").unwrap(), PowerAction::Stop);
+        assert_eq!(parse("\"restart\"").unwrap(), PowerAction::Restart);
+        assert!(parse("\"kill\"").is_err());
     }
 
     #[test]

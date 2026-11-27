@@ -25,7 +25,7 @@ use crate::{
         ApiError, User, UserSummary, bad_request, conflict, current_user, forbidden, internal,
         not_found,
     },
-    containers::strip_formatting,
+    containers::{PowerAction, PowerError, strip_formatting},
 };
 
 const MAX_NAME_LENGTH: usize = 64;
@@ -269,6 +269,53 @@ pub async fn get_server(
         None
     };
 
+    Ok(Json(ServerResponse {
+        server: row.into(),
+        container_state,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PowerInput {
+    action: PowerAction,
+}
+
+/// Start, stop or restart a server. Waits until the runtime is done (stopping
+/// lets the server save first) and returns the server with its new state.
+pub async fn power(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+    Json(input): Json<PowerInput>,
+) -> Result<Json<ServerResponse>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let container = ready_container(&state, id, &user).await?;
+
+    match state.runtime.power(&container, input.action).await {
+        Ok(()) => {}
+        Err(PowerError::Busy) => {
+            return Err(conflict(
+                "The server is already starting or stopping. Try again in a moment.",
+            ));
+        }
+        Err(PowerError::Failed(error)) => {
+            eprintln!(
+                "Power action {:?} on {container} failed: {error}",
+                input.action
+            );
+            return Err(internal(format!(
+                "The server could not be {}: {error}",
+                match input.action {
+                    PowerAction::Start => "started",
+                    PowerAction::Stop => "stopped",
+                    PowerAction::Restart => "restarted",
+                }
+            )));
+        }
+    }
+
+    let row = find_server(&state, id, &user).await?;
+    let container_state = state.runtime.state(&container).await;
     Ok(Json(ServerResponse {
         server: row.into(),
         container_state,
@@ -533,10 +580,14 @@ async fn run_console(state: AppState, id: i64, container: String, mut socket: We
         }
     }
 
+    let reason = match state.runtime.state(&container).await.as_deref() {
+        Some("running") => "The log stream ended. Reconnect to continue.",
+        _ => "The server is stopped. Start it to use the console.",
+    };
     send(
         &mut socket,
         ConsoleEvent::Closed {
-            reason: "The log stream ended. The server is probably stopped.".to_string(),
+            reason: reason.to_string(),
         },
     )
     .await;
