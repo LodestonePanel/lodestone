@@ -1,0 +1,44 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: 'rust'
+layer: 'application'
+stack: 'backend'
+
+project:
+  title: 'Granite API'
+  description: 'The Rust axum API for the Granite monorepo.'
+
+tasks:
+  dev:
+    description: 'Run the axum API'
+    command: 'cargo run'
+    inputs:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**/*'
+
+  build:
+    description: 'Build the API'
+    command: 'cargo build'
+    inputs:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**/*'
+    outputs:
+      - 'target/debug/granite-backend'
+
+  check:
+    description: 'Type-check the API'
+    command: 'cargo check'
+
+  test:
+    description: 'Run Rust tests'
+    command: 'cargo test'
+
+  format:
+    description: 'Format Rust sources'
+    command: 'cargo fmt'
+
+  lint:
+    description: 'Lint Rust sources with clippy'
+    command: 'cargo clippy --all-targets -- -D warnings'
