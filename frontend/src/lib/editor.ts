@@ -14,15 +14,22 @@ export function fileHref(serverId: number, path: string) {
 }
 
 /**
- * Next.js has already URI-decoded catch-all params. Join them without decoding
- * again and reject paths the backend would refuse anyway.
+ * Catch-all params arrive still percent-encoded (`a%20b.txt`), so decode each
+ * segment before joining, and reject paths the backend would refuse anyway.
  */
 export function filePathFromParams(segments: string[] | undefined) {
   if (!segments?.length) return null;
-  const path = joinPath(...segments);
+  let decoded: string[];
+  try {
+    decoded = segments.map((segment) => decodeURIComponent(segment));
+  } catch {
+    return null;
+  }
+  const parts = decoded.flatMap((segment) => segment.split("/"));
+  const path = joinPath(...parts);
   if (
     !path ||
-    segments.some(
+    parts.some(
       (part) =>
         part === ".." ||
         Array.from(part).some((char) => char.charCodeAt(0) < 32),

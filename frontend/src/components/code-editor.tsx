@@ -45,61 +45,49 @@ const PAIRS: Record<string, string> = {
   "`": "`",
 };
 
-function findMatchingBracket(value: string, position: number): number | null {
-  const opening = value[position - 1];
-  const closing = value[position];
-  const pairs: Record<string, string> = {
-    ")": "(",
-    "]": "[",
-    "}": "{",
-    "(": ")",
-    "[": "]",
-    "{": "}",
-  };
-  let start = -1;
-  let target = "";
-  let direction = 1;
-  if (opening && pairs[opening] === closing) {
-    start = position;
-    target = closing;
-  } else if (closing && pairs[closing]) {
-    start = position - 1;
-    target = opening;
-    direction = -1;
-  } else if (opening && pairs[opening]) {
-    start = position - 1;
-    target = pairs[opening];
-  }
-  if (start < 0) return null;
+const OPEN_TO_CLOSE: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+const CLOSE_TO_OPEN: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 
-  let depth = 0;
-  for (
-    let i = start;
-    direction > 0 ? i < value.length : i >= 0;
-    i += direction
-  ) {
-    const char = value[i];
-    if (char === target) {
-      if (depth === 0) return i;
-      depth--;
-    } else if (pairs[char] === target || pairs[target] === char) {
-      depth++;
+/**
+ * The bracket next to `position` (preferring the one just before it) and the
+ * bracket that matches it, as offsets into `value`. `null` when the caret is
+ * not next to a bracket or the bracket is unbalanced.
+ */
+function findBracketPair(
+  value: string,
+  position: number,
+): [number, number] | null {
+  for (const at of [position - 1, position]) {
+    const char = value[at];
+    if (at < 0 || char === undefined) continue;
+    const forward = OPEN_TO_CLOSE[char];
+    const backward = CLOSE_TO_OPEN[char];
+    if (!forward && !backward) continue;
+    const target = forward ?? backward;
+    const step = forward ? 1 : -1;
+    let depth = 0;
+    for (let i = at + step; i >= 0 && i < value.length; i += step) {
+      if (value[i] === char) {
+        depth++;
+      } else if (value[i] === target) {
+        if (depth === 0) return [at, i];
+        depth--;
+      }
     }
+    return null;
   }
   return null;
 }
 
-function applyRanges(
-  tokens: Token[],
-  ranges: Range[],
-  className: string,
-): ReactNode[] {
+type Mark = Range & { className: string };
+
+function applyRanges(tokens: Token[], ranges: Mark[]): ReactNode[] {
   const nodes: ReactNode[] = [];
   let key = 0;
-  const emit = (text: string, kind: TokenKind, marked = false) => {
+  const emit = (text: string, kind: TokenKind, className?: string) => {
     if (!text) return;
     nodes.push(
-      marked ? (
+      className ? (
         <mark key={`k${key++}`} className={className}>
           {text}
         </mark>
@@ -111,36 +99,33 @@ function applyRanges(
     );
   };
 
-  if (ranges.length === 0) {
-    for (const token of tokens) emit(token.text, token.kind);
-    return nodes;
-  }
-
+  // Split the tokens at every range boundary. Ranges are sorted and do not
+  // overlap, so one pass over the line is enough.
   let offset = 0;
-  let tokenIndex = 0;
-  for (const range of ranges) {
-    while (
-      tokenIndex < tokens.length &&
-      offset + tokens[tokenIndex].text.length <= range.start
-    ) {
-      const token = tokens[tokenIndex++];
-      emit(token.text, token.kind);
-      offset += token.text.length;
+  let rangeIndex = 0;
+  for (const token of tokens) {
+    let cursor = 0;
+    while (cursor < token.text.length) {
+      const position = offset + cursor;
+      while (rangeIndex < ranges.length && ranges[rangeIndex].end <= position) {
+        rangeIndex++;
+      }
+      const range = ranges[rangeIndex];
+      const tokenEnd = offset + token.text.length;
+      if (!range || range.start >= tokenEnd) {
+        emit(token.text.slice(cursor), token.kind);
+        break;
+      }
+      if (range.start > position) {
+        emit(token.text.slice(cursor, range.start - offset), token.kind);
+        cursor = range.start - offset;
+        continue;
+      }
+      const stop = Math.min(range.end, tokenEnd) - offset;
+      emit(token.text.slice(cursor, stop), token.kind, range.className);
+      cursor = stop;
     }
-    while (tokenIndex < tokens.length && offset < range.end) {
-      const token = tokens[tokenIndex];
-      const from = Math.max(0, range.start - offset);
-      const to = Math.min(token.text.length, range.end - offset);
-      emit(token.text.slice(0, from), token.kind);
-      emit(token.text.slice(from, to), token.kind, true);
-      emit(token.text.slice(to), token.kind);
-      offset += token.text.length;
-      tokenIndex++;
-    }
-  }
-  while (tokenIndex < tokens.length) {
-    const token = tokens[tokenIndex++];
-    emit(token.text, token.kind);
+    offset += token.text.length;
   }
   return nodes;
 }
@@ -158,7 +143,6 @@ export function CodeEditor({
   const gutterRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<Snapshot[]>([]);
   const futureRef = useRef<Snapshot[]>([]);
-  const previousRef = useRef<Snapshot>({ value, start: 0, end: 0 });
 
   const [caret, setCaret] = useState(0);
   const [selection, setSelection] = useState<Range>({ start: 0, end: 0 });
@@ -166,8 +150,12 @@ export function CodeEditor({
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
-  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [suggestPrefix, setSuggestPrefix] = useState<string | null>(null);
   const [suggestIndex, setSuggestIndex] = useState(0);
+  const pushHistory = useCallback((snapshot: Snapshot) => {
+    historyRef.current.push(snapshot);
+    if (historyRef.current.length > 200) historyRef.current.shift();
+  }, []);
 
   const language = useMemo(() => languageForPath(path, value), [path, value]);
   const lines = useMemo(() => value.split("\n"), [value]);
@@ -217,14 +205,29 @@ export function CodeEditor({
     return ranges;
   }, [selection, value]);
 
-  const suggestions = useMemo(() => {
-    const keys = new Set<string>();
+  const keys = useMemo(() => {
+    const found = new Set<string>();
     for (const line of lines) {
       const match = /^\s*([\w.-]+)\s*[:=]/.exec(line);
-      if (match) keys.add(match[1]);
+      if (match) found.add(match[1]);
     }
-    return [...keys].sort().slice(0, 12);
+    return [...found].sort();
   }, [lines]);
+  // Only keys that continue the word being typed; the word itself is not a
+  // suggestion, so Enter still inserts a newline after a complete key.
+  const suggestions = useMemo(
+    () =>
+      suggestPrefix
+        ? keys
+            .filter(
+              (key) => key.startsWith(suggestPrefix) && key !== suggestPrefix,
+            )
+            .slice(0, 12)
+        : [],
+    [keys, suggestPrefix],
+  );
+  const suggestOpen = suggestions.length > 0;
+  const closeSuggestions = useCallback(() => setSuggestPrefix(null), []);
 
   const syncScroll = useCallback(() => {
     const textarea = textareaRef.current;
@@ -243,17 +246,16 @@ export function CodeEditor({
 
   const commit = useCallback(
     (next: string, start: number, end = start) => {
-      previousRef.current = { value, start: caret, end: caret };
-      historyRef.current.push(previousRef.current);
-      if (historyRef.current.length > 200) historyRef.current.shift();
+      pushHistory({ value, start: caret, end: caret });
       futureRef.current = [];
+      setSuggestPrefix(null);
       onChange(next);
       requestAnimationFrame(() => {
         textareaRef.current?.setSelectionRange(start, end);
         setCaret(start);
       });
     },
-    [value, caret, onChange],
+    [value, caret, onChange, pushHistory],
   );
 
   const undo = useCallback(() => {
@@ -308,7 +310,7 @@ export function CodeEditor({
       }
       if (event.key === "Escape") {
         setSearchOpen(false);
-        setSuggestOpen(false);
+        closeSuggestions();
         return;
       }
       if (readOnly) return;
@@ -336,7 +338,6 @@ export function CodeEditor({
             `${value.slice(0, begin)}${word}${value.slice(end)}`,
             begin + word.length,
           );
-          setSuggestOpen(false);
           return;
         }
       }
@@ -397,6 +398,7 @@ export function CodeEditor({
       suggestIndex,
       value,
       commit,
+      closeSuggestions,
     ],
   );
 
@@ -404,19 +406,15 @@ export function CodeEditor({
     (event: ChangeEvent<HTMLTextAreaElement>) => {
       const next = event.target.value;
       const start = event.target.selectionStart;
+      pushHistory({ value, start: caret, end: caret });
+      futureRef.current = [];
       onChange(next);
       setCaret(start);
-      historyRef.current.push(previousRef.current);
-      if (historyRef.current.length > 200) historyRef.current.shift();
-      futureRef.current = [];
-      previousRef.current = { value: next, start, end: start };
-      const word = /\b[\w.-]{2,}$/.exec(value.slice(0, start))?.[0];
-      setSuggestOpen(
-        Boolean(word && suggestions.some((key) => key.startsWith(word))),
-      );
+      const word = /\b[\w.-]{2,}$/.exec(next.slice(0, start))?.[0];
+      setSuggestPrefix(word ?? null);
       setSuggestIndex(0);
     },
-    [onChange, value, suggestions],
+    [onChange, value, caret, pushHistory],
   );
 
   const rangesForLine = useCallback(
@@ -432,14 +430,35 @@ export function CodeEditor({
     [matchRanges, query, searchOpen, selectionRanges],
   );
 
+  const bracketPair = useMemo(
+    () =>
+      selection.start === selection.end ? findBracketPair(value, caret) : null,
+    [value, caret, selection],
+  );
+
   const renderedLines = lines.map((line, index) => {
     const lineStart = lineOffsets[index];
+    const lineEnd = lineStart + line.length;
     const tokens = highlightLine(line, language);
-    const matching = findMatchingBracket(
-      line,
-      Math.min(caret - lineStart, line.length),
-    );
-    const ranges = rangesForLine(lineStart, lineStart + line.length);
+    const ranges: Mark[] = rangesForLine(lineStart, lineEnd).map((range) => ({
+      ...range,
+      className: "rounded-xs bg-amber-300/50 text-inherit",
+    }));
+    for (const position of bracketPair ?? []) {
+      if (position < lineStart || position >= lineEnd) continue;
+      const start = position - lineStart;
+      // Search and selection marks win where they overlap a bracket.
+      if (ranges.some((range) => range.start <= start && range.end > start)) {
+        continue;
+      }
+      ranges.push({
+        start,
+        end: start + 1,
+        className:
+          "rounded-xs bg-foreground/10 text-inherit outline outline-1 outline-foreground/25",
+      });
+    }
+    ranges.sort((a, b) => a.start - b.start);
     const hasDiagnostic = diagnostics.some(
       (diagnostic) =>
         diagnostic.from >= lineStart &&
@@ -454,21 +473,7 @@ export function CodeEditor({
           hasDiagnostic && "bg-destructive/5",
         )}
       >
-        {line.length === 0
-          ? "\u00a0"
-          : applyRanges(
-              tokens.map((token) => {
-                const matchIndex = token.text.indexOf(
-                  matching === null ? "\u0000" : (value[matching] ?? "\u0000"),
-                );
-                if (matching !== null && matchIndex >= 0) {
-                  return { ...token, kind: "section" as const };
-                }
-                return token;
-              }),
-              ranges,
-              "rounded-xs bg-amber-300/50 text-inherit",
-            )}
+        {line.length === 0 ? "\u00a0" : applyRanges(tokens, ranges)}
       </div>
     );
   });
@@ -510,15 +515,15 @@ export function CodeEditor({
             onClick={() => {
               const textarea = textareaRef.current;
               if (!textarea || !matchRanges.length) return;
-              const current = matchRanges.find(
-                (range) => range.start >= textarea.selectionStart,
-              );
-              const target = current
-                ? matchRanges[matchRanges.indexOf(current) - 1]
-                : matchRanges.at(-1);
+              const target =
+                matchRanges.findLast(
+                  (range) => range.start < textarea.selectionStart,
+                ) ?? matchRanges.at(-1);
               if (target) {
+                textarea.focus();
                 textarea.setSelectionRange(target.start, target.end);
                 setCaret(target.start);
+                setSelection({ start: target.start, end: target.end });
               }
             }}
           >
@@ -533,12 +538,14 @@ export function CodeEditor({
             onClick={() => {
               const textarea = textareaRef.current;
               if (!textarea || !matchRanges.length) return;
-              const current = matchRanges.find(
-                (range) => range.start >= textarea.selectionStart,
-              );
-              const target = current ?? matchRanges[0];
+              const target =
+                matchRanges.find(
+                  (range) => range.start > textarea.selectionStart,
+                ) ?? matchRanges[0];
+              textarea.focus();
               textarea.setSelectionRange(target.start, target.end);
               setCaret(target.start);
+              setSelection({ start: target.start, end: target.end });
             }}
           >
             ↓
@@ -646,6 +653,7 @@ export function CodeEditor({
             onKeyDown={handleKeyDown}
             onScroll={syncScroll}
             onClick={(event) => {
+              closeSuggestions();
               setCaret(event.currentTarget.selectionStart);
               setSelection({
                 start: event.currentTarget.selectionStart,
@@ -653,6 +661,11 @@ export function CodeEditor({
               });
             }}
             onKeyUp={(event) => {
+              if (
+                /^(Arrow(Left|Right)|Home|End|Page(Up|Down))$/.test(event.key)
+              ) {
+                closeSuggestions();
+              }
               setCaret(event.currentTarget.selectionStart);
               setSelection({
                 start: event.currentTarget.selectionStart,
@@ -671,7 +684,7 @@ export function CodeEditor({
               PADDING,
             )}
           />
-          {suggestOpen && suggestions.length > 0 && !readOnly && (
+          {suggestOpen && !readOnly && (
             <div className="absolute top-2 right-3 z-10 w-52 overflow-hidden rounded-lg border bg-popover p-1 shadow-lg">
               <p className="px-2 py-1 text-[10px] tracking-wide text-muted-foreground uppercase">
                 Keys in this file
@@ -698,7 +711,6 @@ export function CodeEditor({
                       `${value.slice(0, begin)}${suggestion}${value.slice(textarea.selectionEnd)}`,
                       begin + suggestion.length,
                     );
-                    setSuggestOpen(false);
                   }}
                 >
                   {suggestion}

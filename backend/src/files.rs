@@ -117,6 +117,8 @@ fn exec_error(stderr: &str) -> ApiError {
         conflict("Something with that name already exists.")
     } else if lower.contains("permission denied") || lower.contains("operation not permitted") {
         forbidden("The server is not allowed to change that file.")
+    } else if lower.contains("file name too long") {
+        bad_request("That name is too long.")
     } else if lower.contains("subdirectory of itself") {
         bad_request("A folder cannot be moved into itself.")
     } else if message.is_empty() {
@@ -366,10 +368,16 @@ pub async fn write(
         return Err(conflict(format!("“{}” already exists.", path.name())));
     }
 
+    // Names may already be up to 255 bytes, the usual file name limit, so the
+    // temporary name only keeps a prefix of the original.
+    let mut prefix_end = path.name().len().min(MAX_NAME_LENGTH - 40);
+    while !path.name().is_char_boundary(prefix_end) {
+        prefix_end -= 1;
+    }
     let temporary = format!(
         "{}/.{}.granite-{:016x}.part",
         path.parent_absolute(),
-        path.name(),
+        &path.name()[..prefix_end],
         rand::random::<u64>()
     );
     let mut child = state

@@ -496,7 +496,24 @@ pub async fn update_server(
     .bind(id)
     .execute(&state.db)
     .await
-    .map_err(|_| internal("Could not save the server settings."))?;
+    .map_err(|error| match error {
+        // Another server took the port between the check and the update.
+        sqlx::Error::Database(error) if error.is_unique_violation() => conflict(format!(
+            "Port {} is already used by another server.",
+            input.port
+        )),
+        _ => internal("Could not save the server settings."),
+    })?;
+
+    // The new owner has full access anyway; a leftover sub-user grant would
+    // list them twice and come back into force if ownership moves on again.
+    if input.owner_id != access.row.owner_id {
+        let _ = sqlx::query("DELETE FROM server_subusers WHERE server_id = ? AND user_id = ?")
+            .bind(id)
+            .bind(input.owner_id)
+            .execute(&state.db)
+            .await;
+    }
 
     crate::activity::record(&state.db, id, user.id, "server_updated", Some(&name)).await;
 
