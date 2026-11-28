@@ -27,7 +27,10 @@ export function ServerTabs({ serverId }: { serverId: number }) {
   ];
 
   return (
-    <nav aria-label="Server sections" className="flex gap-2 px-3 sm:px-5">
+    <nav
+      aria-label="Server sections"
+      className="flex gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-5"
+    >
       {tabs.map(({ href, label, icon: Icon }) => {
         const active = pathname === href;
         return (
@@ -36,9 +39,9 @@ export function ServerTabs({ serverId }: { serverId: number }) {
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative inline-flex h-11 items-center gap-2 rounded-t-md px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+              "relative inline-flex h-11 shrink-0 items-center gap-2 rounded-t-md px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
               active
-                ? "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground"
+                ? "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--granite-clay)]"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >

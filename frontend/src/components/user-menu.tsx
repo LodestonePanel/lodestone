@@ -26,15 +26,15 @@ export function UserMenu({ user }: { user: User }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" className="h-9 gap-2 px-2" />}
+        render={<Button variant="ghost" className="h-9 gap-2 px-1.5 sm:px-2" />}
       >
-        <span className="grid size-7 place-items-center rounded-full bg-foreground font-mono text-xs font-semibold text-background">
+        <span className="grid size-7 place-items-center rounded-full bg-[var(--granite-clay)] font-mono text-xs font-semibold text-[#2a1a12]">
           {Array.from(user.username.trim())[0]?.toUpperCase() ?? "?"}
         </span>
-        <span className="max-w-[10rem] truncate">
+        <span className="hidden max-w-[10rem] truncate text-sm sm:inline">
           {user.display_name || user.username}
         </span>
-        <ChevronDownIcon className="text-muted-foreground" />
+        <ChevronDownIcon className="hidden size-3.5 text-muted-foreground sm:block" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-56">
         <DropdownMenuGroup>

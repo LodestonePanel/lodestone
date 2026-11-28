@@ -1,16 +1,23 @@
-import { BoxIcon } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 
 export function Brand({ href = "/" }: { href?: string }) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-2.5 rounded-md font-semibold tracking-[-0.03em] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group inline-flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <span className="grid size-7 place-items-center rounded-md bg-foreground text-background">
-        <BoxIcon className="size-4" />
+      <Image
+        src="/logo.png"
+        alt=""
+        width={32}
+        height={32}
+        priority
+        className="size-8 shrink-0 select-none transition-transform duration-200 group-hover:-rotate-6 motion-reduce:transition-none"
+      />
+      <span className="text-[0.95rem] font-semibold tracking-[-0.045em]">
+        Granite
       </span>
-      Granite
     </Link>
   );
 }

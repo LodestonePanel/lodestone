@@ -1,5 +1,6 @@
 import { type ReactNode, Suspense } from "react";
 import { Brand } from "@/components/brand";
+import { MainNav } from "@/components/main-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserMenu } from "@/components/user-menu";
@@ -10,16 +11,21 @@ export function PanelShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur supports-backdrop-filter:bg-background/70">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-4">
-            <Brand href="/dashboard" />
-            <span className="hidden border-l pl-4 font-mono text-xs text-muted-foreground sm:inline">
-              panel
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-4 px-4 sm:gap-6 sm:px-6">
+          <Brand href="/dashboard" />
+          <span aria-hidden className="hidden h-5 w-px bg-border sm:block" />
+          <Suspense
+            fallback={
+              <span className="px-1 text-sm font-medium text-muted-foreground">
+                Servers
+              </span>
+            }
+          >
+            <MainNav />
+          </Suspense>
+          <div className="ml-auto flex items-center gap-1">
             <ThemeToggle />
-            <Suspense fallback={<Skeleton className="h-8 w-28" />}>
+            <Suspense fallback={<Skeleton className="h-9 w-9 rounded-full" />}>
               <CurrentUserMenu />
             </Suspense>
           </div>
