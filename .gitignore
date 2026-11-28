@@ -7,7 +7,11 @@
 /backend/target/
 
 # Node / Next.js
+/.next/
+/node_modules/
 /frontend/node_modules/
+/packages/editor/node_modules/
+/packages/editor/pnpm-lock.yaml
 /frontend/.next/
 /frontend/out/
 /frontend/build/

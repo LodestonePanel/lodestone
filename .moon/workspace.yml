@@ -4,6 +4,7 @@ projects:
   root: '.'
   backend: 'backend'
   frontend: 'frontend'
+  editor: 'packages/editor'
 
 vcs:
   defaultBranch: 'main'

@@ -25,6 +25,8 @@ tasks:
       - 'backend:check'
       - 'backend:test'
       - 'backend:build'
+      - 'editor:lint'
+      - 'editor:typecheck'
       - 'frontend:lint'
       - 'frontend:typecheck'
       - 'frontend:build'
