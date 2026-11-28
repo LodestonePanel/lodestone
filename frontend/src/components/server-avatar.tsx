@@ -31,7 +31,7 @@ export function ServerAvatar({
         )}
       >
         <Image
-          src="/logo.png"
+          src="/lodestone.png"
           alt=""
           width={imageSizes[size]}
           height={imageSizes[size]}

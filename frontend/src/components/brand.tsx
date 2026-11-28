@@ -8,7 +8,7 @@ export function Brand({ href = "/" }: { href?: string }) {
       className="group inline-flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <Image
-        src="/logo.png"
+        src="/lodestone.png"
         alt=""
         width={32}
         height={32}
