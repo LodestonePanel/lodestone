@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ActivityIcon,
   FolderIcon,
   SlidersHorizontalIcon,
   SquareTerminalIcon,
@@ -21,6 +22,7 @@ export function ServerTabs({ serverId }: { serverId: number }) {
       label: "Properties",
       icon: SlidersHorizontalIcon,
     },
+    { href: `${base}/activity`, label: "Activity", icon: ActivityIcon },
     { href: `${base}/subusers`, label: "Sub-Users", icon: UsersIcon },
   ];
 

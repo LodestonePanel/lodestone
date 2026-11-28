@@ -150,6 +150,9 @@ pub async fn add(
         Err(_) => return Err(internal("Could not add the sub-user.")),
     }
 
+    let detail = format!("{} ({})", target_username, role);
+    crate::activity::record(&state.db, id, user.id, "subuser_added", Some(&detail)).await;
+
     let role = match role {
         Role::Admin => DisplayRole::Admin,
         Role::Viewer => DisplayRole::Viewer,

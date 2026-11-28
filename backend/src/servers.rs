@@ -459,6 +459,13 @@ pub async fn power(
         }
     }
 
+    let action = match input.action {
+        PowerAction::Start => "power_start",
+        PowerAction::Stop => "power_stop",
+        PowerAction::Restart => "power_restart",
+    };
+    crate::activity::record(&state.db, id, user.id, action, None).await;
+
     let container_state = state.runtime.state(&container).await;
     Ok(Json(ServerResponse {
         server: access.row.into(),
@@ -541,6 +548,8 @@ pub async fn create_server(
     let Some((id, container, port)) = created else {
         return Err(internal("Could not allocate a port for the server."));
     };
+
+    crate::activity::record(&state.db, id, user.id, "server_created", Some(&name)).await;
 
     // Pulling the image can take minutes, so the container is created in the
     // background; the console reports progress via the server status.

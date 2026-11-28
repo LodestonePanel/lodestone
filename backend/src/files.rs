@@ -433,7 +433,9 @@ pub async fn write(
             .args(["rm", "-f", "--", &temporary]))
         .await;
     }
-    result.map(|()| StatusCode::NO_CONTENT)
+    result?;
+    crate::activity::record(&state.db, id, user.id, "file_written", Some(&path.0)).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `attachment` header with an ASCII fallback and the UTF-8 name (RFC 6266).
@@ -549,6 +551,7 @@ pub async fn create_folder(
         .file_command(&container, false)
         .args(["mkdir", "--", &path.absolute()]))
     .await?;
+    crate::activity::record(&state.db, id, user.id, "folder_created", Some(&path.0)).await;
     Ok(StatusCode::CREATED)
 }
 
@@ -586,6 +589,8 @@ pub async fn rename(
         &target,
     ]))
     .await?;
+    let detail = format!("{} → {}", from.0, to.0);
+    crate::activity::record(&state.db, id, user.id, "file_renamed", Some(&detail)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -610,6 +615,7 @@ pub async fn remove(
         .file_command(&container, false)
         .args(["rm", "-rf", "--", &absolute]))
     .await?;
+    crate::activity::record(&state.db, id, user.id, "file_deleted", Some(&path.0)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

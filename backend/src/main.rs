@@ -1,3 +1,4 @@
+mod activity;
 mod auth;
 mod containers;
 mod db;
@@ -55,6 +56,7 @@ async fn main() {
         .route("/v1/servers/next-port", get(servers::suggest_port))
         .route("/v1/servers/{id}", get(servers::get_server))
         .route("/v1/servers/{id}/console", get(servers::console))
+        .route("/v1/servers/{id}/activity", get(activity::list))
         .route("/v1/servers/{id}/power", post(servers::power))
         .route(
             "/v1/servers/{id}/subusers",

@@ -104,3 +104,19 @@ export type SubUser = {
 export type SubUsersResponse = {
   subusers: SubUser[];
 };
+
+export type ActivityEvent = {
+  id: number;
+  kind: string;
+  detail: string | null;
+  created_at: number;
+  actor: {
+    id: number;
+    username: string;
+    display_name: string;
+  };
+};
+
+export type ActivityResponse = {
+  events: ActivityEvent[];
+};
