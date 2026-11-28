@@ -13,7 +13,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -116,7 +115,14 @@ export function FileEditorProvider({
 
   const commitFiles = useCallback(
     (change: (draft: Record<string, OpenFile>) => void) => {
-      const draft = { ...filesRef.current };
+      // Clone each file entry so React Compiler sees new object references
+      // whenever a property changes (mutating in place serves stale JSX).
+      const draft: Record<string, OpenFile> = Object.fromEntries(
+        Object.entries(filesRef.current).map(([key, value]) => [
+          key,
+          { ...value },
+        ]),
+      );
       change(draft);
       filesRef.current = draft;
       setFiles(draft);
@@ -558,38 +564,23 @@ export function FileEditorProvider({
     setConflict(null);
   }, [commitFiles, conflict, createState]);
 
-  const value = useMemo<FileEditorValue>(
-    () => ({
-      tabs,
-      activePath,
-      files,
-      theme,
-      canWrite,
-      openFile,
-      switchTab,
-      closeTab,
-      setActivePath,
-      save: (path) => void save(path),
-      retry,
-      updateContent,
-      download,
-    }),
-    [
-      tabs,
-      activePath,
-      files,
-      theme,
-      canWrite,
-      openFile,
-      switchTab,
-      closeTab,
-      setActivePath,
-      save,
-      retry,
-      updateContent,
-      download,
-    ],
-  );
+  // No explicit useMemo here: React Compiler handles memoization, and an
+  // explicit memo can serve a stale `files` object to consumers.
+  const value: FileEditorValue = {
+    tabs,
+    activePath,
+    files,
+    theme,
+    canWrite,
+    openFile,
+    switchTab,
+    closeTab,
+    setActivePath,
+    save: (path) => void save(path),
+    retry,
+    updateContent,
+    download,
+  };
 
   return (
     <FileEditorContext value={value}>

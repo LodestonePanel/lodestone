@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import { useServerLive } from "@/components/server-live";
+import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -37,8 +38,37 @@ const MAX_HISTORY = 50;
 
 type Connection = "connecting" | "open" | "closed";
 
+/** Granite palette as concrete hex colors (WebGL renderer cannot resolve CSS vars). */
+function terminalTheme(mode: "light" | "dark") {
+  const dark = mode === "dark";
+  return {
+    background: dark ? "#18181b" : "#ffffff",
+    foreground: dark ? "#f4f4f5" : "#18181b",
+    cursor: dark ? "#d99b6e" : "#b8794f",
+    cursorAccent: dark ? "#18181b" : "#ffffff",
+    selectionBackground: dark ? "#3f3f4666" : "#d4d4d866",
+    black: dark ? "#f4f4f5" : "#18181b",
+    red: dark ? "#f87171" : "#dc2626",
+    green: dark ? "#4ade80" : "#16a34a",
+    yellow: dark ? "#fbbf24" : "#a16207",
+    blue: dark ? "#60a5fa" : "#2563eb",
+    magenta: dark ? "#c084fc" : "#9333ea",
+    cyan: dark ? "#22d3ee" : "#0891b2",
+    white: dark ? "#f4f4f5" : "#18181b",
+    brightBlack: dark ? "#a1a1aa" : "#71717a",
+    brightRed: dark ? "#f87171" : "#dc2626",
+    brightGreen: dark ? "#4ade80" : "#16a34a",
+    brightYellow: dark ? "#fbbf24" : "#a16207",
+    brightBlue: dark ? "#60a5fa" : "#2563eb",
+    brightMagenta: dark ? "#c084fc" : "#9333ea",
+    brightCyan: dark ? "#22d3ee" : "#0891b2",
+    brightWhite: dark ? "#f4f4f5" : "#18181b",
+  };
+}
+
 export function ServerConsole({ serverId }: { serverId: number }) {
   const { revision, refresh } = useServerLive();
+  const { theme } = useTheme();
   const [connection, setConnection] = useState<Connection>("connecting");
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -56,42 +86,22 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const historyIndex = useRef(-1);
   const initializedRef = useRef(false);
 
-  // Initialize xterm.js terminal
+  // Initialize xterm.js terminal once. Theme updates are handled by the
+  // dedicated effect below, so `theme` is intentionally not a dependency here.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see comment above
   useEffect(() => {
     if (initializedRef.current) return;
 
     const terminal = new Terminal({
       cursorBlink: true,
       cursorStyle: "block",
+      allowTransparency: true,
       fontFamily:
         "var(--font-jetbrains-mono), var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
       lineHeight: 1.5,
       letterSpacing: 0,
-      theme: {
-        background: "transparent",
-        foreground: "var(--foreground)",
-        cursor: "var(--granite-clay)",
-        cursorAccent: "var(--background)",
-        selectionBackground:
-          "color-mix(in oklab, var(--ring) 40%, transparent)",
-        black: "var(--foreground)",
-        red: "var(--destructive)",
-        green: "#15803d",
-        yellow: "#a16207",
-        blue: "#1d4ed8",
-        magenta: "#7c3aed",
-        cyan: "#0e7490",
-        white: "var(--foreground)",
-        brightBlack: "var(--muted-foreground)",
-        brightRed: "var(--destructive)",
-        brightGreen: "#15803d",
-        brightYellow: "#a16207",
-        brightBlue: "#1d4ed8",
-        brightMagenta: "#7c3aed",
-        brightCyan: "#0e7490",
-        brightWhite: "var(--foreground)",
-      },
+      theme: terminalTheme(theme),
       scrollback: 10000,
       disableStdin: true,
       allowProposedApi: true,
@@ -118,6 +128,8 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
     initializedRef.current = true;
 
+    // Theme changes are applied via setOption in a separate effect below.
+
     return () => {
       terminal.dispose();
       fitAddon.dispose();
@@ -127,6 +139,13 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       initializedRef.current = false;
     };
   }, []);
+
+  // Re-apply the Granite palette when light/dark mode changes.
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal || !initializedRef.current) return;
+    terminal.options.theme = terminalTheme(theme);
+  }, [theme]);
 
   // Fit terminal when container resizes
   useLayoutEffect(() => {
