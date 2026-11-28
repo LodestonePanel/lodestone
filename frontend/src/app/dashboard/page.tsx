@@ -56,7 +56,7 @@ async function Dashboard() {
   const users = userData?.users ?? [];
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-[-0.03em] sm:text-3xl">
@@ -90,7 +90,7 @@ async function Dashboard() {
               <Link
                 href={
                   server.kind === "blank"
-                    ? `/dashboard/servers/${server.id}/main`
+                    ? `/dashboard/servers/${server.id}/settings`
                     : `/dashboard/servers/${server.id}`
                 }
                 className="group flex items-center gap-3 rounded-xl border bg-card px-3 py-3 shadow-xs outline-none transition-colors hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:gap-4 sm:px-4"

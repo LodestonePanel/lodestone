@@ -8,7 +8,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
@@ -561,6 +561,56 @@ pub async fn update_server(
         container_state,
         permissions: None,
     }))
+}
+
+/// Delete a service and its data. Only the owner (or creator) may do this.
+async fn remove_server(
+    state: &AppState,
+    id: i64,
+    jar: &CookieJar,
+) -> Result<(), ApiError> {
+    let user = current_user(&state.db, jar).await?;
+    let access = server_access(state, id, &user).await?;
+    if !access.can_manage() {
+        return Err(forbidden("Only the owner can delete this service."));
+    }
+
+    if let Err(error) = state.runtime.remove_service(&access.row.container_name).await {
+        eprintln!("Failed to remove container for server {id}: {error}");
+    }
+
+    // Activity and sub-user rows cascade with the server row.
+    sqlx::query("DELETE FROM servers WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| internal("Could not delete the service."))?;
+
+    Ok(())
+}
+
+pub async fn delete_server(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    remove_server(&state, id, &jar).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Native form variant used by the Settings danger zone. The 303 sends the
+/// browser back to the dashboard after the service is gone.
+pub async fn delete_server_form(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
+    remove_server(&state, id, &jar).await?;
+    Ok((
+        StatusCode::SEE_OTHER,
+        [("Location", "/dashboard")],
+    )
+        .into_response())
 }
 
 #[derive(Debug, Deserialize)]

@@ -237,13 +237,6 @@
   }
 }
 
-/* Server sections own the full viewport below the fixed navbar. Unlayered so
-   it wins over PanelShell's utility classes. */
-main#main-content:has([data-server-layout]) {
-  max-width: none;
-  padding: 0;
-}
-
 @media (pointer: coarse) {
   button {
     min-height: 44px;

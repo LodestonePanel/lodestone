@@ -248,6 +248,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
                   setUsername("");
                   setSelected(["file_read"]);
                   setFormError(null);
+                  setDialog({ mode: "add" });
                 }
               } else {
                 setDialog(null);

@@ -370,6 +370,16 @@ impl Runtime {
         }
     }
 
+    /// Remove a service's container and its named data volume. A failure here
+    /// is logged by the caller; the database row is removed either way so an
+    /// unreachable runtime cannot strand services in the panel.
+    pub async fn remove_service(&self, container: &str) -> Result<(), String> {
+        let removed = self.run_checked(&["rm", "-f", "--volumes", container]).await;
+        let volume = format!("{container}-data");
+        let _ = self.run_checked(&["volume", "rm", "-f", &volume]).await;
+        removed.map(|_| ())
+    }
+
     /// The container's current state (`running`, `exited`, …), or `None` if it
     /// does not exist or the runtime is unavailable.
     pub async fn state(&self, container: &str) -> Option<String> {

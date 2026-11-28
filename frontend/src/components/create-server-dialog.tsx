@@ -182,9 +182,14 @@ export function CreateServerDialog({
       }
 
       const { server } = (await response.json()) as ServerResponse;
+      if (server.kind && server.kind !== mode) {
+        throw new Error(
+          "The API is out of date. Restart the backend to use this template.",
+        );
+      }
       router.push(
         mode === "blank"
-          ? `/dashboard/servers/${server.id}/main`
+          ? `/dashboard/servers/${server.id}/settings`
           : `/dashboard/servers/${server.id}`,
       );
     } catch (cause) {

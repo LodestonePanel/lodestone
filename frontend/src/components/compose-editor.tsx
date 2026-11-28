@@ -7,13 +7,20 @@ import { CodeEditor } from "@/components/code-editor";
 import { Button } from "@/components/ui/button";
 import { errorMessage, filesUrl } from "@/lib/files";
 import type { FileContentResponse } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const COMPOSE_FILE = "compose.yaml";
 const DEFAULT_COMPOSE =
   "# Describe this project's services here.\nservices: {}\n";
 
-/** The Main tab for blank projects: edit the project's compose.yaml. */
-export function ComposeEditor({ serverId }: { serverId: number }) {
+/** Edit a blank project's compose.yaml, standalone or inside Settings. */
+export function ComposeEditor({
+  serverId,
+  embedded = false,
+}: {
+  serverId: number;
+  embedded?: boolean;
+}) {
   const [value, setValue] = useState("");
   const [baseline, setBaseline] = useState("");
   const [loading, setLoading] = useState(true);
@@ -93,18 +100,30 @@ export function ComposeEditor({ serverId }: { serverId: number }) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex h-full min-h-0 flex-col gap-4"
+      className={cn(
+        "flex flex-col gap-4",
+        embedded ? "min-h-0" : "h-full min-h-0",
+      )}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg font-medium tracking-[-0.02em]">Main</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Define this project in{" "}
-            <code className="font-mono text-foreground">compose.yaml</code>.
-          </p>
+          {embedded ? (
+            <p className="text-sm font-medium">
+              <code className="font-mono text-foreground">compose.yaml</code>
+            </p>
+          ) : (
+            <>
+              <h2 className="text-lg font-medium tracking-[-0.02em]">Main</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Define this project in{" "}
+                <code className="font-mono text-foreground">compose.yaml</code>.
+              </p>
+            </>
+          )}
         </div>
         <Button
           type="submit"
+          size={embedded ? "sm" : "default"}
           disabled={saving || loading || value === baseline}
         >
           {saving ? (
@@ -112,7 +131,7 @@ export function ComposeEditor({ serverId }: { serverId: number }) {
           ) : (
             <SaveIcon data-icon="inline-start" />
           )}
-          Save changes
+          Save
         </Button>
       </div>
 
@@ -127,7 +146,12 @@ export function ComposeEditor({ serverId }: { serverId: number }) {
         </p>
       )}
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-background">
+      <div
+        className={cn(
+          "overflow-hidden rounded-xl border bg-background",
+          embedded ? "h-80" : "min-h-0 flex-1",
+        )}
+      >
         {loading ? (
           <div className="grid h-full place-items-center text-sm text-muted-foreground">
             <Loader2Icon className="size-5 animate-spin motion-reduce:animate-none" />

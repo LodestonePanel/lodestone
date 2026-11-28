@@ -56,7 +56,13 @@ async fn main() {
         .route("/v1/servers/next-port", get(servers::suggest_port))
         .route(
             "/v1/servers/{id}",
-            get(servers::get_server).patch(servers::update_server),
+            get(servers::get_server)
+                .patch(servers::update_server)
+                .delete(servers::delete_server),
+        )
+        .route(
+            "/v1/servers/{id}/delete",
+            post(servers::delete_server_form),
         )
         .route("/v1/servers/{id}/console", get(servers::console))
         .route("/v1/servers/{id}/activity", get(activity::list))

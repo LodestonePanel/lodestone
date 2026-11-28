@@ -1,23 +1,9 @@
-import type { Metadata } from "next";
-import { ComposeEditor } from "@/components/compose-editor";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Main" };
-
-export default function ServerMainPage({
+/** The compose.yaml editor now lives in Settings; keep old links working. */
+export default async function LegacyMainPage({
   params,
 }: PageProps<"/dashboard/servers/[id]/main">) {
-  return <Main params={params} />;
-}
-
-async function Main({
-  params,
-}: {
-  params: PageProps<"/dashboard/servers/[id]/main">["params"];
-}) {
   const { id } = await params;
-  return (
-    <div className="h-full min-h-0 p-4 sm:p-6">
-      <ComposeEditor serverId={Number(id)} />
-    </div>
-  );
+  redirect(`/dashboard/servers/${id}/settings`);
 }

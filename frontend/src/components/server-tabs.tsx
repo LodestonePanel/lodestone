@@ -2,7 +2,6 @@
 
 import {
   ActivityIcon,
-  FileCodeIcon,
   FolderIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
@@ -19,9 +18,11 @@ type Tab = { href: string; label: string; icon: typeof FolderIcon };
 export function ServerTabs({
   serverId,
   kind = "minecraft",
+  variant = "bar",
 }: {
   serverId: number;
   kind?: ServerKind;
+  variant?: "bar" | "sidebar";
 }) {
   const pathname = usePathname();
   const base = `/dashboard/servers/${serverId}`;
@@ -37,11 +38,7 @@ export function ServerTabs({
   };
   const tabs: Tab[] =
     kind === "blank"
-      ? [
-          { href: `${base}/main`, label: "Main", icon: FileCodeIcon },
-          files,
-          ...trailing,
-        ]
+      ? [files, ...trailing]
       : [
           { href: base, label: "Console", icon: SquareTerminalIcon },
           files,
@@ -57,14 +54,20 @@ export function ServerTabs({
           ...trailing,
         ];
 
+  const sidebar = variant === "sidebar";
+
   return (
     <nav
       aria-label="Server sections"
-      className="flex gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-5"
+      className={
+        sidebar
+          ? "flex flex-col gap-1 px-3 py-4"
+          : "flex gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-5"
+      }
     >
       {tabs.map(({ href, label, icon: Icon }) => {
         const active =
-          href === `${base}/files` || href === `${base}/main`
+          href === `${base}/files`
             ? pathname === href || pathname.startsWith(`${href}/`)
             : pathname === href;
         return (
@@ -73,13 +76,16 @@ export function ServerTabs({
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative inline-flex h-11 shrink-0 items-center gap-2 rounded-t-md px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+              "relative inline-flex shrink-0 items-center gap-2 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+              sidebar ? "h-10 rounded-lg px-3" : "h-11 rounded-t-md px-3",
               active
-                ? "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--granite-clay)]"
-                : "text-muted-foreground hover:text-foreground",
+                ? sidebar
+                  ? "bg-accent text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--granite-clay)]"
+                  : "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--granite-clay)]"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
             )}
           >
-            <Icon className="size-4" />
+            <Icon className="size-4 shrink-0" />
             {label}
           </Link>
         );

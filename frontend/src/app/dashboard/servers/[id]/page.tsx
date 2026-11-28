@@ -9,7 +9,20 @@ export const metadata: Metadata = { title: "Console" };
 export default function ServerConsolePage({
   params,
 }: PageProps<"/dashboard/servers/[id]">) {
-  return <Console params={params} />;
+  return (
+    <Suspense fallback={<ConsoleSkeleton />}>
+      <Console params={params} />
+    </Suspense>
+  );
+}
+
+function ConsoleSkeleton() {
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto p-4 sm:p-6">
+      <Skeleton className="h-48 w-full rounded-xl" />
+      <Skeleton className="min-h-[24rem] flex-1 rounded-xl" />
+    </div>
+  );
 }
 
 async function Console({
