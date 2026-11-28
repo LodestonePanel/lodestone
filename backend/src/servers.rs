@@ -44,7 +44,7 @@ macro_rules! select_server {
         concat!(
             "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
                     s.created_by, s.container_name, s.port, s.software, s.status, s.error,
-                    s.created_at
+                    s.icon, s.created_at
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -65,6 +65,7 @@ pub(crate) struct ServerRow {
     software: String,
     status: String,
     error: Option<String>,
+    icon: String,
     created_at: i64,
 }
 
@@ -117,6 +118,8 @@ pub struct Server {
     software: String,
     status: String,
     error: Option<String>,
+    /// `letter` for an initial tile, `logo` for the Granite mark.
+    icon: String,
     created_at: i64,
 }
 
@@ -143,6 +146,7 @@ impl From<ServerRow> for Server {
             software: row.software,
             status: row.status,
             error: row.error,
+            icon: row.icon,
             created_at: row.created_at,
         }
     }
@@ -193,6 +197,32 @@ pub struct CreateServerInput {
 #[derive(Serialize)]
 pub struct PortSuggestion {
     port: u16,
+}
+
+/// The two server marks offered in settings.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ServerIcon {
+    Letter,
+    Logo,
+}
+
+impl ServerIcon {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Letter => "letter",
+            Self::Logo => "logo",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateServerInput {
+    name: String,
+    description: String,
+    port: u16,
+    owner_id: i64,
+    icon: ServerIcon,
 }
 
 fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
@@ -418,6 +448,71 @@ pub async fn get_server(
         server: row.into(),
         container_state,
         permissions: access.permissions,
+    }))
+}
+
+/// Update the editable details of a server. Owner/creator only.
+pub async fn update_server(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+    Json(input): Json<UpdateServerInput>,
+) -> Result<Json<ServerResponse>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let access = server_access(&state, id, &user).await?;
+    if !access.can_manage() {
+        return Err(forbidden("Only the owner can change server settings."));
+    }
+
+    let name = input.name.trim().to_string();
+    let description = input.description.trim().to_string();
+    validate_server(&name, &description)?;
+
+    let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = ?")
+        .bind(input.owner_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| internal("Could not look up the owner."))?
+        .is_some();
+    if !owner_exists {
+        return Err(bad_request("The selected owner does not exist."));
+    }
+    if i64::from(input.port) != access.row.port {
+        // The current server still publishes its own port, so only an actually
+        // changed port needs a uniqueness and availability check.
+        check_requested_port(&state, input.port).await?;
+    }
+
+    sqlx::query(
+        "UPDATE servers
+            SET name = ?, description = ?, port = ?, owner_id = ?, icon = ?
+          WHERE id = ?",
+    )
+    .bind(&name)
+    .bind(&description)
+    .bind(i64::from(input.port))
+    .bind(input.owner_id)
+    .bind(input.icon.as_str())
+    .bind(id)
+    .execute(&state.db)
+    .await
+    .map_err(|_| internal("Could not save the server settings."))?;
+
+    crate::activity::record(&state.db, id, user.id, "server_updated", Some(&name)).await;
+
+    let row = fetch_server(&state, id)
+        .await?
+        .ok_or_else(|| not_found("Server not found."))?;
+    let container_state = if row.status == "ready" {
+        state.runtime.state(&row.container_name).await
+    } else {
+        None
+    };
+
+    Ok(Json(ServerResponse {
+        server: row.into(),
+        container_state,
+        permissions: None,
     }))
 }
 

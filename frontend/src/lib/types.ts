@@ -39,6 +39,8 @@ export type Server = {
   software: ServerSoftware;
   status: ServerStatus;
   error: string | null;
+  /** `letter` for an initial tile, `logo` for the Granite mark. */
+  icon: "letter" | "logo";
   created_at: number;
 };
 

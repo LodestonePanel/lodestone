@@ -54,7 +54,10 @@ async fn main() {
             get(servers::list_servers).post(servers::create_server),
         )
         .route("/v1/servers/next-port", get(servers::suggest_port))
-        .route("/v1/servers/{id}", get(servers::get_server))
+        .route(
+            "/v1/servers/{id}",
+            get(servers::get_server).patch(servers::update_server),
+        )
         .route("/v1/servers/{id}/console", get(servers::console))
         .route("/v1/servers/{id}/activity", get(activity::list))
         .route("/v1/servers/{id}/power", post(servers::power))
