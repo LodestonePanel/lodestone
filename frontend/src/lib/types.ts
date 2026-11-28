@@ -56,6 +56,8 @@ export type ServerResponse = {
   server: Server;
   /** Live container state such as `running` or `exited`, when known. */
   container_state?: string;
+  /** Omitted when the caller has full access. */
+  permissions?: Permission[];
 };
 
 export type PortSuggestion = {

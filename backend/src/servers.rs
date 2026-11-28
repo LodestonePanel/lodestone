@@ -168,6 +168,10 @@ pub struct ServerResponse {
     /// Live container state (`running`, `exited`, …) when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     container_state: Option<String>,
+    /// Effective permissions for the caller. `None` means full access (owner
+    /// or creator); sub-users get the grants stored in the database.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permissions: Option<Vec<Permission>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -401,7 +405,8 @@ pub async fn get_server(
     Path(id): Path<i64>,
 ) -> Result<Json<ServerResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let row = find_server(&state, id, &user).await?;
+    let access = server_access(&state, id, &user).await?;
+    let row = access.row;
 
     let container_state = if row.status == "ready" {
         state.runtime.state(&row.container_name).await
@@ -412,6 +417,7 @@ pub async fn get_server(
     Ok(Json(ServerResponse {
         server: row.into(),
         container_state,
+        permissions: access.permissions,
     }))
 }
 
@@ -471,6 +477,7 @@ pub async fn power(
     Ok(Json(ServerResponse {
         server: access.row.into(),
         container_state,
+        permissions: access.permissions,
     }))
 }
 
@@ -569,6 +576,7 @@ pub async fn create_server(
         Json(ServerResponse {
             server: row.into(),
             container_state: None,
+            permissions: None,
         }),
     ))
 }
