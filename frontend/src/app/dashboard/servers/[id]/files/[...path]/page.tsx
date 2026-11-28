@@ -13,7 +13,7 @@ export default function ServerFilePage({ params }: Route) {
   return (
     <Suspense
       fallback={
-        <Skeleton className="h-[calc(100dvh-11rem)] w-full rounded-xl md:h-[calc(100dvh-13rem)]" />
+        <Skeleton className="-mt-6 h-[calc(100dvh-14rem)] w-full md:h-[calc(100dvh-12rem)]" />
       }
     >
       <Editor params={params} />

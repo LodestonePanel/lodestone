@@ -59,14 +59,14 @@ export function FileEditorWorkspace({
   return (
     <section
       aria-label="File editor"
-      className="flex h-[calc(100dvh-11rem)] min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card shadow-xs md:h-[calc(100dvh-13rem)]"
+      className="-mt-6 flex h-[calc(100dvh-14rem)] min-h-[28rem] w-full flex-col overflow-hidden bg-background md:h-[calc(100dvh-12rem)]"
     >
       <div
         ref={tablistRef}
         role="tablist"
         aria-label="Open files"
         onKeyDown={handleTabKeys}
-        className="flex h-11 shrink-0 items-stretch gap-1 overflow-x-auto border-b bg-muted/20 px-2"
+        className="flex h-11 shrink-0 items-stretch gap-1 overflow-x-auto border-b bg-background px-2"
       >
         {tabs.map((tab) => {
           const entry = files[tab];

@@ -46,8 +46,10 @@ export function graniteTheme(mode: EditorThemeMode): Extension[] {
           backgroundColor: "var(--background)",
         },
         "&.cm-focused": { outline: "none" },
-        ".cm-scroller": {
-          fontFamily: "var(--font-mono)",
+        ".cm-scroller, .cm-content, .cm-gutters": {
+          fontFamily:
+            "var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace",
+          fontVariantLigatures: "none",
           fontSize: "0.8125rem",
           lineHeight: "1.6",
         },
