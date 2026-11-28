@@ -1,11 +1,5 @@
 "use client";
 
-import {
-  createEditorExtensions,
-  createEditorState,
-  graniteTheme,
-  themeCompartment,
-} from "@granite/editor";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -17,7 +11,6 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
-import { useTheme } from "@/components/theme-provider";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,8 +27,6 @@ import type { FileContentResponse, Permission } from "@/lib/types";
 
 type FileStatus = "loading" | "ready" | "saving" | "error";
 
-type EditorState = ReturnType<typeof createEditorState>;
-
 export type OpenFile = {
   path: string;
   content: string;
@@ -43,8 +34,6 @@ export type OpenFile = {
   status: FileStatus;
   error: { message: string; canDownload: boolean } | null;
   dirty: boolean;
-  /** Kept in React state so editor components re-render when a buffer arrives. */
-  editorState?: EditorState;
 };
 
 type PendingNavigation = { paths: string[]; action: () => void };
@@ -54,7 +43,6 @@ type FileEditorValue = {
   tabs: string[];
   activePath: string | null;
   files: Record<string, OpenFile>;
-  theme: "light" | "dark";
   canWrite: boolean;
   openFile: (path: string) => void;
   switchTab: (path: string) => void;
@@ -86,7 +74,6 @@ export function FileEditorProvider({
   children: ReactNode;
 }) {
   const router = useRouter();
-  const { theme } = useTheme();
   const canWrite = !permissions || permissions.includes("file_write");
 
   const [tabs, setTabs] = useState<string[]>([]);
@@ -98,7 +85,6 @@ export function FileEditorProvider({
   const tabsRef = useRef(tabs);
   const activeRef = useRef(activePath);
   const filesRef = useRef(files);
-  const statesRef = useRef(new Map<string, EditorState>());
   const loadingRef = useRef(new Set<string>());
   const controllersRef = useRef(new Map<string, AbortController>());
   const saveRef = useRef<(path: string) => Promise<boolean>>(async () => false);
@@ -128,21 +114,6 @@ export function FileEditorProvider({
       setFiles(draft);
     },
     [],
-  );
-
-  const createState = useCallback(
-    (path: string, doc: string) =>
-      createEditorState(
-        doc,
-        createEditorExtensions({
-          path,
-          content: doc,
-          theme,
-          onSave: () => void saveRef.current(path),
-          onChange: (content) => updateContentRef.current(path, content),
-        }),
-      ),
-    [theme],
   );
 
   const download = useCallback(
@@ -264,12 +235,9 @@ export function FileEditorProvider({
           return;
         }
         const data = (await response.json()) as FileContentResponse;
-        const state = createState(path, data.content);
-        statesRef.current.set(path, state);
         commitFiles((draft) => {
           const file = draft[path];
           if (file) {
-            file.editorState = state;
             file.content = data.content;
             file.baseline = data.content;
             file.status = "ready";
@@ -298,7 +266,7 @@ export function FileEditorProvider({
         controllersRef.current.delete(path);
       }
     },
-    [commitFiles, createState, serverId],
+    [commitFiles, serverId],
   );
 
   const ensureTab = useCallback(
@@ -337,21 +305,6 @@ export function FileEditorProvider({
       }
     }
   }, [ensureTab, loadFile, tabs]);
-
-  // Reconfigure themes in place so undo history and selections survive a
-  // light/dark switch.
-  useEffect(() => {
-    commitFiles((draft) => {
-      for (const [path, state] of statesRef.current) {
-        const next = state.update({
-          effects: themeCompartment.reconfigure(graniteTheme(theme)),
-        }).state;
-        statesRef.current.set(path, next);
-        const file = draft[path];
-        if (file) file.editorState = next;
-      }
-    });
-  }, [commitFiles, theme]);
 
   useEffect(() => {
     return () => {
@@ -412,7 +365,6 @@ export function FileEditorProvider({
         commitFiles((draft) => {
           delete draft[path];
         });
-        statesRef.current.delete(path);
         controllersRef.current.get(path)?.abort();
         loadingRef.current.delete(path);
 
@@ -520,12 +472,9 @@ export function FileEditorProvider({
     if (!pending) return;
     for (const path of pending.paths) {
       const baseline = filesRef.current[path]?.baseline ?? "";
-      const state = createState(path, baseline);
-      statesRef.current.set(path, state);
       commitFiles((draft) => {
         const file = draft[path];
         if (file) {
-          file.editorState = state;
           file.content = baseline;
           file.dirty = false;
           file.status = "ready";
@@ -534,7 +483,7 @@ export function FileEditorProvider({
     }
     pending.action();
     setPending(null);
-  }, [commitFiles, createState, pending]);
+  }, [commitFiles, pending]);
 
   const savePending = useCallback(async () => {
     if (!pending) return;
@@ -548,12 +497,9 @@ export function FileEditorProvider({
   const useRemoteVersion = useCallback(() => {
     if (!conflict) return;
     const { path, remote } = conflict;
-    const state = createState(path, remote);
-    statesRef.current.set(path, state);
     commitFiles((draft) => {
       const file = draft[path];
       if (file) {
-        file.editorState = state;
         file.content = remote;
         file.baseline = remote;
         file.dirty = false;
@@ -562,7 +508,7 @@ export function FileEditorProvider({
     });
     toast.info(`Loaded the latest server copy of ${fileName(path)}`);
     setConflict(null);
-  }, [commitFiles, conflict, createState]);
+  }, [commitFiles, conflict]);
 
   // No explicit useMemo here: React Compiler handles memoization, and an
   // explicit memo can serve a stale `files` object to consumers.
@@ -570,7 +516,6 @@ export function FileEditorProvider({
     tabs,
     activePath,
     files,
-    theme,
     canWrite,
     openFile,
     switchTab,

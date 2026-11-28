@@ -21,5 +21,9 @@ async function SubUsersPage({
   params: PageProps<"/dashboard/servers/[id]/subusers">["params"];
 }) {
   const { id } = await params;
-  return <SubUsers serverId={Number(id)} />;
+  return (
+    <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
+      <SubUsers serverId={Number(id)} />
+    </div>
+  );
 }

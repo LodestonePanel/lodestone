@@ -1,11 +1,3 @@
-import { json } from "@codemirror/lang-json";
-import { yaml } from "@codemirror/lang-yaml";
-import { StreamLanguage } from "@codemirror/language";
-import { properties } from "@codemirror/legacy-modes/mode/properties";
-import { toml } from "@codemirror/legacy-modes/mode/toml";
-import type { Extension } from "@codemirror/state";
-import { skriptLanguage } from "./skript";
-
 export type EditorLanguage =
   | "yaml"
   | "json"
@@ -14,21 +6,13 @@ export type EditorLanguage =
   | "skript"
   | "text";
 
-export type LanguageMatch = {
-  language: EditorLanguage;
-  extensions: Extension[];
-};
-
 function extensionOf(path: string) {
   const name = path.split("/").pop() ?? "";
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
-/**
- * `.conf` files are not one syntax. Look at the first meaningful lines and
- * pick the closest match rather than guessing from the extension alone.
- */
+/** `.conf` files are not one syntax — sniff the first meaningful lines. */
 function detectConfiguration(content: string): EditorLanguage {
   const lines = content
     .split("\n")
@@ -37,60 +21,36 @@ function detectConfiguration(content: string): EditorLanguage {
     .slice(0, 40);
 
   if (lines.length === 0) return "text";
-  if (lines.some((line) => /^\[[^\]]+\]\s*$/.test(line))) {
-    return "properties";
-  }
+  if (lines.some((line) => /^\[[^\]]+\]\s*$/.test(line))) return "properties";
   if (lines.some((line) => /^[^{}[\s][^:=]*[=:]/.test(line))) {
     return "properties";
   }
-  if (lines.some((line) => /^\s*-\s|\S:\s/.test(line))) {
-    return "yaml";
-  }
-  if (/^\s*[{[]/.test(lines[0])) {
-    return "json";
-  }
+  if (lines.some((line) => /^\s*-\s|\S:\s/.test(line))) return "yaml";
+  if (/^\s*[{[]/.test(lines[0])) return "json";
   return "text";
 }
 
-/** Choose the CodeMirror language extensions for a server file. */
-export function languageForPath(path: string, content = ""): LanguageMatch {
-  const ext = extensionOf(path);
-  switch (ext) {
+/** Choose a syntax for a server file. */
+export function languageForPath(path: string, content = ""): EditorLanguage {
+  switch (extensionOf(path)) {
     case "yml":
     case "yaml":
-      return { language: "yaml", extensions: [yaml()] };
+      return "yaml";
     case "json":
     case "mcmeta":
-      return { language: "json", extensions: [json()] };
+      return "json";
     case "properties":
-      return {
-        language: "properties",
-        extensions: [StreamLanguage.define(properties)],
-      };
+      return "properties";
     case "toml":
-      return { language: "toml", extensions: [StreamLanguage.define(toml)] };
+      return "toml";
     case "sk":
-      return { language: "skript", extensions: [skriptLanguage] };
+      return "skript";
     case "conf":
     case "cfg":
     case "ini":
-    case "env": {
-      const detected = detectConfiguration(content);
-      if (detected === "yaml") {
-        return { language: "yaml", extensions: [yaml()] };
-      }
-      if (detected === "json") {
-        return { language: "json", extensions: [json()] };
-      }
-      if (detected === "properties") {
-        return {
-          language: "properties",
-          extensions: [StreamLanguage.define(properties)],
-        };
-      }
-      return { language: "text", extensions: [] };
-    }
+    case "env":
+      return detectConfiguration(content);
     default:
-      return { language: "text", extensions: [] };
+      return "text";
   }
 }

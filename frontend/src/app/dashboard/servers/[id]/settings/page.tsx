@@ -30,10 +30,12 @@ async function Settings({ params }: { params: Route["params"] }) {
   if (!data) notFound();
 
   return (
-    <ServerSettings
-      server={data.server}
-      users={users?.users ?? []}
-      canManage={data.permissions === undefined}
-    />
+    <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
+      <ServerSettings
+        server={data.server}
+        users={users?.users ?? []}
+        canManage={data.permissions === undefined}
+      />
+    </div>
   );
 }

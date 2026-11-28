@@ -21,5 +21,9 @@ async function Files({
   params: PageProps<"/dashboard/servers/[id]/files">["params"];
 }) {
   const { id } = await params;
-  return <FileManager serverId={Number(id)} />;
+  return (
+    <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
+      <FileManager serverId={Number(id)} />
+    </div>
+  );
 }

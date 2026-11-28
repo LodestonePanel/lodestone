@@ -29,5 +29,9 @@ async function Activity({
   params: PageProps<"/dashboard/servers/[id]/activity">["params"];
 }) {
   const { id } = await params;
-  return <ServerActivity serverId={Number(id)} />;
+  return (
+    <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
+      <ServerActivity serverId={Number(id)} />
+    </div>
+  );
 }

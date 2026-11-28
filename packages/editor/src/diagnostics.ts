@@ -1,131 +1,101 @@
-import type { Diagnostic } from "@codemirror/lint";
-import Ajv, { type ValidateFunction } from "ajv";
 import { parseDocument } from "yaml";
-import { languageForPath } from "./languages";
+import type { EditorLanguage } from "./languages";
 
-const ajv = new Ajv({ allErrors: true, strict: false });
-const schemas: Array<{ pattern: RegExp; validate: ValidateFunction }> = [];
+export type Diagnostic = {
+  /** Character offsets into the document. */
+  from: number;
+  to: number;
+  message: string;
+  severity: "error" | "warning";
+};
 
-/** Register an optional JSON schema for a set of config files. */
-export function registerJsonSchema(pattern: string, schema: object) {
-  const source = pattern
-    .split("")
-    .map((char) => {
-      if (char === "*") return ".*";
-      return /[\\^$+?.()|[\]{}]/.test(char) ? `\\${char}` : char;
-    })
-    .join("");
-  schemas.push({
-    pattern: new RegExp(`^${source}$`),
-    validate: ajv.compile(schema),
-  });
-}
-
-function jsonOffset(content: string, message: string) {
-  const byPosition = /position (\d+)/.exec(message);
-  if (byPosition) return Math.min(Number(byPosition[1]), content.length);
-  const byLine = /line (\d+) column (\d+)/.exec(message);
-  if (byLine) {
-    const line = Math.max(1, Number(byLine[1]));
-    const column = Math.max(1, Number(byLine[2]));
-    const start = content
-      .split("\n")
-      .slice(0, line - 1)
-      .reduce((total, part) => total + part.length + 1, 0);
-    return Math.min(start + column - 1, content.length);
-  }
-  return Math.max(0, content.length - 1);
-}
-
-/** Best-effort position for an Ajv instance path in the original text. */
-function pointerOffset(content: string, pointer: string) {
+function offsetAt(content: string, line: number, column: number) {
+  const lines = content.split("\n");
   let offset = 0;
-  for (const raw of pointer.split("/").filter(Boolean)) {
-    const token = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-    const quoted = content.indexOf(`"${token}"`, offset);
-    if (quoted >= 0) {
-      offset = quoted;
-      continue;
-    }
-    const bracket = content.indexOf("[", offset);
-    if (bracket >= 0 && /^\d+$/.test(token)) {
-      offset = bracket + 1;
-      for (let index = 0; index < Number(token); index += 1) {
-        const next = content.indexOf(",", offset);
-        offset = next < 0 ? content.length : next + 1;
-      }
-      offset = content.indexOf(":", offset);
-      if (offset < 0) offset = content.length;
-    }
+  for (let i = 0; i < Math.min(line, lines.length); i++) {
+    offset += lines[i].length + 1;
   }
-  return Math.min(Math.max(offset, 0), content.length);
+  return Math.min(offset + column, content.length);
 }
 
-function yamlDiagnostics(content: string): Diagnostic[] {
-  const document = parseDocument(content, { prettyErrors: false });
-  return document.errors.map((error) => {
-    const location = error.linePos?.[0];
-    const lineStart = location
-      ? content
-          .split("\n")
-          .slice(0, location.line - 1)
-          .reduce((total, part) => total + part.length + 1, 0)
-      : 0;
-    const from = Math.min(
-      content.length,
-      lineStart + (location ? Math.max(0, location.col - 1) : 0),
-    );
-    return {
-      from,
-      to: Math.min(content.length, from + 1),
-      severity: error.name === "YAMLWarning" ? "warning" : "error",
-      source: "YAML",
-      message: error.message.split("\n")[0] || error.code,
-    } satisfies Diagnostic;
-  });
-}
-
-function jsonDiagnostics(path: string, content: string): Diagnostic[] {
-  let value: unknown;
+function jsonDiagnostics(content: string): Diagnostic[] {
   try {
-    value = JSON.parse(content);
+    JSON.parse(content);
+    return [];
   } catch (cause) {
-    const from = jsonOffset(
-      content,
-      cause instanceof Error ? cause.message : "",
-    );
+    const message = cause instanceof Error ? cause.message : "Invalid JSON";
+    const match = /position\s+(\d+)/.exec(message);
+    const from = match ? Number(match[1]) : 0;
     return [
       {
         from,
-        to: Math.min(content.length, from + 1),
+        to: Math.min(from + 1, content.length),
+        message,
         severity: "error",
-        source: "JSON",
-        message: cause instanceof Error ? cause.message : "Invalid JSON.",
       },
     ];
   }
+}
 
-  const diagnostics: Diagnostic[] = [];
-  for (const schema of schemas) {
-    if (!schema.pattern.test(path) || schema.validate(value)) continue;
-    for (const error of schema.validate.errors ?? []) {
-      const from = pointerOffset(content, error.instancePath);
-      diagnostics.push({
+function yamlDiagnostics(content: string): Diagnostic[] {
+  try {
+    const document = parseDocument(content);
+    return document.errors.map((error) => {
+      const position = error.linePos?.[0];
+      const from = position
+        ? offsetAt(content, position.line - 1, position.col - 1)
+        : 0;
+      return {
         from,
-        to: Math.min(content.length, from + 1),
-        severity: "error",
-        source: "JSON schema",
-        message: `${error.instancePath || "/"}: ${error.message}`,
+        to: Math.min(from + 1, content.length),
+        message: error.message.replace(
+          /\s+at line \d+, column \d+:[\s\S]*$/,
+          "",
+        ),
+        severity: "error" as const,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+function configDiagnostics(content: string): Diagnostic[] {
+  const issues: Diagnostic[] = [];
+  content.split("\n").forEach((line, index) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("!")) return;
+    const quotes = (trimmed.match(/"/g) ?? []).length;
+    if (quotes % 2 !== 0) {
+      const from = offsetAt(content, index, line.length);
+      issues.push({
+        from,
+        to: from,
+        message: "Unclosed quote",
+        severity: "warning",
       });
     }
-  }
-  return diagnostics;
+  });
+  return issues;
 }
 
-/** Immediate client-side diagnostics for the languages Granite understands. */
-export function diagnosticsFor(path: string, content: string): Diagnostic[] {
-  const { language } = languageForPath(path, content);
-  if (language === "yaml") return yamlDiagnostics(content);
-  if (language === "json") return jsonDiagnostics(path, content);
-  return [];
+/** Lightweight validation for server config files. */
+export function diagnosticsFor(
+  content: string,
+  language: EditorLanguage,
+): Diagnostic[] {
+  if (!content.trim()) return [];
+  switch (language) {
+    case "json":
+      return jsonDiagnostics(content);
+    case "yaml":
+      return yamlDiagnostics(content);
+    case "properties":
+    case "toml":
+      return configDiagnostics(content);
+    default:
+      return [];
+  }
 }
+
+export { offsetAt };

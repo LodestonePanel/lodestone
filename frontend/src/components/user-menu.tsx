@@ -6,9 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -16,6 +14,8 @@ import type { User } from "@/lib/types";
 
 export function UserMenu({ user }: { user: User }) {
   const router = useRouter();
+  const initial = Array.from(user.username.trim())[0]?.toUpperCase() ?? "?";
+  const displayName = user.display_name || user.username;
 
   async function signOut() {
     await fetch("/v1/auth/logout", { method: "POST" });
@@ -26,37 +26,78 @@ export function UserMenu({ user }: { user: User }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" className="h-9 gap-2 px-1.5 sm:px-2" />}
+        render={
+          <Button
+            variant="ghost"
+            className="group/user-menu h-10 gap-2.5 rounded-lg px-1.5 pr-2 font-medium hover:bg-accent/60 sm:pr-2.5"
+            aria-label={`Account: ${displayName}`}
+          />
+        }
       >
-        <span className="grid size-7 place-items-center rounded-full bg-[var(--granite-clay)] font-mono text-xs font-semibold text-[#2a1a12]">
-          {Array.from(user.username.trim())[0]?.toUpperCase() ?? "?"}
+        <span className="grid size-7 shrink-0 place-items-center rounded-[7px] bg-[var(--granite-clay)] font-mono text-xs font-bold text-[#2a1a12] shadow-xs ring-1 ring-black/5 dark:ring-white/10">
+          {initial}
         </span>
-        <span className="hidden max-w-[10rem] truncate text-sm sm:inline">
-          {user.display_name || user.username}
+        <span className="hidden max-w-[9rem] truncate text-sm sm:inline">
+          {displayName}
         </span>
-        <ChevronDownIcon className="hidden size-3.5 text-muted-foreground sm:block" />
+        <ChevronDownIcon className="hidden size-3.5 text-muted-foreground transition-transform duration-200 group-data-[popup-open]/user-menu:rotate-180 sm:block motion-reduce:transition-none" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>
-            <span className="block truncate font-medium text-foreground">
-              {user.display_name || user.username}
+      <DropdownMenuContent
+        align="end"
+        sideOffset={8}
+        className="w-[19rem] overflow-hidden rounded-xl p-1.5 shadow-lg ring-1 ring-border/80"
+      >
+        {/* Player identity — the block avatar and mono handle echo the panel's
+            Minecraft vernacular without borrowing a generic account card. */}
+        <div className="relative rounded-lg bg-muted/40 px-3 py-3">
+          <span
+            aria-hidden
+            className="absolute inset-y-3 left-0 w-0.5 rounded-r-full bg-[var(--granite-clay)]"
+          />
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--granite-clay)] font-mono text-base font-bold text-[#2a1a12] shadow-xs ring-1 ring-black/5 dark:ring-white/10">
+              {initial}
             </span>
-            <span className="block truncate font-mono text-xs font-normal text-muted-foreground">
-              @{user.username}
-            </span>
-            <span className="block truncate font-mono text-xs font-normal text-muted-foreground">
-              {user.email}
-            </span>
-          </DropdownMenuLabel>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => router.push("/settings")}>
-          <SettingsIcon />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-foreground">
+                {displayName}
+              </p>
+              <p
+                className="truncate font-mono text-xs text-muted-foreground"
+                translate="no"
+              >
+                @{user.username}
+              </p>
+            </div>
+          </div>
+          <p
+            className="mt-3 truncate rounded-md bg-background/70 px-2 py-1.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border/50"
+            translate="no"
+            title={user.email}
+          >
+            {user.email}
+          </p>
+        </div>
+
+        <DropdownMenuSeparator className="-mx-1.5 my-1.5" />
+
+        <DropdownMenuItem
+          onClick={() => router.push("/settings")}
+          className="min-h-10 gap-3 rounded-lg px-2 py-2 text-sm font-medium"
+        >
+          <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground transition-colors group-focus/dropdown-menu-item:bg-background group-focus/dropdown-menu-item:text-foreground">
+            <SettingsIcon className="size-4" />
+          </span>
           Settings
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={signOut}>
-          <LogOutIcon />
+        <DropdownMenuItem
+          onClick={signOut}
+          variant="destructive"
+          className="min-h-10 gap-3 rounded-lg px-2 py-2 text-sm font-medium"
+        >
+          <span className="grid size-7 shrink-0 place-items-center rounded-md bg-destructive/10 text-destructive">
+            <LogOutIcon className="size-4" />
+          </span>
           Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>

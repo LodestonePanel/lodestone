@@ -11,11 +11,7 @@ type Route = PageProps<"/dashboard/servers/[id]/files/[...path]">;
 
 export default function ServerFilePage({ params }: Route) {
   return (
-    <Suspense
-      fallback={
-        <Skeleton className="h-[calc(100dvh-14rem)] w-full md:h-[calc(100dvh-12rem)]" />
-      }
-    >
+    <Suspense fallback={<Skeleton className="h-full w-full" />}>
       <Editor params={params} />
     </Suspense>
   );

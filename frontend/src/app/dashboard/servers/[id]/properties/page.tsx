@@ -28,5 +28,9 @@ async function Properties({
   params: PageProps<"/dashboard/servers/[id]/properties">["params"];
 }) {
   const { id } = await params;
-  return <PropertiesEditor serverId={Number(id)} />;
+  return (
+    <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
+      <PropertiesEditor serverId={Number(id)} />
+    </div>
+  );
 }

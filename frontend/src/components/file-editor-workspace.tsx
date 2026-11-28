@@ -12,14 +12,7 @@ import {
   XIcon,
 } from "lucide-react";
 import Link from "next/link";
-import {
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useCallback, useEffect, useRef } from "react";
 import { CodeEditor } from "@/components/code-editor";
 import { useFileEditor } from "@/components/file-editor-provider";
 import { FileTree } from "@/components/file-tree";
@@ -62,35 +55,21 @@ export function FileEditorWorkspace({
   serverId: number;
   path: string;
 }) {
-  const { tabs, files, canWrite, switchTab, closeTab, save, retry, download } =
-    useFileEditor();
-  const sectionRef = useRef<HTMLElement>(null);
+  const {
+    tabs,
+    files,
+    canWrite,
+    switchTab,
+    closeTab,
+    save,
+    retry,
+    download,
+    updateContent,
+  } = useFileEditor();
   const tablistRef = useRef<HTMLDivElement>(null);
   const editorAreaRef = useRef<HTMLDivElement>(null);
   const file = files[path];
   const dirtyCount = Object.values(files).filter((f) => f.dirty).length;
-  const [height, setHeight] = useState<string | null>(null);
-
-  // The server header above the workbench varies in height with its content,
-  // so a hard-coded viewport offset always leaves the status bar below the
-  // fold. Measure the panel's document position instead and fill the space
-  // that is actually left (with a usable minimum on small screens).
-  useLayoutEffect(() => {
-    const update = () => {
-      const section = sectionRef.current;
-      if (!section) return;
-      const top = section.getBoundingClientRect().top + window.scrollY;
-      // On phones the stacked server header leaves too little room for a
-      // usable editor, so keep a taller panel and let the page scroll there.
-      const minimum = window.innerWidth < 768 ? 608 : 448;
-      setHeight(
-        `max(${minimum}px, calc(100dvh - ${Math.round(top)}px - 1rem))`,
-      );
-    };
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
 
   useEffect(() => {
     if (!path) return;
@@ -154,10 +133,8 @@ export function FileEditorWorkspace({
 
   return (
     <section
-      ref={sectionRef}
       aria-label="File editor"
-      style={height ? { height } : undefined}
-      className="flex h-[calc(100dvh-14rem)] min-h-[28rem] w-full flex-col overflow-hidden rounded-lg border bg-card shadow-sm md:h-[calc(100dvh-12rem)]"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-lg border bg-card shadow-sm"
     >
       {/* Top toolbar */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b bg-card px-3">
@@ -324,7 +301,19 @@ export function FileEditorWorkspace({
               Opening {fileName(path)}…
             </div>
           )}
-          {file && file.status !== "loading" && <CodeEditor path={path} />}
+          {Object.values(files)
+            .filter((open) => open.status === "ready")
+            .map((open) => (
+              <CodeEditor
+                key={open.path}
+                path={open.path}
+                value={open.content}
+                onChange={(content) => updateContent(open.path, content)}
+                onSave={() => save(open.path)}
+                readOnly={!canWrite}
+                hidden={open.path !== path}
+              />
+            ))}
           {file?.status === "error" && (
             <div className="absolute inset-0 z-10 grid place-items-center bg-background p-6 text-center">
               <div className="max-w-sm">
