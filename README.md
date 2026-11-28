@@ -40,6 +40,7 @@ Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first sta
 - `/dashboard` — your servers, with a **Create Server** dialog (name, description, software, port, owner)
 - `/dashboard/servers/[id]` — server details, power controls, and the live console
 - `/dashboard/servers/[id]/files` — the file manager (works while the server is stopped)
+- `/dashboard/servers/[id]/properties` — edit `server.properties` with a live, color-coded MOTD preview
 - `/dashboard/servers/[id]/subusers` — add access by username and see everyone's role
 - `/settings` — change display name, username, email, and password
 

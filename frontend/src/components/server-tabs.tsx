@@ -1,6 +1,11 @@
 "use client";
 
-import { FolderIcon, SquareTerminalIcon, UsersIcon } from "lucide-react";
+import {
+  FolderIcon,
+  SlidersHorizontalIcon,
+  SquareTerminalIcon,
+  UsersIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -11,6 +16,11 @@ export function ServerTabs({ serverId }: { serverId: number }) {
   const tabs = [
     { href: base, label: "Console", icon: SquareTerminalIcon },
     { href: `${base}/files`, label: "Files", icon: FolderIcon },
+    {
+      href: `${base}/properties`,
+      label: "Properties",
+      icon: SlidersHorizontalIcon,
+    },
     { href: `${base}/subusers`, label: "Sub-Users", icon: UsersIcon },
   ];
 
