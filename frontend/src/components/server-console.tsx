@@ -3,7 +3,6 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import {
   ChevronRightIcon,
@@ -38,7 +37,7 @@ const MAX_HISTORY = 50;
 
 type Connection = "connecting" | "open" | "closed";
 
-/** Granite palette as concrete hex colors (WebGL renderer cannot resolve CSS vars). */
+/** Granite palette as concrete hex colors for consistent terminal rendering. */
 function terminalTheme(mode: "light" | "dark") {
   const dark = mode === "dark";
   return {
@@ -92,12 +91,17 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   useEffect(() => {
     if (initializedRef.current) return;
 
+    // xterm measures cells with canvas, which cannot resolve CSS variables.
+    // Resolve the font stack to a concrete string before handing it over,
+    // otherwise cell widths drift from the rendered text (odd letter spacing).
+    const fontFamily =
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--font-jetbrains-mono")
+        .trim() || "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     const terminal = new Terminal({
       cursorBlink: true,
       cursorStyle: "block",
-      allowTransparency: true,
-      fontFamily:
-        "var(--font-jetbrains-mono), var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      fontFamily,
       fontSize: 13,
       lineHeight: 1.5,
       letterSpacing: 0,
@@ -105,20 +109,17 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       scrollback: 10000,
       disableStdin: true,
       allowProposedApi: true,
-      // xterm mirrors output into an accessible live region; the canvas itself
-      // is invisible to assistive tech.
+      // xterm mirrors output into an accessible live region.
       screenReaderMode: true,
     });
 
     const fitAddon = new FitAddon();
     const searchAddon = new SearchAddon();
     const webLinksAddon = new WebLinksAddon();
-    const webglAddon = new WebglAddon();
 
     terminal.loadAddon(fitAddon);
     terminal.loadAddon(searchAddon);
     terminal.loadAddon(webLinksAddon);
-    terminal.loadAddon(webglAddon);
 
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
@@ -127,6 +128,11 @@ export function ServerConsole({ serverId }: { serverId: number }) {
     if (containerRef.current) {
       terminal.open(containerRef.current);
       fitAddon.fit();
+      // Re-fit once the webfont is available so cell measurements use the
+      // real glyph metrics instead of the fallback face.
+      void document.fonts.ready.then(() => {
+        if (initializedRef.current) fitAddon.fit();
+      });
     }
 
     initializedRef.current = true;
@@ -138,7 +144,6 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       fitAddon.dispose();
       searchAddon.dispose();
       webLinksAddon.dispose();
-      webglAddon.dispose();
       initializedRef.current = false;
     };
   }, []);
@@ -387,50 +392,56 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           </div>
           <div className="flex items-center gap-1 ml-4 border-l pl-3">
             <Tooltip>
-              <TooltipTrigger>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  onClick={clearTerminal}
-                  aria-label="Clear terminal"
-                  disabled={terminalRef.current?.buffer.active.length === 0}
-                >
-                  <XIcon className="size-4" />
-                </Button>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={clearTerminal}
+                    aria-label="Clear terminal"
+                    disabled={terminalRef.current?.buffer.active.length === 0}
+                  />
+                }
+              >
+                <XIcon className="size-4" />
               </TooltipTrigger>
               <TooltipContent>Clear</TooltipContent>
             </Tooltip>
             <Tooltip>
-              <TooltipTrigger>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  onClick={copySelection}
-                  aria-label="Copy selection"
-                >
-                  <CopyIcon className="size-4" />
-                </Button>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={copySelection}
+                    aria-label="Copy selection"
+                  />
+                }
+              >
+                <CopyIcon className="size-4" />
               </TooltipTrigger>
               <TooltipContent>Copy selection</TooltipContent>
             </Tooltip>
             <Tooltip>
-              <TooltipTrigger>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  onClick={toggleSearch}
-                  aria-label={searchActive ? "Close search" : "Search"}
-                >
-                  <ChevronRightIcon
-                    className={cn("size-4", searchActive && "rotate-90")}
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={toggleSearch}
+                    aria-label={searchActive ? "Close search" : "Search"}
                   />
-                </Button>
+                }
+              >
+                <ChevronRightIcon
+                  className={cn("size-4", searchActive && "rotate-90")}
+                />
               </TooltipTrigger>
               <TooltipContent>
                 {searchActive ? "Close search" : "Search (Ctrl+F)"}
@@ -502,10 +513,6 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       <div
         ref={containerRef}
         className="terminal-area min-h-0 flex-1 overflow-hidden bg-background"
-        style={{
-          fontFamily:
-            "var(--font-jetbrains-mono), var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-        }}
       ></div>
 
       <form

@@ -157,7 +157,7 @@ export function FileEditorWorkspace({
       ref={sectionRef}
       aria-label="File editor"
       style={height ? { height } : undefined}
-      className="-mt-6 flex h-[calc(100dvh-14rem)] min-h-[28rem] w-full flex-col overflow-hidden rounded-lg border bg-card shadow-sm md:h-[calc(100dvh-12rem)]"
+      className="flex h-[calc(100dvh-14rem)] min-h-[28rem] w-full flex-col overflow-hidden rounded-lg border bg-card shadow-sm md:h-[calc(100dvh-12rem)]"
     >
       {/* Top toolbar */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b bg-card px-3">
