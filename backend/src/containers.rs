@@ -330,35 +330,20 @@ fn truncate(message: &str) -> String {
     }
 }
 
-/// Remove ANSI escape sequences and Minecraft `§` formatting codes so the
-/// console can render plain text.
-pub fn strip_formatting(input: &str) -> String {
+/// Keep terminal colour codes intact so the panel can render ANSI and
+/// Minecraft colours, but drop control characters that would corrupt a line.
+pub fn log_line(input: &str) -> String {
     let mut output = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-
-    while let Some(ch) = chars.next() {
+    for ch in input.chars() {
         match ch {
-            '\u{1b}' => {
-                // CSI sequence: ESC [ params… final-byte (0x40..=0x7e)
-                if chars.peek() == Some(&'[') {
-                    chars.next();
-                    for next in chars.by_ref() {
-                        if ('\u{40}'..='\u{7e}').contains(&next) {
-                            break;
-                        }
-                    }
-                } else {
-                    chars.next();
-                }
-            }
-            '§' => {
-                chars.next();
-            }
-            '\r' => {}
+            '\r'
+            | '\u{0000}'..='\u{0008}'
+            | '\u{000b}'..='\u{001a}'
+            | '\u{001c}'..='\u{001f}'
+            | '\u{007f}' => {}
             _ => output.push(ch),
         }
     }
-
     output
 }
 
@@ -367,17 +352,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strips_ansi_and_minecraft_codes() {
+    fn keeps_ansi_and_minecraft_codes_in_log_lines() {
         assert_eq!(
-            strip_formatting("\u{1b}[0;32m[Server] §aHello§r world\u{1b}[m\r"),
-            "[Server] Hello world"
+            log_line("\u{1b}[0;32m[Server] §aHello§r world\u{1b}[m\r"),
+            "\u{1b}[0;32m[Server] §aHello§r world\u{1b}[m"
         );
+    }
+
+    #[test]
+    fn drops_control_characters_from_log_lines() {
+        assert_eq!(log_line("a\u{0000}b\u{000c}c\u{007f}d"), "abcd");
     }
 
     #[test]
     fn keeps_plain_text() {
         assert_eq!(
-            strip_formatting("There are 0 of a max of 20 players online"),
+            log_line("There are 0 of a max of 20 players online"),
             "There are 0 of a max of 20 players online"
         );
     }

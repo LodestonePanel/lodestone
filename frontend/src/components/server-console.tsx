@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { useServerLive } from "@/components/server-live";
+import { TerminalLine } from "@/components/terminal-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ConsoleEvent, ServerStatus } from "@/lib/types";
@@ -27,11 +28,11 @@ type Line = { id: number; kind: LineKind; text: string };
 type Connection = "connecting" | "open" | "closed";
 
 const lineStyles: Record<LineKind, string> = {
-  log: "text-foreground",
-  command: "text-sky-700 dark:text-sky-300",
-  response: "text-emerald-700 dark:text-emerald-300",
-  error: "text-destructive",
-  system: "text-muted-foreground italic",
+  log: "",
+  command: "console-line--command",
+  response: "",
+  error: "console-line--error",
+  system: "console-line--system",
 };
 
 export function ServerConsole({ serverId }: { serverId: number }) {
@@ -215,8 +216,8 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const canSend = connection === "open" && status === "ready";
 
   return (
-    <div className="flex h-[32rem] w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
+    <div className="console-surface flex h-[32rem] w-full min-w-0 flex-col overflow-hidden rounded-xl border shadow-xs">
+      <div className="console-header flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
         <div className="flex items-center gap-2 text-sm font-medium">
           <span
             className={cn(
@@ -229,7 +230,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
             )}
           />
           <span className="font-mono">console</span>
-          <span className="font-normal text-muted-foreground">
+          <span className="console-line--system font-normal">
             {canSend
               ? "connected"
               : connection === "closed"
@@ -259,9 +260,16 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           {lines.map((line) => (
             <div
               key={line.id}
-              className={cn("whitespace-pre", lineStyles[line.kind])}
+              className={cn(
+                "console-line whitespace-pre",
+                lineStyles[line.kind],
+              )}
             >
-              {line.text}
+              {line.kind === "log" || line.kind === "response" ? (
+                <TerminalLine text={line.text} />
+              ) : (
+                line.text
+              )}
             </div>
           ))}
         </div>
@@ -269,7 +277,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
       <form
         onSubmit={handleSubmit}
-        className="flex shrink-0 items-center gap-2 rounded-lg border-t px-3 py-2 focus-within:ring-3 focus-within:ring-ring/50"
+        className="console-prompt flex shrink-0 items-center gap-2 rounded-lg border-t px-3 py-2"
       >
         <ChevronRightIcon
           aria-hidden
