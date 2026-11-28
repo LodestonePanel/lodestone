@@ -6,7 +6,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/brand";
-import { TerminalLine } from "@/components/terminal-line";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -14,7 +13,7 @@ const features = [
   {
     icon: SquareTerminalIcon,
     title: "Live console",
-    text: "Follow the color-coded log as it happens and run commands with arrow-key history.",
+    text: "Follow the log as it happens and run commands with arrow-key history.",
   },
   {
     icon: FolderIcon,
@@ -28,13 +27,14 @@ const features = [
   },
 ];
 
-const ESC = String.fromCharCode(27);
-const reset = `${ESC}[0m`;
 const consoleLines = [
-  `${ESC}[0;32m[Server] Starting Minecraft on 0.0.0.0:25565${reset}`,
-  `${ESC}[0;37mLoading libraries, please wait…${reset}`,
-  `${ESC}[0;36mPreparing level ${ESC}[1m"world"${reset}`,
-  `${ESC}[0;32mDone (4.812s)!${reset} For help, type ${ESC}[1mhelp${reset}`,
+  {
+    text: "Starting Minecraft server on 0.0.0.0:25565",
+    tone: "text-muted-foreground",
+  },
+  { text: "Loading libraries, please wait…", tone: "text-muted-foreground" },
+  { text: 'Preparing level "world"', tone: "text-foreground" },
+  { text: 'Done (4.812s)! For help, type "help"', tone: "text-foreground" },
 ];
 
 export default function Home() {
@@ -94,37 +94,37 @@ export default function Home() {
 
           <div
             aria-hidden
-            className="console-surface overflow-hidden rounded-xl border shadow-lg"
+            className="overflow-hidden rounded-xl border bg-card shadow-xs"
           >
-            <div className="console-header flex items-center justify-between gap-3 border-b px-4 py-2.5">
+            <div className="flex items-center justify-between gap-3 border-b bg-muted/40 px-4 py-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-[var(--granite-clay)] font-mono text-[0.65rem] font-semibold text-[#2a1a12]">
+                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-foreground font-mono text-[0.65rem] font-semibold text-background">
                   S
                 </span>
                 <span className="truncate font-medium">survival</span>
-                <span className="console-line--system hidden font-mono text-xs sm:inline">
+                <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
                   :25565
                 </span>
               </div>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--console-border)] px-2.5 py-1 text-xs font-medium">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-medium">
                 <span className="size-1.5 rounded-full bg-emerald-500" />
                 Running
               </span>
             </div>
-            <div className="terminal-scroll space-y-1 overflow-x-auto px-4 py-5 font-mono text-xs leading-6">
+            <div className="terminal-scroll space-y-1.5 overflow-x-auto bg-background px-4 py-5 font-mono text-xs leading-6">
               {consoleLines.map((line) => (
-                <p key={line} className="whitespace-nowrap">
-                  <TerminalLine text={line} />
+                <p key={line.text} className={`whitespace-nowrap ${line.tone}`}>
+                  {line.text}
                 </p>
               ))}
-              <p className="console-line--command whitespace-nowrap">
+              <p className="whitespace-nowrap font-medium text-emerald-700 dark:text-emerald-300">
                 &gt; list
               </p>
-              <p className="console-line--system whitespace-nowrap">
+              <p className="whitespace-nowrap text-muted-foreground">
                 There are 2 of a max of 20 players online
               </p>
             </div>
-            <div className="console-prompt console-line--system flex items-center gap-2 border-t px-4 py-3 font-mono text-xs">
+            <div className="flex items-center gap-2 border-t px-4 py-3 font-mono text-xs text-muted-foreground">
               <span>&gt;</span>
               <span>Type a command to control your server</span>
             </div>

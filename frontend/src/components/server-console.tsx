@@ -14,7 +14,6 @@ import {
   useState,
 } from "react";
 import { useServerLive } from "@/components/server-live";
-import { TerminalLine } from "@/components/terminal-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ConsoleEvent, ServerStatus } from "@/lib/types";
@@ -27,12 +26,31 @@ type LineKind = "log" | "command" | "response" | "error" | "system";
 type Line = { id: number; kind: LineKind; text: string };
 type Connection = "connecting" | "open" | "closed";
 
+type LogLevel = "error" | "warning" | "normal";
+
+/** Colour the lines operators need to notice, and leave the rest quiet. */
+function logLevel(text: string): LogLevel {
+  if (/\bERROR\b/.test(text)) {
+    return "error";
+  }
+  if (/\bWARNING\b|\bWARN\b/.test(text)) {
+    return "warning";
+  }
+  return "normal";
+}
+
+const levelStyles: Record<LogLevel, string> = {
+  error: "font-medium text-destructive",
+  warning: "font-medium text-amber-700 dark:text-amber-400",
+  normal: "text-muted-foreground",
+};
+
 const lineStyles: Record<LineKind, string> = {
   log: "",
-  command: "console-line--command",
+  command: "text-sky-700 dark:text-sky-300",
   response: "",
-  error: "console-line--error",
-  system: "console-line--system",
+  error: "text-destructive",
+  system: "text-muted-foreground italic",
 };
 
 export function ServerConsole({ serverId }: { serverId: number }) {
@@ -216,8 +234,8 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const canSend = connection === "open" && status === "ready";
 
   return (
-    <div className="console-surface flex h-[32rem] w-full min-w-0 flex-col overflow-hidden rounded-xl border shadow-xs">
-      <div className="console-header flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
+    <div className="flex h-[32rem] w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
+      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
         <div className="flex items-center gap-2 text-sm font-medium">
           <span
             className={cn(
@@ -230,7 +248,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
             )}
           />
           <span className="font-mono">console</span>
-          <span className="console-line--system font-normal">
+          <span className="font-normal text-muted-foreground">
             {canSend
               ? "connected"
               : connection === "closed"
@@ -261,15 +279,13 @@ export function ServerConsole({ serverId }: { serverId: number }) {
             <div
               key={line.id}
               className={cn(
-                "console-line whitespace-pre",
+                "whitespace-pre",
                 lineStyles[line.kind],
+                (line.kind === "log" || line.kind === "response") &&
+                  levelStyles[logLevel(line.text)],
               )}
             >
-              {line.kind === "log" || line.kind === "response" ? (
-                <TerminalLine text={line.text} />
-              ) : (
-                line.text
-              )}
+              {line.text}
             </div>
           ))}
         </div>
@@ -277,7 +293,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
       <form
         onSubmit={handleSubmit}
-        className="console-prompt flex shrink-0 items-center gap-2 rounded-lg border-t px-3 py-2"
+        className="flex shrink-0 items-center gap-2 rounded-lg border-t px-3 py-2 focus-within:ring-3 focus-within:ring-ring/50"
       >
         <ChevronRightIcon
           aria-hidden

@@ -25,7 +25,7 @@ use crate::{
         ApiError, User, UserSummary, bad_request, conflict, current_user, forbidden, internal,
         not_found,
     },
-    containers::{PowerAction, PowerError, Software, log_line},
+    containers::{PowerAction, PowerError, Software, strip_formatting},
     roles::Role,
 };
 
@@ -752,11 +752,11 @@ async fn run_console(
     while stdout_open || stderr_open {
         let event = tokio::select! {
             line = stdout.next_line(), if stdout_open => match line {
-                Ok(Some(line)) => Some(ConsoleEvent::Log { line: log_line(&line) }),
+                Ok(Some(line)) => Some(ConsoleEvent::Log { line: strip_formatting(&line) }),
                 _ => { stdout_open = false; None }
             },
             line = stderr.next_line(), if stderr_open => match line {
-                Ok(Some(line)) => Some(ConsoleEvent::Log { line: log_line(&line) }),
+                Ok(Some(line)) => Some(ConsoleEvent::Log { line: strip_formatting(&line) }),
                 _ => { stderr_open = false; None }
             },
             Some(response) = responses.recv() => Some(response),
@@ -911,12 +911,12 @@ fn handle_request(
         let event = match runtime.rcon(&container, &command).await {
             Ok(output) => ConsoleEvent::Response {
                 command,
-                output: log_line(&output),
+                output: strip_formatting(&output),
                 ok: true,
             },
             Err(error) => ConsoleEvent::Response {
                 command,
-                output: log_line(&error),
+                output: strip_formatting(&error),
                 ok: false,
             },
         };
