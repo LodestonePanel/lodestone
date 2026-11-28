@@ -91,7 +91,7 @@ async function Dashboard() {
                 href={`/dashboard/servers/${server.id}`}
                 className="group flex items-center gap-3 rounded-xl border bg-card px-3 py-3 shadow-xs outline-none transition-colors hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:gap-4 sm:px-4"
               >
-                <ServerAvatar name={server.name} />
+                <ServerAvatar name={server.name} icon={server.icon} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                     <h2 className="truncate font-medium">{server.name}</h2>

@@ -108,7 +108,7 @@ async function ServerShell({
         <div className="p-4 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
-              <ServerAvatar name={server.name} size="lg" />
+              <ServerAvatar name={server.name} icon={server.icon} size="lg" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <h1 className="min-w-0 truncate text-xl font-semibold tracking-[-0.03em] sm:text-2xl">

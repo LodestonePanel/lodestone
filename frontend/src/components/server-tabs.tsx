@@ -3,6 +3,7 @@
 import {
   ActivityIcon,
   FolderIcon,
+  SettingsIcon,
   SlidersHorizontalIcon,
   SquareTerminalIcon,
   UsersIcon,
@@ -24,6 +25,7 @@ export function ServerTabs({ serverId }: { serverId: number }) {
     },
     { href: `${base}/activity`, label: "Activity", icon: ActivityIcon },
     { href: `${base}/subusers`, label: "Subusers", icon: UsersIcon },
+    { href: `${base}/settings`, label: "Settings", icon: SettingsIcon },
   ];
 
   return (

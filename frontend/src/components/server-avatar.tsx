@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 const sizes = {
@@ -5,35 +6,48 @@ const sizes = {
   lg: "size-12 rounded-xl text-base",
 };
 
-/** A few stable tones so servers are easy to tell apart at a glance. */
-const tones = [
-  "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  "bg-rose-500/10 text-rose-700 dark:text-rose-300",
-];
+const imageSizes = { md: 28, lg: 36 };
 
-/** A server's initial in a colored tile. */
+/** A server's initial in an amber tile, or the Granite logo. */
 export function ServerAvatar({
   name,
+  icon = "letter",
   size = "md",
   className,
 }: {
   name: string;
+  icon?: "letter" | "logo";
   size?: keyof typeof sizes;
   className?: string;
 }) {
-  const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
-  const tone = tones[initial.charCodeAt(0) % tones.length];
+  if (icon === "logo") {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          "grid shrink-0 place-items-center border border-amber-500/20 bg-amber-500/10",
+          sizes[size],
+          className,
+        )}
+      >
+        <Image
+          src="/logo.png"
+          alt=""
+          width={imageSizes[size]}
+          height={imageSizes[size]}
+          style={{ width: imageSizes[size], height: imageSizes[size] }}
+        />
+      </span>
+    );
+  }
 
+  const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
   return (
     <span
       aria-hidden
       className={cn(
-        "grid shrink-0 place-items-center border font-semibold",
+        "grid shrink-0 place-items-center border border-amber-500/20 bg-amber-500/15 font-semibold text-amber-700 dark:text-amber-300",
         sizes[size],
-        tone,
         className,
       )}
     >
