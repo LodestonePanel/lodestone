@@ -23,7 +23,7 @@ export function ServerTabs({ serverId }: { serverId: number }) {
       icon: SlidersHorizontalIcon,
     },
     { href: `${base}/activity`, label: "Activity", icon: ActivityIcon },
-    { href: `${base}/subusers`, label: "Sub-Users", icon: UsersIcon },
+    { href: `${base}/subusers`, label: "Subusers", icon: UsersIcon },
   ];
 
   return (
@@ -32,7 +32,10 @@ export function ServerTabs({ serverId }: { serverId: number }) {
       className="flex gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-5"
     >
       {tabs.map(({ href, label, icon: Icon }) => {
-        const active = pathname === href;
+        const active =
+          href === `${base}/files`
+            ? pathname === href || pathname.startsWith(`${href}/`)
+            : pathname === href;
         return (
           <Link
             key={href}

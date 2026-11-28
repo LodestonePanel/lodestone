@@ -30,7 +30,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
-import { FileEditorDialog } from "@/components/file-editor-dialog";
+import { useFileEditor } from "@/components/file-editor-provider";
 import { FileNameDialog } from "@/components/file-name-dialog";
 import { useServerLive } from "@/components/server-live";
 import {
@@ -129,11 +129,11 @@ export function FileManager({ serverId }: { serverId: number }) {
   const path = joinPath(searchParams.get("path") ?? "");
 
   const { revision } = useServerLive();
+  const { openFile, setActivePath } = useFileEditor();
   const [listing, setListing] = useState<Listing>({ state: "loading" });
   const [reload, setReload] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
   const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
   const [deleting, setDeleting] = useState<FileEntry | null>(null);
   const [deletePending, setDeletePending] = useState(false);
@@ -185,6 +185,10 @@ export function FileManager({ serverId }: { serverId: number }) {
     return () => controller.abort();
   }, [serverId, path, reload, revision]);
 
+  useEffect(() => {
+    setActivePath(null);
+  }, [setActivePath]);
+
   const refresh = () => setReload((value) => value + 1);
   const entries = listing.state === "ready" ? listing.entries : [];
 
@@ -207,7 +211,7 @@ export function FileManager({ serverId }: { serverId: number }) {
     if (entry.kind === "directory") {
       navigate(target);
     } else if (opensInEditor(entry)) {
-      setEditing(target);
+      openFile(target);
     } else {
       download(target);
     }
@@ -344,7 +348,7 @@ export function FileManager({ serverId }: { serverId: number }) {
     }
     refresh();
     if (nameDialog.kind === "file") {
-      setEditing(target);
+      openFile(target);
     } else if (nameDialog.kind === "folder") {
       toast.success(`Created folder ${name}`);
     } else {
@@ -671,7 +675,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                           ) : (
                             entry.kind === "file" && (
                               <DropdownMenuItem
-                                onClick={() => setEditing(target)}
+                                onClick={() => openFile(target)}
                               >
                                 <SquarePenIcon />
                                 Edit
@@ -719,14 +723,6 @@ export function FileManager({ serverId }: { serverId: number }) {
           </div>
         )}
       </div>
-
-      <FileEditorDialog
-        serverId={serverId}
-        path={editing}
-        onClose={() => setEditing(null)}
-        onSaved={refresh}
-        onDownload={download}
-      />
 
       <FileNameDialog
         open={nameDialog !== null}

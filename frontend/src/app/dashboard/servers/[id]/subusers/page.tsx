@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { SubUsers } from "@/components/sub-users";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export const metadata: Metadata = { title: "Sub-Users" };
+export const metadata: Metadata = { title: "Subusers" };
 
 export default function ServerSubUsersPage({
   params,

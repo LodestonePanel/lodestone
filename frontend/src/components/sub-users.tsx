@@ -37,7 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/files";
-import type { Permission, SubUser, SubUsersResponse } from "@/lib/types";
+import type { Permission, SubUser } from "@/lib/types";
 
 const permissionGroups = [
   {
@@ -95,11 +95,22 @@ export function SubUsers({ serverId }: { serverId: number }) {
     ]);
     if (!subuserResponse.ok) {
       throw new Error(
-        await errorMessage(subuserResponse, "Could not load sub-users."),
+        await errorMessage(subuserResponse, "Could not load subusers."),
       );
     }
-    const data = (await subuserResponse.json()) as SubUsersResponse;
-    setSubusers(data.subusers);
+    // Older API builds may still return role-based records without a
+    // `permissions` array. Normalize them so the list can never crash.
+    const data = (await subuserResponse.json()) as {
+      subusers?: Partial<SubUser>[];
+    };
+    setSubusers(
+      (data.subusers ?? []).map((entry) => ({
+        id: entry.id ?? 0,
+        username: entry.username ?? "Unknown",
+        owner: Boolean(entry.owner),
+        permissions: Array.isArray(entry.permissions) ? entry.permissions : [],
+      })),
+    );
     if (meResponse.ok) {
       const me = (await meResponse.json()) as {
         user: { username: string };
@@ -112,7 +123,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
     load()
       .catch((cause: unknown) => {
         setError(
-          cause instanceof Error ? cause.message : "Could not load sub-users.",
+          cause instanceof Error ? cause.message : "Could not load subusers.",
         );
       })
       .finally(() => setLoading(false));
@@ -216,7 +227,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
             id="subusers-heading"
             className="text-lg font-medium tracking-[-0.02em]"
           >
-            Sub-users
+            Subusers
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Give people only the access they need. The owner always has full
@@ -356,7 +367,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
                   setError(
                     cause instanceof Error
                       ? cause.message
-                      : "Could not load sub-users.",
+                      : "Could not load subusers.",
                   );
                 })
                 .finally(() => setLoading(false));
@@ -379,7 +390,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
         </div>
       ) : (
         <div className="mt-6 overflow-hidden rounded-xl border bg-card shadow-xs">
-          <ul aria-label="Sub-users" className="divide-y">
+          <ul aria-label="Subusers" className="divide-y">
             {subusers.map((subuser) => (
               <li
                 key={subuser.id}
@@ -441,7 +452,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
       <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
         <UsersIcon className="size-3.5" />
         Permissions are enforced by the API. Only the owner can add, change or
-        remove sub-users.
+        remove subusers.
       </p>
 
       <AlertDialog

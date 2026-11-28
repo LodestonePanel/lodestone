@@ -8,6 +8,7 @@ import {
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
+import { FileEditorProvider } from "@/components/file-editor-provider";
 import { ServerAddress } from "@/components/server-address";
 import { ServerAvatar } from "@/components/server-avatar";
 import {
@@ -143,7 +144,9 @@ async function ServerShell({
           <ServerTabs serverId={server.id} />
         </div>
       </section>
-      <div className="mt-6">{children}</div>
+      <FileEditorProvider serverId={server.id} permissions={data.permissions}>
+        <div className="mt-6">{children}</div>
+      </FileEditorProvider>
     </ServerLiveProvider>
   );
 }
