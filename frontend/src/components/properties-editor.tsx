@@ -149,9 +149,13 @@ type Segment = {
   italic?: boolean;
   strike?: boolean;
   underline?: boolean;
+  /** True if this segment is a formatting code (e.g. &1, &l) that should be greyed out. */
+  isCode?: boolean;
 };
 
-/** Split an MOTD into styled segments for the live preview. */
+/** Split an MOTD into styled segments for the live preview. Formatting codes
+ *  (e.g. &1, &l) are included as separate greyed-out segments so the cursor
+ *  position matches the input. */
 function parseMotd(motd: string): Segment[] {
   const segments: Segment[] = [];
   let id = 0;
@@ -186,32 +190,48 @@ function parseMotd(motd: string): Segment[] {
       const code = motd[index + 1].toLowerCase();
       if (colors[code]) {
         flush();
+        // Emit the formatting code itself as a greyed-out segment.
+        segments.push({
+          id: id++,
+          text: `&${code}`,
+          color: "#888888",
+          isCode: true,
+        });
         color = colors[code];
         index++;
         continue;
       }
       if (code === "l") {
+        flush();
+        segments.push({ id: id++, text: "&l", color: "#888888", isCode: true });
         bold = true;
         index++;
         continue;
       }
       if (code === "o") {
+        flush();
+        segments.push({ id: id++, text: "&o", color: "#888888", isCode: true });
         italic = true;
         index++;
         continue;
       }
       if (code === "m") {
+        flush();
+        segments.push({ id: id++, text: "&m", color: "#888888", isCode: true });
         strike = true;
         index++;
         continue;
       }
       if (code === "n") {
+        flush();
+        segments.push({ id: id++, text: "&n", color: "#888888", isCode: true });
         underline = true;
         index++;
         continue;
       }
       if (code === "r") {
         flush();
+        segments.push({ id: id++, text: "&r", color: "#888888", isCode: true });
         color = undefined;
         bold = italic = strike = underline = false;
         index++;
