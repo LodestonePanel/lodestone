@@ -14,7 +14,7 @@ This app is the Granite Minecraft server panel: `/login` and `/register` authent
 
 You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 
-Fonts are loaded with [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts): Inter for the interface and JetBrains Mono for the console and editor. UI components are plain [shadcn/ui](https://ui.shadcn.com) (Base UI, neutral theme, light mode); the theme tokens live in `src/app/globals.css`.
+Fonts are loaded with [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts): Inter for the interface and JetBrains Mono for the console and editor. UI components are plain [shadcn/ui](https://ui.shadcn.com) (Base UI, neutral theme). Light and dark tokens live in `src/app/globals.css`; the navbar toggle saves your choice in `localStorage`, with the system preference used on a first visit.
 
 ## Learn More
 

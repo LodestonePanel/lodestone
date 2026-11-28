@@ -15,7 +15,7 @@ Projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolc
 - **Server lifecycle** — create servers with a choice of software (vanilla, Paper, Purpur, Fabric, Forge, NeoForge) and port; Start, Restart, and Stop; provisioning happens in the background and survives an API restart.
 - **Live console** — a WebSocket streams the last 500 log lines and new output; commands are sent through the image's `rcon-cli`.
 - **File manager** — browse the server's `/data` directory, edit text files, upload (including drag and drop), download files or folders as `.tar.gz`, rename, and delete.
-- **Access control** — a server is visible only to its owner and creator; API requests are authenticated with the session cookie.
+- **Access control** — owners can add sub-users as Admin (power, console commands, file changes) or Viewer (read-only); API requests are authenticated with the session cookie.
 
 ## Requirements
 
@@ -39,7 +39,9 @@ Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first sta
 - `/login`, `/register` — authentication forms
 - `/dashboard` — your servers, with a **Create Server** dialog (name, description, software, port, owner)
 - `/dashboard/servers/[id]` — server details, power controls, and the live console
-- `/dashboard/servers/[id]/files` — the file manager
+- `/dashboard/servers/[id]/files` — the file manager (works while the server is stopped)
+- `/dashboard/servers/[id]/subusers` — add access by username and see everyone's role
+- `/settings` — change display name, username, email, and password
 
 The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Unauthorized API responses from server components also redirect to `/login`.
 
@@ -47,7 +49,7 @@ The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors wit
 
 The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This covers the console WebSocket (`/v1/servers/{id}/console`) and file uploads as well. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a server waits up to a minute for the world to save; a reverse proxy in front of the panel needs a similar read timeout.
 
-Each server is an [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) container with a named volume for its world data. Creation returns immediately with status `provisioning`, then becomes `ready` (or `failed` with an error). Power actions wait for the runtime to finish, and stop sends SIGTERM so the world can save. File operations run coreutils inside the container via `exec`, so the server must be running.
+Each server is an [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) container with a named volume for its world data. Creation returns immediately with status `provisioning`, then becomes `ready` (or `failed` with an error). Power actions wait for the runtime to finish, and stop sends SIGTERM so the world can save. File operations run coreutils in a short-lived helper container that mounts the server's volume, so files stay available while the server is stopped.
 
 ## Configuration
 

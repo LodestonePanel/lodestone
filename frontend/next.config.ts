@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  // Agent instructions live in the repo-root AGENTS.md for the whole monorepo.
+  // Without this, `next dev` re-creates frontend/AGENTS.md on every start.
+  agentRules: false,
   async rewrites() {
     return [
       {

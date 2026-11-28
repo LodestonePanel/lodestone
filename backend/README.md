@@ -20,9 +20,11 @@ Sessions are opaque random tokens stored hashed in SQLite and sent in an `httpOn
 | `POST` | `/v1/auth/login`      | `{ "email", "password" }`                   | `200` user + session cookie               |
 | `POST` | `/v1/auth/logout`     | —                                           | `204`, deletes session and clears cookie  |
 | `GET`  | `/v1/auth/me`         | — (session cookie)                          | `200` user, or `401`                      |
+| `PATCH`| `/v1/auth/me`         | `{ "username"?, "email"?, "display_name"? }` | `200` updated user                        |
+| `POST` | `/v1/auth/password`   | `{ "current_password", "new_password" }`    | `204` after verifying the current password |
 | `GET`  | `/v1/health`          | —                                           | `{"status":"ok"}`                         |
 
-Errors are JSON: `{ "error": "message" }`. Passwords must be at least 8 characters; usernames are 3-32 letters, numbers, or underscores.
+Errors are JSON: `{ "error": "message" }`. Passwords must be at least 8 characters; usernames are 3-32 letters, numbers, or underscores. Each user also has a `display_name` (up to 50 characters, shown in the panel) that defaults to their username. Profile changes require unique email/username; password changes require the current password.
 
 ## Minecraft servers
 
@@ -48,7 +50,9 @@ A server is visible to its owner and to the user who created it. Others get `404
 
 ### Files
 
-The file manager works on the server's `/data` directory (world, `server.properties`, mods, …). Each operation runs a coreutils program inside the container via `exec`, as the user the server runs as, so the server must be running (`409` otherwise). `path` is always relative to `/data`; `..` is rejected.
+The file manager works on the server's `/data` directory (world, `server.properties`, mods, …). Each operation runs a coreutils program in a short-lived helper container that mounts the server's named volume, as the user the server runs as. Files are therefore available **whether the game server is running or stopped**. `path` is always relative to `/data`; `..` is rejected.
+
+Viewers may list, read and download files. Owners and admins may also create, edit, rename, upload and delete (`403` for viewers).
 
 | Method   | Path                                   | Body / query                          | Response                                        |
 | -------- | -------------------------------------- | ------------------------------------- | ----------------------------------------------- |
@@ -62,12 +66,24 @@ The file manager works on the server's `/data` directory (world, `server.propert
 
 Uploads are streamed into a temporary file that only replaces the target once complete.
 
+### Sub-users
+
+Owners can grant other registered accounts access to a server. The owner is always listed with the role `owner`; their role cannot be changed.
+
+| Method | Path                       | Body                      | Response                                        |
+| ------ | -------------------------- | ------------------------- | ----------------------------------------------- |
+| `GET`  | `/v1/servers/{id}/subusers` | —                         | `{ subusers: [{ id, username, role }] }`         |
+| `POST` | `/v1/servers/{id}/subusers` | `{ "username", "role" }`  | `201 { id, username, role }`                    |
+
+`role` is `admin` (power controls, console commands, file changes) or `viewer` (read-only console and files). Adding is owner-only; unknown usernames, duplicates and the owner themselves are rejected. Servers a user has access to appear in their `/v1/servers` list, and inaccessible servers return `404`.
+
 ### Configuration
 
 | Variable            | Default                                    | Purpose                                              |
 | ------------------- | ------------------------------------------ | ---------------------------------------------------- |
 | `CONTAINER_RUNTIME` | `podman`                                   | Container CLI (`docker` works too, e.g. for testing) |
 | `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest`   | Server image                                         |
+| `MC_FILE_IMAGE`     | `MC_IMAGE`                                 | Image for short-lived file-management containers     |
 | `MC_MEMORY`         | `2G`                                       | Java heap per server (`MEMORY`)                      |
 | `MC_PORT_BASE`      | `25565`                                    | First host port; servers without a chosen port get the next free one|
 | `MC_FILE_USER`      | `1000:1000`                                | `UID:GID` file operations run as (the image's `UID`/`GID`) |
