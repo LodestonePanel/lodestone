@@ -244,6 +244,22 @@ function parseMotd(motd: string): Segment[] {
   return segments;
 }
 
+/**
+ * Minecraft only understands `§` formatting codes in the MOTD, written as the
+ * `\u00A7` escape in server.properties; `&` codes are shown literally. The
+ * editor shows the friendlier `&` form and converts on load and save.
+ */
+const MOTD_CODE_IN_FILE = /(?:\\u00[aA]7|§)([0-9a-fk-orA-FK-OR])/g;
+const MOTD_CODE_IN_EDITOR = /&([0-9a-fk-orA-FK-OR])/g;
+
+function motdFromFile(value: string) {
+  return value.replace(MOTD_CODE_IN_FILE, "&$1");
+}
+
+function motdToFile(value: string) {
+  return value.replace(MOTD_CODE_IN_EDITOR, "\\u00A7$1");
+}
+
 function parseProperties(text: string): Row[] {
   const rows: Row[] = [];
   let comment: string | undefined;
@@ -255,18 +271,21 @@ function parseProperties(text: string): Row[] {
       comment = undefined;
       continue;
     }
-    if (trimmed.startsWith("#")) {
-      comment = trimmed;
+    if (trimmed.startsWith("#") || trimmed.startsWith("!")) {
+      // Keep every line of a comment block, not just the last one.
+      comment = comment ? `${comment}\n${trimmed}` : trimmed;
       continue;
     }
     const separator = trimmed.indexOf("=");
     if (separator === -1) {
       continue;
     }
+    const key = trimmed.slice(0, separator).trim();
+    const value = trimmed.slice(separator + 1);
     rows.push({
       id: id++,
-      key: trimmed.slice(0, separator).trim(),
-      value: trimmed.slice(separator + 1),
+      key,
+      value: key === "motd" ? motdFromFile(value) : value,
       comment,
     });
     comment = undefined;
@@ -278,7 +297,8 @@ function serialize(rows: Row[]) {
   const lines = rows
     .filter((row) => row.key.trim())
     .map((row) => {
-      const value = row.value.replace(/\r?\n/g, "\\n");
+      const raw = row.value.replace(/\r?\n/g, "\\n");
+      const value = row.key.trim() === "motd" ? motdToFile(raw) : raw;
       return `${row.comment ? `${row.comment}\n` : ""}${row.key.trim()}=${value}`;
     });
   return `${lines.join("\n")}\n`;
@@ -290,6 +310,8 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // Saving before the file was read would replace it with defaults only.
+  const [loaded, setLoaded] = useState(false);
   const nextId = useRef(0);
   const savedSnapshot = useRef("");
   const motdInput = useRef<HTMLInputElement>(null);
@@ -300,6 +322,7 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
   );
 
   const load = useCallback(async () => {
+    setLoaded(false);
     const response = await fetch(
       filesUrl(serverId, "/content", { path: PROPERTIES_FILE }),
     );
@@ -331,6 +354,7 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
     savedSnapshot.current = serialize(rows);
     setDirty(false);
     setRows(rows);
+    setLoaded(true);
   }, [serverId]);
 
   useEffect(() => {
@@ -480,13 +504,21 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
               }
               setError(null);
               setLoading(true);
-              void load().finally(() => setLoading(false));
+              load()
+                .catch((cause: unknown) => {
+                  setError(
+                    cause instanceof Error
+                      ? cause.message
+                      : "Could not load server.properties.",
+                  );
+                })
+                .finally(() => setLoading(false));
             }}
           >
             <RotateCcwIcon data-icon="inline-start" />
             Reload
           </Button>
-          <Button onClick={() => void save()} disabled={saving}>
+          <Button onClick={() => void save()} disabled={saving || !loaded}>
             {saving ? (
               <Loader2Icon className="animate-spin" data-icon="inline-start" />
             ) : (

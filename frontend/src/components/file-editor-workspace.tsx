@@ -302,7 +302,11 @@ export function FileEditorWorkspace({
             </div>
           )}
           {Object.values(files)
-            .filter((open) => open.status === "ready")
+            // Keep the editor mounted while saving so focus, caret and undo
+            // history survive the save.
+            .filter(
+              (open) => open.status === "ready" || open.status === "saving",
+            )
             .map((open) => (
               <CodeEditor
                 key={open.path}

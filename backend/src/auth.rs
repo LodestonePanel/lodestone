@@ -303,6 +303,22 @@ pub async fn register(
     let username = input.username.trim().to_string();
     validate_registration(&email, &username, &input.password)?;
 
+    // Usernames are looked up case-insensitively (e.g. when adding sub-users),
+    // so names differing only in case would be ambiguous. The column's UNIQUE
+    // constraint is case-sensitive, hence the explicit check.
+    let username_taken =
+        sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+            .bind(&username)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|_| internal("Could not create the account."))?
+            .is_some();
+    if username_taken {
+        return Err(bad_request(
+            "That email address or username is already registered.",
+        ));
+    }
+
     let password_hash = hash_password(&input.password)?;
     let user_id = match sqlx::query(
         "INSERT INTO users (email, username, display_name, password_hash) VALUES (?, ?, ?, ?)",
@@ -444,14 +460,15 @@ pub async fn update_profile(
         }
     }
     if let Some(value) = &username {
-        let taken =
-            sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE username = ? AND id <> ?")
-                .bind(value)
-                .bind(user.id)
-                .fetch_optional(&state.db)
-                .await
-                .map_err(|_| internal("Could not check that username."))?
-                .is_some();
+        let taken = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id <> ?",
+        )
+        .bind(value)
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| internal("Could not check that username."))?
+        .is_some();
         if taken {
             return Err(conflict("That username is already taken."));
         }

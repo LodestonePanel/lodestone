@@ -179,7 +179,8 @@ export function FileEditorProvider({
           if (current) {
             current.baseline = file.content;
             current.status = "ready";
-            current.dirty = false;
+            // Edits typed while the save was in flight are still unsaved.
+            current.dirty = current.content !== file.content;
             current.error = null;
           }
         });
@@ -188,11 +189,13 @@ export function FileEditorProvider({
       } catch (cause) {
         const message =
           cause instanceof Error ? cause.message : "Could not save the file.";
+        // Keep the buffer open and dirty: the "error" status is for files
+        // that could not be loaded, and its retry reloads from the server,
+        // which would throw the user's edits away.
         commitFiles((draft) => {
           const current = draft[path];
           if (current) {
-            current.status = "error";
-            current.error = { message, canDownload: false };
+            current.status = "ready";
           }
         });
         toast.error(message);
