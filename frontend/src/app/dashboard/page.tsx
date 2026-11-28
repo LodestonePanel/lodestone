@@ -8,7 +8,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CreateServerDialog } from "@/components/create-server-dialog";
+import { CreateServerMenu } from "@/components/create-server-menu";
 import { ServerAvatar } from "@/components/server-avatar";
 import { ServerStatusBadge } from "@/components/server-status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -70,7 +70,7 @@ async function Dashboard() {
                 : `${servers.length} servers you own or created.`}
           </p>
         </div>
-        <CreateServerDialog currentUser={user} users={users} />
+        <CreateServerMenu currentUser={user} users={users} />
       </div>
 
       {servers.length === 0 ? (
@@ -88,7 +88,11 @@ async function Dashboard() {
           {servers.map((server) => (
             <li key={server.id}>
               <Link
-                href={`/dashboard/servers/${server.id}`}
+                href={
+                  server.kind === "blank"
+                    ? `/dashboard/servers/${server.id}/main`
+                    : `/dashboard/servers/${server.id}`
+                }
                 className="group flex items-center gap-3 rounded-xl border bg-card px-3 py-3 shadow-xs outline-none transition-colors hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:gap-4 sm:px-4"
               >
                 <ServerAvatar name={server.name} icon={server.icon} />
@@ -105,21 +109,29 @@ async function Dashboard() {
                   </p>
                 </div>
                 <dl className="hidden shrink-0 grid-cols-[auto_auto] items-center gap-x-6 gap-y-1 text-xs text-muted-foreground md:grid">
-                  <dt className="sr-only">Software</dt>
+                  <dt className="sr-only">Type</dt>
                   <dd className="inline-flex items-center gap-1.5">
                     <BoxesIcon className="size-3.5" />
-                    {softwareLabel(server.software)}
+                    {server.kind === "blank"
+                      ? "Project"
+                      : server.kind === "docker"
+                        ? (server.image ?? "Docker")
+                        : softwareLabel(server.software)}
                   </dd>
                   <dt className="sr-only">Owner</dt>
                   <dd className="inline-flex items-center gap-1.5">
                     <UserIcon className="size-3.5" />
                     {server.owner.username}
                   </dd>
-                  <dt className="sr-only">Port</dt>
-                  <dd className="inline-flex items-center justify-end gap-1.5 font-mono tabular-nums">
-                    <PlugIcon className="size-3.5" />
-                    {server.port}
-                  </dd>
+                  {server.kind !== "blank" && (
+                    <>
+                      <dt className="sr-only">Port</dt>
+                      <dd className="inline-flex items-center justify-end gap-1.5 font-mono tabular-nums">
+                        <PlugIcon className="size-3.5" />
+                        {server.port}
+                      </dd>
+                    </>
+                  )}
                 </dl>
                 <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </Link>

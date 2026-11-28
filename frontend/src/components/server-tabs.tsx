@@ -2,6 +2,7 @@
 
 import {
   ActivityIcon,
+  FileCodeIcon,
   FolderIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
@@ -10,23 +11,51 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ServerKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function ServerTabs({ serverId }: { serverId: number }) {
+type Tab = { href: string; label: string; icon: typeof FolderIcon };
+
+export function ServerTabs({
+  serverId,
+  kind = "minecraft",
+}: {
+  serverId: number;
+  kind?: ServerKind;
+}) {
   const pathname = usePathname();
   const base = `/dashboard/servers/${serverId}`;
-  const tabs = [
-    { href: base, label: "Console", icon: SquareTerminalIcon },
-    { href: `${base}/files`, label: "Files", icon: FolderIcon },
-    {
-      href: `${base}/properties`,
-      label: "Properties",
-      icon: SlidersHorizontalIcon,
-    },
+  const trailing: Tab[] = [
     { href: `${base}/activity`, label: "Activity", icon: ActivityIcon },
     { href: `${base}/subusers`, label: "Subusers", icon: UsersIcon },
     { href: `${base}/settings`, label: "Settings", icon: SettingsIcon },
   ];
+  const files: Tab = {
+    href: `${base}/files`,
+    label: "Files",
+    icon: FolderIcon,
+  };
+  const tabs: Tab[] =
+    kind === "blank"
+      ? [
+          { href: `${base}/main`, label: "Main", icon: FileCodeIcon },
+          files,
+          ...trailing,
+        ]
+      : [
+          { href: base, label: "Console", icon: SquareTerminalIcon },
+          files,
+          ...(kind === "minecraft"
+            ? [
+                {
+                  href: `${base}/properties`,
+                  label: "Properties",
+                  icon: SlidersHorizontalIcon,
+                },
+              ]
+            : []),
+          ...trailing,
+        ];
 
   return (
     <nav
@@ -35,7 +64,7 @@ export function ServerTabs({ serverId }: { serverId: number }) {
     >
       {tabs.map(({ href, label, icon: Icon }) => {
         const active =
-          href === `${base}/files`
+          href === `${base}/files` || href === `${base}/main`
             ? pathname === href || pathname.startsWith(`${href}/`)
             : pathname === href;
         return (

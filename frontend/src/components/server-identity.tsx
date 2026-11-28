@@ -78,8 +78,13 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
             <Fact icon={PlugIcon} label="Address">
               <ServerAddress port={server.port} />
             </Fact>
-            <Fact icon={BoxesIcon} label="Software">
-              {softwareLabel(server.software)}
+            <Fact
+              icon={BoxesIcon}
+              label={server.kind === "docker" ? "Image" : "Software"}
+            >
+              {server.kind === "docker"
+                ? (server.image ?? "Docker")
+                : softwareLabel(server.software)}
             </Fact>
             <Fact icon={UserIcon} label="Owner">
               {server.owner.username}

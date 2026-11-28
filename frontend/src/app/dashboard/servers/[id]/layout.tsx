@@ -61,7 +61,7 @@ async function ServerShell({
     >
       <div className="sticky top-14 z-30 shrink-0 border-b bg-background/95 backdrop-blur">
         <div className="mx-auto w-full max-w-6xl px-3 sm:px-5">
-          <ServerTabs serverId={data.server.id} />
+          <ServerTabs serverId={data.server.id} kind={data.server.kind} />
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">

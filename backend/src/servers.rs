@@ -25,7 +25,7 @@ use crate::{
         ApiError, User, UserSummary, bad_request, conflict, current_user, forbidden, internal,
         not_found,
     },
-    containers::{PowerAction, PowerError, Software, strip_formatting},
+    containers::{PowerAction, PowerError, ServerKind, Software, strip_formatting},
     permissions::{self, Permission},
 };
 
@@ -43,8 +43,8 @@ macro_rules! select_server {
     ($tail:literal) => {
         concat!(
             "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
-                    s.created_by, s.container_name, s.port, s.software, s.status, s.error,
-                    s.icon, s.created_at
+                    s.created_by, s.container_name, s.port, s.software, s.kind, s.image,
+                    s.status, s.error, s.icon, s.created_at
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -63,6 +63,8 @@ pub(crate) struct ServerRow {
     container_name: String,
     port: i64,
     software: String,
+    kind: String,
+    image: String,
     status: String,
     error: Option<String>,
     icon: String,
@@ -116,6 +118,9 @@ pub struct Server {
     owner: UserSummary,
     port: i64,
     software: String,
+    kind: ServerKind,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    image: String,
     status: String,
     error: Option<String>,
     /// `letter` for an initial tile, `logo` for the Lodestone mark.
@@ -144,6 +149,8 @@ impl From<ServerRow> for Server {
             },
             port: row.port,
             software: row.software,
+            kind: ServerKind::parse(&row.kind),
+            image: row.image,
             status: row.status,
             error: row.error,
             icon: row.icon,
@@ -189,6 +196,13 @@ pub struct CreateServerInput {
     port: Option<u16>,
     #[serde(default)]
     software: Software,
+    /// Minecraft keeps the itzg image; Docker runs a user-supplied image;
+    /// Blank creates a project whose workload lives in compose.yaml.
+    #[serde(default)]
+    kind: ServerKind,
+    /// Container image for `kind: "docker"`.
+    #[serde(default)]
+    image: String,
     /// The itzg image refuses to start unless the Minecraft EULA is accepted.
     #[serde(default)]
     accept_eula: bool,
@@ -241,6 +255,22 @@ fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
         return Err(bad_request(format!(
             "Description can be at most {MAX_DESCRIPTION_LENGTH} characters."
         )));
+    }
+    Ok(())
+}
+
+/// Validate a user-supplied container image reference. It is passed as a single
+/// CLI argument, but a leading dash could still be read as a runtime option.
+fn validate_image(image: &str) -> Result<(), ApiError> {
+    let image = image.trim();
+    if image.is_empty() {
+        return Err(bad_request("Enter a container image."));
+    }
+    if image.chars().count() > 256 {
+        return Err(bad_request("The image name is too long."));
+    }
+    if image.starts_with('-') || image.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        return Err(bad_request("Enter a valid container image name."));
     }
     Ok(())
 }
@@ -587,10 +617,14 @@ pub async fn create_server(
     let description = input.description.trim().to_string();
     validate_server(&name, &description)?;
 
-    if !input.accept_eula {
+    let image = input.image.trim().to_string();
+    if input.kind == ServerKind::Minecraft && !input.accept_eula {
         return Err(bad_request(
             "You must accept the Minecraft EULA to create a server.",
         ));
+    }
+    if input.kind == ServerKind::Docker {
+        validate_image(&image)?;
     }
 
     let owner_id = input.owner_id.unwrap_or(user.id);
@@ -620,8 +654,9 @@ pub async fn create_server(
 
         match sqlx::query(
             "INSERT INTO servers
-                 (name, description, owner_id, created_by, container_name, port, software)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (name, description, owner_id, created_by, container_name, port, software,
+                  kind, image)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&name)
         .bind(&description)
@@ -630,6 +665,8 @@ pub async fn create_server(
         .bind(&container)
         .bind(i64::from(port))
         .bind(input.software.as_str())
+        .bind(input.kind.as_str())
+        .bind(&image)
         .execute(&state.db)
         .await
         {
@@ -658,11 +695,15 @@ pub async fn create_server(
     // background; the console reports progress via the server status.
     tokio::spawn(provision(
         state.clone(),
-        id,
-        container,
-        port,
-        name,
-        input.software,
+        Provision {
+            id,
+            container,
+            port,
+            motd: name,
+            software: input.software,
+            kind: input.kind,
+            image,
+        },
     ));
 
     let row = find_server(&state, id, &user).await?;
@@ -676,18 +717,50 @@ pub async fn create_server(
     ))
 }
 
-async fn provision(
-    state: AppState,
+struct Provision {
     id: i64,
     container: String,
     port: u16,
     motd: String,
     software: Software,
-) {
-    let result = state
-        .runtime
-        .create_minecraft(&container, port, &motd, software, id)
-        .await;
+    kind: ServerKind,
+    image: String,
+}
+
+async fn provision(state: AppState, job: Provision) {
+    let Provision {
+        id,
+        container,
+        port,
+        motd,
+        software,
+        kind,
+        image,
+    } = job;
+    let result = match kind {
+        ServerKind::Minecraft => {
+            state
+                .runtime
+                .create_minecraft(&container, port, &motd, software, id)
+                .await
+        }
+        ServerKind::Docker => {
+            state
+                .runtime
+                .create_image(&container, port, &image, id)
+                .await
+        }
+        ServerKind::Blank => {
+            let created = state.runtime.create_blank(&container, id).await;
+            match created {
+                Ok(()) => state
+                    .runtime
+                    .seed_file(&container, "compose.yaml", "services: {}\n")
+                    .await,
+                Err(error) => Err(error),
+            }
+        }
+    };
 
     let (status, error) = match result {
         Ok(()) => ("ready", None),
@@ -803,6 +876,7 @@ pub async fn console(
             state,
             access.row.id,
             access.row.container_name,
+            ServerKind::parse(&access.row.kind),
             can_command,
             socket,
         )
@@ -820,6 +894,7 @@ async fn run_console(
     state: AppState,
     id: i64,
     container: String,
+    kind: ServerKind,
     can_command: bool,
     mut socket: WebSocket,
 ) {
@@ -866,7 +941,14 @@ async fn run_console(
             Some(response) = responses.recv() => Some(response),
             message = socket.recv() => match message {
                 Some(Ok(Message::Text(text))) => {
-                    handle_request(&state, &container, &text, can_command, &responses_tx);
+                    handle_request(
+                        &state,
+                        &container,
+                        &text,
+                        kind,
+                        can_command,
+                        &responses_tx,
+                    );
                     None
                 }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
@@ -971,10 +1053,20 @@ fn handle_request(
     state: &AppState,
     container: &str,
     text: &str,
+    kind: ServerKind,
     can_command: bool,
     responses: &mpsc::Sender<ConsoleEvent>,
 ) {
     let responses = responses.clone();
+
+    if kind != ServerKind::Minecraft {
+        let _ = responses.try_send(ConsoleEvent::Response {
+            command: String::new(),
+            output: "Console commands are only available for Minecraft servers.".to_string(),
+            ok: false,
+        });
+        return;
+    }
 
     if !can_command {
         let _ = responses.try_send(ConsoleEvent::Response {

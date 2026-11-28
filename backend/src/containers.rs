@@ -11,6 +11,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 
 const DEFAULT_IMAGE: &str = "docker.io/itzg/minecraft-server:latest";
@@ -89,6 +90,35 @@ impl Software {
             Self::Fabric => "FABRIC",
             Self::Forge => "FORGE",
             Self::NeoForge => "NEOFORGE",
+        }
+    }
+}
+
+/// What kind of workload a service runs. Returned to the UI so it can show the
+/// right tabs and hide Minecraft-only controls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerKind {
+    #[default]
+    Minecraft,
+    Docker,
+    Blank,
+}
+
+impl ServerKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Minecraft => "minecraft",
+            Self::Docker => "docker",
+            Self::Blank => "blank",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "docker" => Self::Docker,
+            "blank" => Self::Blank,
+            _ => Self::Minecraft,
         }
     }
 }
@@ -230,6 +260,114 @@ impl Runtime {
         ];
 
         self.run_checked(&args).await.map(|_| ())
+    }
+
+    /// Create a service from an arbitrary container image. The named volume is
+    /// still mounted at /data so the file manager and the helper container work
+    /// exactly as they do for Minecraft servers.
+    pub async fn create_image(
+        &self,
+        container: &str,
+        host_port: u16,
+        image: &str,
+        server_id: i64,
+    ) -> Result<(), String> {
+        let label = format!("granite.server-id={server_id}");
+        let publish = format!("{host_port}:25565");
+        let volume = format!("{container}-data:/data");
+        let args = [
+            "run",
+            "--detach",
+            "--pull=missing",
+            "--name",
+            container,
+            "--label",
+            &label,
+            "--restart",
+            "unless-stopped",
+            "--publish",
+            &publish,
+            "--volume",
+            &volume,
+            image,
+        ];
+        self.run_checked(&args).await.map(|_| ())
+    }
+
+    /// A blank project keeps a long-lived, idle container. It owns the data
+    /// volume and the service label but runs no game process; the workload is
+    /// described by the project's own compose.yaml instead.
+    pub async fn create_blank(&self, container: &str, server_id: i64) -> Result<(), String> {
+        let label = format!("granite.server-id={server_id}");
+        let volume = format!("{container}-data:/data");
+        let args = [
+            "run",
+            "--detach",
+            "--pull=missing",
+            "--name",
+            container,
+            "--label",
+            &label,
+            "--restart",
+            "unless-stopped",
+            "--volume",
+            &volume,
+            "--entrypoint",
+            "sleep",
+            &self.file_image,
+            "infinity",
+        ];
+        self.run_checked(&args).await.map(|_| ())
+    }
+
+    /// Write an initial file into a service's data volume using the same
+    /// helper container as the file manager, so ownership stays consistent.
+    pub async fn seed_file(
+        &self,
+        container: &str,
+        name: &str,
+        content: &str,
+    ) -> Result<(), String> {
+        let temporary = format!("/data/.{name}.lodestone-seed");
+        let target = format!("/data/{name}");
+        let mut child = self
+            .file_command(container, true)
+            .args(["tee", "--", &temporary])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("Could not seed {name}: {error}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(content.as_bytes())
+                .await
+                .map_err(|error| format!("Could not seed {name}: {error}"))?;
+        }
+        let output = child
+            .wait_with_output()
+            .await
+            .map_err(|error| format!("Could not seed {name}: {error}"))?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+        let mut command = self.file_command(container, false);
+        command.args([
+            "mv",
+            "--force",
+            "--no-target-directory",
+            "--",
+            &temporary,
+            &target,
+        ]);
+        let output = command
+            .output()
+            .await
+            .map_err(|error| format!("Could not seed {name}: {error}"))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+        }
     }
 
     /// The container's current state (`running`, `exited`, …), or `None` if it

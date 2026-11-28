@@ -21,6 +21,9 @@ export type UsersResponse = {
 /** `provisioning` while the container is pulled/created, then `ready` or `failed`. */
 export type ServerStatus = "provisioning" | "ready" | "failed";
 
+/** What kind of workload a service runs. */
+export type ServerKind = "minecraft" | "docker" | "blank";
+
 /** Server software, passed to the itzg image as `TYPE`. */
 export type ServerSoftware =
   | "vanilla"
@@ -37,6 +40,9 @@ export type Server = {
   owner: UserSummary;
   port: number;
   software: ServerSoftware;
+  kind: ServerKind;
+  /** Container image for Docker services; omitted otherwise. */
+  image?: string;
   status: ServerStatus;
   error: string | null;
   /** `letter` for an initial tile, `logo` for the Lodestone mark. */
