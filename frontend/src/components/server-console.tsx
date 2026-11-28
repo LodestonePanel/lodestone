@@ -1,13 +1,21 @@
 "use client";
 
+import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal } from "@xterm/xterm";
 import {
   ChevronRightIcon,
+  CopyIcon,
   RotateCwIcon,
   SendHorizontalIcon,
+  XIcon,
 } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -16,66 +24,135 @@ import {
 import { useServerLive } from "@/components/server-live";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { ConsoleEvent, ServerStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import "@xterm/xterm/css/xterm.css";
 
-const MAX_LINES = 1000;
 const MAX_HISTORY = 50;
 
-type LineKind = "log" | "command" | "response" | "error" | "system";
-type Line = { id: number; kind: LineKind; text: string };
 type Connection = "connecting" | "open" | "closed";
-
-type LogLevel = "error" | "warning" | "normal";
-
-/** Colour the lines operators need to notice, and leave the rest quiet. */
-function logLevel(text: string): LogLevel {
-  if (/\bERROR\b/.test(text)) {
-    return "error";
-  }
-  if (/\bWARNING\b|\bWARN\b/.test(text)) {
-    return "warning";
-  }
-  return "normal";
-}
-
-const levelStyles: Record<LogLevel, string> = {
-  error: "font-medium text-destructive",
-  warning: "font-medium text-amber-700 dark:text-amber-400",
-  normal: "text-muted-foreground",
-};
-
-const lineStyles: Record<LineKind, string> = {
-  log: "",
-  command: "text-sky-700 dark:text-sky-300",
-  response: "",
-  error: "text-destructive",
-  system: "text-muted-foreground italic",
-};
 
 export function ServerConsole({ serverId }: { serverId: number }) {
   const { revision, refresh } = useServerLive();
-  const [lines, setLines] = useState<Line[]>([]);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [command, setCommand] = useState("");
+  const [searchActive, setSearchActive] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
 
+  const terminalRef = useRef<Terminal | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const fitAddonRef = useRef<FitAddon | null>(null);
+  const searchAddonRef = useRef<SearchAddon | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
-  const nextLineId = useRef(0);
-  const viewportRef = useRef<HTMLDivElement>(null);
   const followOutput = useRef(true);
   const history = useRef<string[]>([]);
   const historyIndex = useRef(-1);
+  const initializedRef = useRef(false);
 
+  // Initialize xterm.js terminal
   useEffect(() => {
-    const append = (kind: LineKind, text: string) => {
-      const line = { id: nextLineId.current++, kind, text };
-      setLines((previous) =>
-        previous.length >= MAX_LINES
-          ? [...previous.slice(previous.length - MAX_LINES + 1), line]
-          : [...previous, line],
-      );
+    if (initializedRef.current) return;
+
+    const terminal = new Terminal({
+      cursorBlink: true,
+      cursorStyle: "block",
+      fontFamily:
+        "var(--font-jetbrains-mono), var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      fontSize: 13,
+      lineHeight: 1.5,
+      letterSpacing: 0,
+      theme: {
+        background: "transparent",
+        foreground: "var(--foreground)",
+        cursor: "var(--granite-clay)",
+        cursorAccent: "var(--background)",
+        selectionBackground:
+          "color-mix(in oklab, var(--ring) 40%, transparent)",
+        black: "var(--foreground)",
+        red: "var(--destructive)",
+        green: "#15803d",
+        yellow: "#a16207",
+        blue: "#1d4ed8",
+        magenta: "#7c3aed",
+        cyan: "#0e7490",
+        white: "var(--foreground)",
+        brightBlack: "var(--muted-foreground)",
+        brightRed: "var(--destructive)",
+        brightGreen: "#15803d",
+        brightYellow: "#a16207",
+        brightBlue: "#1d4ed8",
+        brightMagenta: "#7c3aed",
+        brightCyan: "#0e7490",
+        brightWhite: "var(--foreground)",
+      },
+      scrollback: 10000,
+      disableStdin: true,
+      allowProposedApi: true,
+    });
+
+    const fitAddon = new FitAddon();
+    const searchAddon = new SearchAddon();
+    const webLinksAddon = new WebLinksAddon();
+    const webglAddon = new WebglAddon();
+
+    terminal.loadAddon(fitAddon);
+    terminal.loadAddon(searchAddon);
+    terminal.loadAddon(webLinksAddon);
+    terminal.loadAddon(webglAddon);
+
+    terminalRef.current = terminal;
+    fitAddonRef.current = fitAddon;
+    searchAddonRef.current = searchAddon;
+
+    if (containerRef.current) {
+      terminal.open(containerRef.current);
+      fitAddon.fit();
+    }
+
+    initializedRef.current = true;
+
+    return () => {
+      terminal.dispose();
+      fitAddon.dispose();
+      searchAddon.dispose();
+      webLinksAddon.dispose();
+      webglAddon.dispose();
+      initializedRef.current = false;
+    };
+  }, []);
+
+  // Fit terminal when container resizes
+  useLayoutEffect(() => {
+    if (fitAddonRef.current && terminalRef.current) {
+      fitAddonRef.current.fit();
+    }
+  });
+
+  // WebSocket connection
+  useEffect(() => {
+    if (!terminalRef.current) return;
+
+    const append = (text: string) => {
+      terminalRef.current?.write(`${text}\r\n`);
+      // Auto-scroll to bottom if user was at bottom
+      if (followOutput.current) {
+        terminalRef.current?.scrollToBottom();
+      }
+    };
+
+    const appendSystem = (text: string) => {
+      terminalRef.current?.write(`\x1b[90m${text}\x1b[0m\r\n`);
+    };
+
+    const appendError = (text: string) => {
+      terminalRef.current?.write(`\x1b[31m${text}\x1b[0m\r\n`);
     };
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -83,20 +160,16 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       `${protocol}//${window.location.host}/v1/servers/${serverId}/console`,
     );
     socketRef.current = socket;
-    // The API replays the recent log on every connection, so start empty.
-    setLines([
-      {
-        id: nextLineId.current++,
-        kind: "system",
-        text:
-          attempt === 0 && revision === 0
-            ? "Connecting to console…"
-            : "Reconnecting to console…",
-      },
-    ]);
+
+    // Clear terminal and show connecting message
+    terminalRef.current.clear();
+    appendSystem(
+      attempt === 0 && revision === 0
+        ? "Connecting to console…"
+        : "Reconnecting to console…",
+    );
     setConnection("connecting");
 
-    // Events from a socket that was already replaced must not touch state.
     const isCurrent = () => socketRef.current === socket;
     let closedByServer = false;
     let previousStatus: ServerStatus | null = null;
@@ -108,57 +181,50 @@ export function ServerConsole({ serverId }: { serverId: number }) {
     };
 
     socket.onmessage = (message) => {
-      if (!isCurrent()) {
-        return;
-      }
+      if (!isCurrent()) return;
       const event = JSON.parse(String(message.data)) as ConsoleEvent;
       switch (event.type) {
         case "log":
-          append("log", event.line);
+          // Write raw line, preserving ANSI if present
+          append(event.line);
           break;
         case "status":
           setStatus(event.status);
-          // Creation finished; update the header's status badge.
           if (previousStatus === "provisioning") {
             void refresh();
           }
           previousStatus = event.status;
           if (event.status === "provisioning") {
-            append(
-              "system",
+            appendSystem(
               "Creating the container. The first server can take a few minutes while the image is downloaded…",
             );
           } else if (event.status === "failed") {
             closedByServer = true;
-            append(
-              "error",
+            appendError(
               `Server creation failed: ${event.error ?? "unknown error"}`,
             );
           }
           break;
         case "response":
           if (!event.ok) {
-            append("error", event.output || "The command failed.");
+            appendError(event.output || "The command failed.");
           } else if (event.output) {
-            append("response", event.output);
+            append(event.output);
           }
           break;
         case "closed":
           closedByServer = true;
-          append("system", event.reason);
-          // The server stopped or crashed on its own; update the header.
+          appendSystem(event.reason);
           void refresh();
           break;
       }
     };
 
     socket.onclose = () => {
-      if (!isCurrent()) {
-        return;
-      }
+      if (!isCurrent()) return;
       setConnection("closed");
       if (!closedByServer) {
-        append("system", "Disconnected from the console.");
+        appendSystem("Disconnected from the console.");
       }
     };
 
@@ -166,97 +232,189 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       socketRef.current = null;
       socket.close();
     };
-    // `revision` changes after start/stop/restart, which reconnects.
   }, [serverId, attempt, revision, refresh]);
 
-  // Keep the newest output in view unless the user scrolled up to read. A
-  // layout effect scrolls right after the commit, before a scroll event from
-  // the previous auto-scroll can mistake the new lines for the user scrolling.
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    if (viewport && lines.length > 0 && followOutput.current) {
-      viewport.scrollTop = viewport.scrollHeight;
-    }
-  }, [lines]);
+  // Handle scroll to track if user is at bottom
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
 
-  function handleScroll() {
-    const viewport = viewportRef.current;
-    if (viewport) {
-      followOutput.current =
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 32;
-    }
-  }
+    const onScroll = (amount: number) => {
+      const buffer = terminal.buffer.active;
+      followOutput.current = amount >= buffer.length - 5;
+    };
 
-  function reconnect() {
+    const disposable = terminal.onScroll(onScroll);
+    return () => disposable.dispose();
+  }, []);
+
+  const reconnect = useCallback(() => {
     setStatus(null);
     setAttempt((value) => value + 1);
-  }
+  }, []);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const socket = socketRef.current;
-    const trimmed = command.trim();
-    if (!trimmed || !socket || socket.readyState !== WebSocket.OPEN) {
-      return;
+  const handleSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const socket = socketRef.current;
+      const trimmed = command.trim();
+      if (!trimmed || !socket || socket.readyState !== WebSocket.OPEN) {
+        return;
+      }
+
+      socket.send(JSON.stringify({ type: "command", command: trimmed }));
+      // Echo command locally with prompt
+      terminalRef.current?.write(`\r\n\x1b[36m> ${trimmed}\x1b[0m\r\n`);
+      followOutput.current = true;
+
+      if (history.current[0] !== trimmed) {
+        history.current = [trimmed, ...history.current].slice(0, MAX_HISTORY);
+      }
+      historyIndex.current = -1;
+      setCommand("");
+    },
+    [command],
+  );
+
+  // Arrow keys for command history
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+
+      const next =
+        event.key === "ArrowUp"
+          ? Math.min(historyIndex.current + 1, history.current.length - 1)
+          : historyIndex.current - 1;
+      historyIndex.current = Math.max(next, -1);
+      setCommand(
+        historyIndex.current >= 0 ? history.current[historyIndex.current] : "",
+      );
+    },
+    [],
+  );
+
+  // Search handling
+  const handleSearch = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (searchAddonRef.current && searchTerm) {
+          if (event.shiftKey) {
+            searchAddonRef.current.findPrevious(searchTerm);
+          } else {
+            searchAddonRef.current.findNext(searchTerm);
+          }
+        }
+      } else if (event.key === "Escape") {
+        setSearchActive(false);
+        searchAddonRef.current?.clearDecorations();
+      }
+    },
+    [searchTerm],
+  );
+
+  const toggleSearch = useCallback(() => {
+    setSearchActive((prev) => {
+      const next = !prev;
+      if (!next) {
+        searchAddonRef.current?.clearDecorations();
+      }
+      return next;
+    });
+  }, []);
+
+  const clearTerminal = useCallback((_event?: React.MouseEvent) => {
+    terminalRef.current?.clear();
+  }, []);
+
+  const copySelection = useCallback((_event?: React.MouseEvent) => {
+    const selection = terminalRef.current?.getSelection();
+    if (selection) {
+      navigator.clipboard.writeText(selection);
     }
-
-    socket.send(JSON.stringify({ type: "command", command: trimmed }));
-    setLines((previous) => [
-      ...previous,
-      { id: nextLineId.current++, kind: "command", text: `> ${trimmed}` },
-    ]);
-    followOutput.current = true;
-
-    if (history.current[0] !== trimmed) {
-      history.current = [trimmed, ...history.current].slice(0, MAX_HISTORY);
-    }
-    historyIndex.current = -1;
-    setCommand("");
-  }
-
-  // Arrow keys walk through previously sent commands, like a shell.
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
-      return;
-    }
-    event.preventDefault();
-
-    const next =
-      event.key === "ArrowUp"
-        ? Math.min(historyIndex.current + 1, history.current.length - 1)
-        : historyIndex.current - 1;
-    historyIndex.current = Math.max(next, -1);
-    setCommand(
-      historyIndex.current >= 0 ? history.current[historyIndex.current] : "",
-    );
-  }
+  }, []);
 
   const canSend = connection === "open" && status === "ready";
 
   return (
     <div className="flex h-[32rem] w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
-        <div className="flex items-center gap-2 text-sm font-medium">
-          <span
-            className={cn(
-              "size-2 rounded-full",
-              canSend
-                ? "bg-emerald-500"
-                : connection === "closed" || status === "failed"
-                  ? "bg-destructive"
-                  : "animate-pulse bg-amber-500 motion-reduce:animate-none",
-            )}
-          />
-          <span className="font-mono">console</span>
-          <span className="font-normal text-muted-foreground">
-            {canSend
-              ? "connected"
-              : connection === "closed"
-                ? "disconnected"
-                : status === "provisioning"
-                  ? "creating server"
-                  : "connecting"}
-          </span>
+      <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={cn(
+                "size-2 rounded-full",
+                canSend
+                  ? "bg-emerald-500"
+                  : connection === "closed" || status === "failed"
+                    ? "bg-destructive"
+                    : "animate-pulse bg-amber-500 motion-reduce:animate-none",
+              )}
+            />
+            <span className="font-mono text-sm font-medium">console</span>
+            <span className="text-xs text-muted-foreground">
+              {canSend
+                ? "connected"
+                : connection === "closed"
+                  ? "disconnected"
+                  : status === "provisioning"
+                    ? "creating server"
+                    : "connecting"}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 ml-4 border-l pl-3">
+            <Tooltip>
+              <TooltipTrigger>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={clearTerminal}
+                  aria-label="Clear terminal"
+                  disabled={terminalRef.current?.buffer.active.length === 0}
+                >
+                  <XIcon className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Clear</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={copySelection}
+                  aria-label="Copy selection"
+                >
+                  <CopyIcon className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Copy selection</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={toggleSearch}
+                  aria-label={searchActive ? "Close search" : "Search"}
+                >
+                  <ChevronRightIcon
+                    className={cn("size-4", searchActive && "rotate-90")}
+                  />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {searchActive ? "Close search" : "Search (Ctrl+F)"}
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </div>
         {connection === "closed" && status !== "failed" && (
           <Button size="sm" variant="ghost" onClick={reconnect}>
@@ -266,39 +424,80 @@ export function ServerConsole({ serverId }: { serverId: number }) {
         )}
       </div>
 
+      {/* Search bar */}
+      {searchActive && (
+        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/20 px-3 py-2">
+          <Input
+            type="text"
+            placeholder="Search…"
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            onKeyDown={handleSearch}
+            autoFocus
+            className="w-64 bg-transparent border-none shadow-none focus-visible:ring-0"
+            aria-label="Search terminal"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() =>
+              searchAddonRef.current &&
+              searchTerm &&
+              searchAddonRef.current.findPrevious(searchTerm)
+            }
+            aria-label="Previous match"
+            disabled={!searchAddonRef.current || !searchTerm}
+          >
+            <ChevronRightIcon className="size-4 -rotate-90" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() =>
+              searchAddonRef.current &&
+              searchTerm &&
+              searchAddonRef.current.findNext(searchTerm)
+            }
+            aria-label="Next match"
+            disabled={!searchAddonRef.current || !searchTerm}
+          >
+            <ChevronRightIcon className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setSearchActive(false)}
+            aria-label="Close search"
+          >
+            <XIcon className="size-4" />
+          </Button>
+        </div>
+      )}
+
       <div
-        ref={viewportRef}
-        onScroll={handleScroll}
+        ref={containerRef}
         role="log"
         aria-live="polite"
-        // Fixed box: lines never wrap, long ones scroll sideways like a terminal.
-        className="terminal-scroll min-h-0 flex-1 overflow-auto py-3 font-mono text-xs leading-relaxed sm:text-[0.8rem]"
-      >
-        <div className="w-max min-w-full px-4">
-          {lines.map((line) => (
-            <div
-              key={line.id}
-              className={cn(
-                "whitespace-pre",
-                lineStyles[line.kind],
-                (line.kind === "log" || line.kind === "response") &&
-                  levelStyles[logLevel(line.text)],
-              )}
-            >
-              {line.text}
-            </div>
-          ))}
-        </div>
-      </div>
+        className="terminal-area min-h-0 flex-1 overflow-hidden bg-background"
+        style={{
+          fontFamily:
+            "var(--font-jetbrains-mono), var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+        }}
+      ></div>
 
       <form
         onSubmit={handleSubmit}
         className="flex shrink-0 items-center gap-2 rounded-lg border-t px-3 py-2 focus-within:ring-3 focus-within:ring-ring/50"
       >
-        <ChevronRightIcon
+        <span
           aria-hidden
-          className="ml-1 size-4 shrink-0 text-muted-foreground"
-        />
+          className="ml-1 size-4 shrink-0 text-muted-foreground font-mono"
+        >
+          ›
+        </span>
         <Input
           name="command"
           value={command}
@@ -312,7 +511,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           placeholder={
             canSend ? "Type a command, e.g. list…" : "Console not available yet"
           }
-          className="border-none bg-transparent px-1 font-mono text-base shadow-none focus-visible:ring-0 sm:text-sm dark:bg-transparent"
+          className="border-none bg-transparent px-1 font-mono text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
         <Button
           type="submit"
