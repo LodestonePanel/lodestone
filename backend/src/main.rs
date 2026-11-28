@@ -92,7 +92,7 @@ async fn main() {
         .expect("failed to bind listener");
 
     println!(
-        "Granite API listening on http://{}",
+        "Lodestone API listening on http://{}",
         listener.local_addr().unwrap()
     );
 
@@ -100,7 +100,7 @@ async fn main() {
 }
 
 async fn root() -> &'static str {
-    "Granite API is running. See /v1/auth/* and /v1/servers/* for endpoints."
+    "Lodestone API is running. See /v1/auth/* and /v1/servers/* for endpoints."
 }
 
 async fn health() -> Json<HealthResponse> {

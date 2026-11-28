@@ -1,12 +1,12 @@
-# Granite
+# Lodestone Panel
 
-Granite is a Minecraft server panel: a Next.js UI for creating and managing servers, backed by a Rust API that runs each world in its own container. It is a [moonrepo](https://moonrepo.dev/) monorepo with two independently configured projects.
+Lodestone Panel is a Minecraft server panel: a Next.js UI for creating and managing servers, backed by a Rust API that runs each world in its own container. It is a [moonrepo](https://moonrepo.dev/) monorepo with two independently configured projects.
 
 | Project                   | Stack                                                                                                                                                  |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`backend/`](./backend)   | Rust axum API, SQLite via [sqlx](https://github.com/launchbadge/sqlx), Argon2id passwords, cookie sessions, [Podman](https://podman.io/) CLI for containers |
 | [`frontend/`](./frontend) | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS 4, Biome, React Compiler, Cache Components, shadcn/ui, `@/*` alias), pnpm                         |
-| [`packages/editor/`](./packages/editor) | Reusable CodeMirror 6 extensions (Granite theme, YAML/JSON/Properties/TOML/Skript languages, diagnostics, mono font) |
+| [`packages/editor/`](./packages/editor) | In-house editor utilities (tokenizer, language detection, diagnostics) used by the Next.js frontend |
 
 Projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolchains and tasks live in [`.moon/toolchains.yml`](./.moon/toolchains.yml) and each project's `moon.yml`.
 
@@ -17,24 +17,24 @@ Projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolc
 - **Live console** — a WebSocket streams the last 500 log lines and new output; commands are sent through the image's `rcon-cli`. Level-based colors (ERROR red, WARNING amber, other grey).
 - **File manager** — browse the server's `/data` directory, edit text files, upload (including drag and drop), download files or folders as `.tar.gz`, rename, and delete.
 - **Code editor** — dedicated file routes (`/dashboard/servers/{id}/files/{path}`), multi-tab editing with preserved buffers/undo history, hierarchical file tree sidebar, line numbers, active line highlighting, bracket matching/closing, folding, search/replace, autocomplete, YAML/JSON diagnostics, multiple selections, Skript/Properties/TOML/INI language support.
-- **Server settings** — edit name, description, port, owner, and choose between an amber initial tile or the Granite logo; activity-logged and owner-only.
+- **Server settings** — edit name, description, port, owner, and choose between an amber initial tile or the Lodestone logo; activity-logged and owner-only.
 - **Access control** — owners can grant sub-users exact permissions for power, console and files; API requests are authenticated with the session cookie.
 
-## Granite vs Pterodactyl (honest assessment)
+## Lodestone Panel vs Pterodactyl (honest assessment)
 
-| Area | Pterodactyl | Granite (current) |
+| Area | Pterodactyl | Lodestone (current) |
 | --- | --- | --- |
 | **Maturity** | Years in production, thousands of deployments | Early development, single-user prototype |
 | **Panel features** | Nests/eggs, scheduled tasks, backups, databases, allocations, SFTP, API keys, 2FA, Wings daemon for multi-node | Single-node, no scheduled tasks/backups/database management, no SFTP/API keys/2FA |
 | **Architecture** | PHP (Laravel) + Go daemon (Wings), separate panel/daemon | Rust (axum) + Next.js, monolithic API with Podman exec |
-| **Console** | xterm.js, full ANSI, PTY | Plain WebSocket log stream, level colors only |
-| **File editor** | Basic textarea via browser | CodeMirror 6 with tabs, diagnostics, folding, search |
+| **Console** | xterm.js, full ANSI, PTY | Custom DOM terminal with ANSI colors, no PTY |
+| **File editor** | Basic textarea via browser | Custom editor with tabs, diagnostics, search and completions |
 | **Permissions** | Role-based (admin/user) with granular API keys | Six explicit permissions (Power/Console/Files), owner-only management |
 | **Multi-user** | Full user management, servers per user, allocations | Sub-users per server only, no global users list |
 | **Database** | MySQL/MariaDB/PostgreSQL | SQLite only |
 | **Container runtime** | Wings daemon (Docker) | Direct Podman/Docker CLI calls from API |
 
-**We are not a Pterodactyl replacement yet.** Granite is a simpler, opinionated panel for personal/small-group use where you want a modern stack (Rust + Next.js) and a good editing experience. If you need multi-node, scheduled backups, database management, SFTP, or a mature ecosystem, use Pterodactyl.
+**We are not a Pterodactyl replacement yet.** Lodestone is a simpler, opinionated panel for personal/small-group use where you want a modern stack (Rust + Next.js) and a good editing experience. If you need multi-node, scheduled backups, database management, SFTP, or a mature ecosystem, use Pterodactyl.
 
 ## Requirements
 
@@ -59,11 +59,11 @@ Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first sta
 - `/dashboard` — your servers, with a **Create Server** dialog (name, description, software, port, owner)
 - `/dashboard/servers/[id]` — server details, power controls, and the live console
 - `/dashboard/servers/[id]/files` — the file manager (works while the server is stopped)
-- `/dashboard/servers/[id]/files/{path}` — dedicated CodeMirror editor for a file
+- `/dashboard/servers/[id]/files/{path}` — dedicated in-house editor for a file
 - `/dashboard/servers/[id]/properties` — edit `server.properties` with a live, color-coded MOTD preview (codes shown greyed out)
 - `/dashboard/servers/[id]/activity` — audit trail of power actions, file changes and sub-users, with the actor
 - `/dashboard/servers/[id]/subusers` — grant permissions by username, change them, or revoke access
-- `/dashboard/servers/[id]/settings` — edit name, description, port, owner, and server icon (initial or Granite logo)
+- `/dashboard/servers/[id]/settings` — edit name, description, port, owner, and server icon (initial or Lodestone logo)
 - `/settings` — change display name, username, email, and password
 
 The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Unauthorized API responses from server components also redirect to `/login`.

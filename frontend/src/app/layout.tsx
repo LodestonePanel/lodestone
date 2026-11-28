@@ -17,8 +17,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Granite", template: "%s · Granite" },
-  applicationName: "Granite",
+  title: { default: "Lodestone Panel", template: "%s · Lodestone" },
+  applicationName: "Lodestone Panel",
   description:
     "Create Minecraft servers, watch their console, and manage their files from one panel.",
 };

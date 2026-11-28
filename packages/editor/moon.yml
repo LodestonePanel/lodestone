@@ -5,8 +5,8 @@ layer: 'library'
 stack: 'frontend'
 
 project:
-  title: 'Granite editor'
-  description: 'Reusable CodeMirror 6 extensions and language support for Granite.'
+  title: 'Lodestone editor'
+  description: 'In-house editor utilities and language support for Lodestone.'
 
 tasks:
   lint:

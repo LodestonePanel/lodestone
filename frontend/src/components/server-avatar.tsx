@@ -8,7 +8,7 @@ const sizes = {
 
 const imageSizes = { md: 28, lg: 36 };
 
-/** A server's initial in an amber tile, or the Granite logo. */
+/** A server's initial in an amber tile, or the Lodestone logo. */
 export function ServerAvatar({
   name,
   icon = "letter",

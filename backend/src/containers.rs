@@ -242,7 +242,7 @@ impl Runtime {
             .filter(|state| !state.is_empty())
     }
 
-    /// States of all Granite containers by name, from a single `ps` call.
+    /// States of all Lodestone containers by name, from a single `ps` call.
     /// Empty if the runtime is unavailable.
     pub async fn states(&self) -> HashMap<String, String> {
         let output = self

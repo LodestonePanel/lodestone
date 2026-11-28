@@ -5,8 +5,8 @@ layer: 'application'
 stack: 'frontend'
 
 project:
-  title: 'Granite web'
-  description: 'The Next.js frontend for the Granite monorepo.'
+  title: 'Lodestone web'
+  description: 'The Next.js frontend for the Lodestone monorepo.'
 
 tasks:
   dev:

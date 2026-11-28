@@ -15,10 +15,10 @@ import type { AuthResponse } from "@/lib/types";
 type AuthMode = "login" | "register";
 
 const sideLines = [
-  "$ granite servers list",
+  "$ lodestone servers list",
   "survival   running   :25565",
   "creative   stopped   :25566",
-  "$ granite console survival",
+  "$ lodestone console survival",
   'Done (4.812s)! For help, type "help"',
 ];
 
@@ -100,7 +100,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Granite runs each world in its own isolated container.
+          Lodestone runs each world in its own isolated container.
         </p>
       </section>
 
@@ -222,7 +222,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
           </form>
 
           <p className="mt-7 border-t pt-6 text-sm text-muted-foreground">
-            {isRegister ? "Already have an account?" : "New to Granite?"}{" "}
+            {isRegister ? "Already have an account?" : "New to Lodestone?"}{" "}
             <Link
               href={isRegister ? "/login" : "/register"}
               className="font-medium text-foreground underline underline-offset-4 hover:no-underline"

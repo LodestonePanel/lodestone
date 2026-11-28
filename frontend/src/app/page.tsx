@@ -136,7 +136,7 @@ export default function Home() {
           className="mt-20 border-t pt-10 sm:mt-28"
         >
           <h2 id="features-heading" className="sr-only">
-            What Granite does
+            What Lodestone does
           </h2>
           <div className="grid gap-8 sm:grid-cols-3 sm:gap-0 sm:divide-x">
             {features.map(({ icon: Icon, title, text }) => (
@@ -161,7 +161,7 @@ export default function Home() {
 
       <footer className="border-t py-6">
         <div className="mx-auto w-full max-w-6xl px-4 text-xs text-muted-foreground sm:px-6">
-          Granite runs on a Rust API and Podman. One panel for every world you
+          Lodestone runs on a Rust API and Podman. One panel for every world you
           host.
         </div>
       </footer>

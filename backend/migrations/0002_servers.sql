@@ -1,4 +1,4 @@
--- Minecraft servers managed by Granite. Each row maps to one container.
+-- Minecraft servers managed by Lodestone. Each row maps to one container.
 CREATE TABLE IF NOT EXISTS servers (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     name           TEXT NOT NULL,

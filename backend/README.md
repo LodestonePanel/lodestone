@@ -1,4 +1,4 @@
-# Granite backend
+# Lodestone backend
 
 A small [axum](https://github.com/tokio-rs/axum) API written in Rust, backed by SQLite via [sqlx](https://github.com/launchbadge/sqlx).
 

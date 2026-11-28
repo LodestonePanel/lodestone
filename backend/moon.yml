@@ -5,8 +5,8 @@ layer: 'application'
 stack: 'backend'
 
 project:
-  title: 'Granite API'
-  description: 'The Rust axum API for the Granite monorepo.'
+  title: 'Lodestone API'
+  description: 'The Rust axum API for the Lodestone monorepo.'
 
 tasks:
   dev:

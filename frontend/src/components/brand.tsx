@@ -19,7 +19,7 @@ export function Brand({ href = "/" }: { href?: string }) {
         className="text-[0.95rem] font-semibold tracking-[-0.045em]"
         translate="no"
       >
-        Granite
+        Lodestone
       </span>
     </Link>
   );

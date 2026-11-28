@@ -232,7 +232,7 @@ export function ServerSettings({
               >
                 <ServerAvatar name={name} icon={choice} />
                 <span className="text-sm font-medium">
-                  {choice === "letter" ? "First letter" : "Granite logo"}
+                  {choice === "letter" ? "First letter" : "Lodestone logo"}
                 </span>
               </button>
             ))}

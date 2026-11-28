@@ -118,7 +118,7 @@ pub struct Server {
     software: String,
     status: String,
     error: Option<String>,
-    /// `letter` for an initial tile, `logo` for the Granite mark.
+    /// `letter` for an initial tile, `logo` for the Lodestone mark.
     icon: String,
     created_at: i64,
 }
@@ -270,7 +270,7 @@ fn host_port_is_free(port: u16) -> bool {
     TcpListener::bind(("0.0.0.0", port)).is_ok()
 }
 
-/// Lowest port at or above the configured base that no Granite server uses and
+/// Lowest port at or above the configured base that no Lodestone server uses and
 /// nothing else on the host is currently listening on.
 async fn next_free_port(state: &AppState) -> Result<u16, ApiError> {
     let used: HashSet<i64> = sqlx::query_scalar::<_, i64>("SELECT port FROM servers")
@@ -285,7 +285,7 @@ async fn next_free_port(state: &AppState) -> Result<u16, ApiError> {
         .ok_or_else(|| internal("No free port is available for a new server."))
 }
 
-/// Check a port the user picked: in range, not taken by another Granite server
+/// Check a port the user picked: in range, not taken by another Lodestone server
 /// and not in use by anything else on the host.
 async fn check_requested_port(state: &AppState, port: u16) -> Result<(), ApiError> {
     if port < MIN_PORT {
