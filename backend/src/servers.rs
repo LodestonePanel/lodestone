@@ -26,6 +26,7 @@ use crate::{
         not_found,
     },
     containers::{PowerAction, PowerError, Software, strip_formatting},
+    roles::Role,
 };
 
 const MAX_NAME_LENGTH: usize = 64;
@@ -52,7 +53,7 @@ macro_rules! select_server {
 }
 
 #[derive(Debug, FromRow)]
-struct ServerRow {
+pub(crate) struct ServerRow {
     id: i64,
     name: String,
     description: String,
@@ -67,9 +68,38 @@ struct ServerRow {
     created_at: i64,
 }
 
-impl ServerRow {
-    fn accessible_by(&self, user: &User) -> bool {
-        self.owner_id == user.id || self.created_by == user.id
+/// A server together with the caller's effective role on it.
+pub(crate) struct ServerAccess {
+    pub row: ServerRow,
+    /// `None` for the owner or creator, who have full access.
+    pub role: Option<Role>,
+}
+
+impl ServerAccess {
+    /// Viewers can watch but not change anything; owners and admins can change.
+    pub fn can_change(&self) -> bool {
+        self.role.is_none_or(Role::can_change)
+    }
+
+    /// Only the owner (or creator) may manage who has access.
+    pub fn can_manage(&self) -> bool {
+        self.role.is_none()
+    }
+}
+
+pub(crate) fn require_change(access: &ServerAccess) -> Result<(), ApiError> {
+    if access.can_change() {
+        Ok(())
+    } else {
+        Err(forbidden("Your role cannot change this server."))
+    }
+}
+
+pub(crate) fn require_manage(access: &ServerAccess) -> Result<(), ApiError> {
+    if access.can_manage() {
+        Ok(())
+    } else {
+        Err(forbidden("Only the owner can manage sub-users."))
     }
 }
 
@@ -84,6 +114,15 @@ pub struct Server {
     status: String,
     error: Option<String>,
     created_at: i64,
+}
+
+impl ServerRow {
+    pub(crate) fn owner(&self) -> UserSummary {
+        UserSummary {
+            id: self.owner_id,
+            username: self.owner_username.clone(),
+        }
+    }
 }
 
 impl From<ServerRow> for Server {
@@ -245,19 +284,71 @@ pub async fn suggest_port(
     Ok(Json(PortSuggestion { port }))
 }
 
-async fn find_server(state: &AppState, id: i64, user: &User) -> Result<ServerRow, ApiError> {
-    let row = sqlx::query_as::<_, ServerRow>(select_server!("WHERE s.id = ?"))
+async fn fetch_server(state: &AppState, id: i64) -> Result<Option<ServerRow>, ApiError> {
+    sqlx::query_as::<_, ServerRow>(select_server!("WHERE s.id = ?"))
         .bind(id)
         .fetch_optional(&state.db)
         .await
-        .map_err(|_| internal("Could not look up the server."))?;
+        .map_err(|_| internal("Could not look up the server."))
+}
 
-    // Servers the user cannot access are reported as missing, not forbidden, so
-    // their existence is not leaked.
-    match row {
-        Some(row) if row.accessible_by(user) => Ok(row),
-        _ => Err(not_found("Server not found.")),
+/// Resolve a server the user may access, with their role on it. Owners and
+/// creators have full access; sub-users get the role stored in the database.
+/// Servers the user cannot access are reported as missing, not forbidden, so
+/// their existence is not leaked.
+pub(crate) async fn server_access(
+    state: &AppState,
+    id: i64,
+    user: &User,
+) -> Result<ServerAccess, ApiError> {
+    let Some(row) = fetch_server(state, id).await? else {
+        return Err(not_found("Server not found."));
+    };
+
+    if row.owner_id == user.id || row.created_by == user.id {
+        return Ok(ServerAccess { row, role: None });
     }
+
+    let role: Option<Role> = sqlx::query_scalar::<_, String>(
+        "SELECT role FROM server_subusers WHERE server_id = ? AND user_id = ?",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| internal("Could not check server access."))?
+    .and_then(|value| value.parse().ok());
+
+    role.map(|role| ServerAccess {
+        row,
+        role: Some(role),
+    })
+    .ok_or_else(|| not_found("Server not found."))
+}
+
+async fn find_server(state: &AppState, id: i64, user: &User) -> Result<ServerRow, ApiError> {
+    server_access(state, id, user)
+        .await
+        .map(|access| access.row)
+}
+
+fn container_for(access: &ServerAccess) -> Result<String, ApiError> {
+    match access.row.status.as_str() {
+        "ready" => Ok(access.row.container_name.clone()),
+        "failed" => Err(conflict("This server could not be created.")),
+        _ => Err(conflict("The server is still being created.")),
+    }
+}
+
+/// Container and role of a server the user may access, once it has been created.
+pub(crate) async fn ready_container_access(
+    state: &AppState,
+    id: i64,
+    user: &User,
+) -> Result<(String, ServerAccess), ApiError> {
+    let access = server_access(state, id, user).await?;
+    let container = container_for(&access)?;
+    Ok((container, access))
 }
 
 /// Container of a server the user may access, once it has been created.
@@ -266,12 +357,9 @@ pub(crate) async fn ready_container(
     id: i64,
     user: &User,
 ) -> Result<String, ApiError> {
-    let row = find_server(state, id, user).await?;
-    match row.status.as_str() {
-        "ready" => Ok(row.container_name),
-        "failed" => Err(conflict("This server could not be created.")),
-        _ => Err(conflict("The server is still being created.")),
-    }
+    ready_container_access(state, id, user)
+        .await
+        .map(|(container, _)| container)
 }
 
 pub async fn list_servers(
@@ -281,8 +369,12 @@ pub async fn list_servers(
     let user = current_user(&state.db, &jar).await?;
 
     let rows = sqlx::query_as::<_, ServerRow>(select_server!(
-        "WHERE s.owner_id = ? OR s.created_by = ? ORDER BY s.id DESC"
+        "WHERE s.owner_id = ? OR s.created_by = ?
+            OR EXISTS (SELECT 1 FROM server_subusers su
+                        WHERE su.server_id = s.id AND su.user_id = ?)
+           ORDER BY s.id DESC"
     ))
+    .bind(user.id)
     .bind(user.id)
     .bind(user.id)
     .fetch_all(&state.db)
@@ -341,7 +433,8 @@ pub async fn power(
     Json(input): Json<PowerInput>,
 ) -> Result<Json<ServerResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_change(&access)?;
 
     match state.runtime.power(&container, input.action).await {
         Ok(()) => {}
@@ -366,10 +459,9 @@ pub async fn power(
         }
     }
 
-    let row = find_server(&state, id, &user).await?;
     let container_state = state.runtime.state(&container).await;
     Ok(Json(ServerResponse {
-        server: row.into(),
+        server: access.row.into(),
         container_state,
     }))
 }
@@ -590,9 +682,18 @@ pub async fn console(
     }
 
     let user = current_user(&state.db, &jar).await?;
-    let server = find_server(&state, id, &user).await?;
+    let access = server_access(&state, id, &user).await?;
+    let can_command = access.can_change();
 
-    Ok(ws.on_upgrade(move |socket| run_console(state, server.id, server.container_name, socket)))
+    Ok(ws.on_upgrade(move |socket| {
+        run_console(
+            state,
+            access.row.id,
+            access.row.container_name,
+            can_command,
+            socket,
+        )
+    }))
 }
 
 async fn send(socket: &mut WebSocket, event: ConsoleEvent) -> bool {
@@ -602,8 +703,14 @@ async fn send(socket: &mut WebSocket, event: ConsoleEvent) -> bool {
     }
 }
 
-async fn run_console(state: AppState, id: i64, container: String, mut socket: WebSocket) {
-    if !wait_until_ready(&state, id, &mut socket).await {
+async fn run_console(
+    state: AppState,
+    id: i64,
+    container: String,
+    can_command: bool,
+    mut socket: WebSocket,
+) {
+    if !wait_until_ready(&state, id, can_command, &mut socket).await {
         let _ = socket.send(Message::Close(None)).await;
         return;
     }
@@ -646,7 +753,7 @@ async fn run_console(state: AppState, id: i64, container: String, mut socket: We
             Some(response) = responses.recv() => Some(response),
             message = socket.recv() => match message {
                 Some(Ok(Message::Text(text))) => {
-                    handle_request(&state, &container, &text, &responses_tx);
+                    handle_request(&state, &container, &text, can_command, &responses_tx);
                     None
                 }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
@@ -676,7 +783,12 @@ async fn run_console(state: AppState, id: i64, container: String, mut socket: We
 
 /// Report the provisioning status until the container exists. Returns `false`
 /// if the console should close (creation failed or the client left).
-async fn wait_until_ready(state: &AppState, id: i64, socket: &mut WebSocket) -> bool {
+async fn wait_until_ready(
+    state: &AppState,
+    id: i64,
+    can_command: bool,
+    socket: &mut WebSocket,
+) -> bool {
     let mut last_status: Option<String> = None;
 
     loop {
@@ -724,7 +836,11 @@ async fn wait_until_ready(state: &AppState, id: i64, socket: &mut WebSocket) -> 
                 Some(Ok(Message::Text(_))) => {
                     let event = ConsoleEvent::Response {
                         command: String::new(),
-                        output: "The server is still being created. Try again in a moment.".to_string(),
+                        output: if can_command {
+                            "The server is still being created. Try again in a moment.".to_string()
+                        } else {
+                            "Your role cannot run console commands.".to_string()
+                        },
                         ok: false,
                     };
                     if !send(socket, event).await {
@@ -742,9 +858,19 @@ fn handle_request(
     state: &AppState,
     container: &str,
     text: &str,
+    can_command: bool,
     responses: &mpsc::Sender<ConsoleEvent>,
 ) {
     let responses = responses.clone();
+
+    if !can_command {
+        let _ = responses.try_send(ConsoleEvent::Response {
+            command: String::new(),
+            output: "Your role cannot run console commands.".to_string(),
+            ok: false,
+        });
+        return;
+    }
 
     let command = match serde_json::from_str::<ConsoleRequest>(text) {
         Ok(ConsoleRequest::Command { command }) => command,

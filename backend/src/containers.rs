@@ -14,6 +14,8 @@ use std::{
 use tokio::process::{Child, Command};
 
 const DEFAULT_IMAGE: &str = "docker.io/itzg/minecraft-server:latest";
+/// Server data is mounted here in both the game and file-helper containers.
+const DATA_ROOT: &str = "/data";
 const DEFAULT_PORT_BASE: u16 = 25565;
 const DEFAULT_MEMORY: &str = "2G";
 /// The itzg image runs the server as UID/GID 1000, so files are managed as that
@@ -29,6 +31,9 @@ const MAX_ERROR_LENGTH: usize = 1000;
 pub struct Runtime {
     binary: String,
     image: String,
+    /// Image used for short-lived file-management containers. Defaults to the
+    /// server image, which already has the needed coreutils, findutils and tar.
+    file_image: String,
     memory: String,
     file_user: String,
     pub port_base: u16,
@@ -107,6 +112,7 @@ impl Runtime {
         Self {
             binary: env("CONTAINER_RUNTIME", "podman"),
             image: env("MC_IMAGE", DEFAULT_IMAGE),
+            file_image: env("MC_FILE_IMAGE", &env("MC_IMAGE", DEFAULT_IMAGE)),
             memory: env("MC_MEMORY", DEFAULT_MEMORY),
             file_user: env("MC_FILE_USER", DEFAULT_FILE_USER),
             port_base: std::env::var("MC_PORT_BASE")
@@ -134,6 +140,28 @@ impl Runtime {
             command.arg("--interactive").stdin(Stdio::piped());
         }
         command.args(["--user", &self.file_user, container]);
+        command
+    }
+
+    /// A command that runs a coreutils program against a server's `/data`
+    /// volume in a short-lived helper container. Unlike `exec`, this works
+    /// whether the game container is running or stopped, and keeps files owned
+    /// by the same UID:GID the server uses.
+    pub fn file_command(&self, container: &str, stdin: bool) -> Command {
+        let mut command = self.command();
+        command.args(["run", "--rm"]);
+        if stdin {
+            command.arg("--interactive").stdin(Stdio::piped());
+        }
+        command.args([
+            "--user",
+            &self.file_user,
+            "--volume",
+            &format!("{container}-data:/data"),
+            "--entrypoint",
+            "",
+        ]);
+        command.args(["--workdir", DATA_ROOT, &self.file_image]);
         command
     }
 

@@ -38,6 +38,7 @@ pub struct User {
     pub id: i64,
     pub email: String,
     pub username: String,
+    pub display_name: String,
 }
 
 /// Public view of a user, safe to show to other signed-in users (no email).
@@ -57,7 +58,21 @@ struct UserRecord {
     id: i64,
     email: String,
     username: String,
+    display_name: String,
     password_hash: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateProfileInput {
+    pub email: Option<String>,
+    pub username: Option<String>,
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangePasswordInput {
+    pub current_password: String,
+    pub new_password: String,
 }
 
 #[derive(Serialize)]
@@ -149,13 +164,16 @@ fn verify_password(password: &str, stored: &str) -> Result<(), ApiError> {
         .map_err(|_| unauthorized())
 }
 
-fn validate_registration(email: &str, username: &str, password: &str) -> Result<(), ApiError> {
+fn validate_email(email: &str) -> Result<(), ApiError> {
     if email.is_empty() || email.len() > 254 || !email.contains('@') {
         return Err(bad_request("Enter a valid email address."));
     }
+    Ok(())
+}
 
-    let username_length = username.chars().count();
-    if !(3..=32).contains(&username_length)
+fn validate_username(username: &str) -> Result<(), ApiError> {
+    let length = username.chars().count();
+    if !(3..=32).contains(&length)
         || !username
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
@@ -164,11 +182,31 @@ fn validate_registration(email: &str, username: &str, password: &str) -> Result<
             "Username must be 3-32 letters, numbers, or underscores.",
         ));
     }
+    Ok(())
+}
 
+fn validate_password(password: &str) -> Result<(), ApiError> {
     if password.chars().count() < 8 {
         return Err(bad_request("Password must be at least 8 characters."));
     }
+    Ok(())
+}
 
+fn validate_registration(email: &str, username: &str, password: &str) -> Result<(), ApiError> {
+    validate_email(email)?;
+    validate_username(username)?;
+    validate_password(password)
+}
+
+fn validate_display_name(name: &str) -> Result<(), ApiError> {
+    if name.chars().count() > 50 {
+        return Err(bad_request("Display name can be at most 50 characters."));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(bad_request(
+            "Display name cannot contain control characters.",
+        ));
+    }
     Ok(())
 }
 
@@ -208,7 +246,7 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
     };
 
     sqlx::query_as::<_, User>(
-        "SELECT u.id, u.email, u.username
+        "SELECT u.id, u.email, u.username, u.display_name
            FROM sessions s
            JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > ?",
@@ -231,26 +269,29 @@ pub async fn register(
     validate_registration(&email, &username, &input.password)?;
 
     let password_hash = hash_password(&input.password)?;
-    let user_id =
-        match sqlx::query("INSERT INTO users (email, username, password_hash) VALUES (?, ?, ?)")
-            .bind(&email)
-            .bind(&username)
-            .bind(&password_hash)
-            .execute(&state.db)
-            .await
-        {
-            Ok(result) => result.last_insert_rowid(),
-            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
-                return Err(bad_request(
-                    "That email address or username is already registered.",
-                ));
-            }
-            Err(_) => return Err(internal("Could not create the account.")),
-        };
+    let user_id = match sqlx::query(
+        "INSERT INTO users (email, username, display_name, password_hash) VALUES (?, ?, ?, ?)",
+    )
+    .bind(&email)
+    .bind(&username)
+    .bind(&username)
+    .bind(&password_hash)
+    .execute(&state.db)
+    .await
+    {
+        Ok(result) => result.last_insert_rowid(),
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+            return Err(bad_request(
+                "That email address or username is already registered.",
+            ));
+        }
+        Err(_) => return Err(internal("Could not create the account.")),
+    };
 
     let user = User {
         id: user_id,
         email,
+        display_name: username.clone(),
         username,
     };
     let jar = start_session(&state.db, jar, user_id).await?;
@@ -267,12 +308,13 @@ pub async fn login(
         return Err(bad_request("Email and password are required."));
     }
 
-    let record: Option<UserRecord> =
-        sqlx::query_as("SELECT id, email, username, password_hash FROM users WHERE email = ?")
-            .bind(&email)
-            .fetch_optional(&state.db)
-            .await
-            .map_err(|_| internal("Could not look up the account."))?;
+    let record: Option<UserRecord> = sqlx::query_as(
+        "SELECT id, email, username, display_name, password_hash FROM users WHERE email = ?",
+    )
+    .bind(&email)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| internal("Could not look up the account."))?;
 
     let Some(record) = record else {
         return Err(unauthorized());
@@ -284,6 +326,7 @@ pub async fn login(
         id: record.id,
         email: record.email,
         username: record.username,
+        display_name: record.display_name,
     };
     let jar = start_session(&state.db, jar, user.id).await?;
     Ok((jar, Json(AuthResponse { user })))
@@ -295,6 +338,119 @@ pub async fn me(
 ) -> Result<Json<AuthResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
     Ok(Json(AuthResponse { user }))
+}
+
+/// Update the signed-in user's public profile. Only provided fields change.
+pub async fn update_profile(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(input): Json<UpdateProfileInput>,
+) -> Result<Json<AuthResponse>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+
+    let email = input.email.map(|value| value.trim().to_lowercase());
+    let username = input.username.map(|value| value.trim().to_string());
+    let display_name = input.display_name.map(|value| value.trim().to_string());
+
+    if email.is_none() && username.is_none() && display_name.is_none() {
+        return Err(bad_request("Nothing to update."));
+    }
+    if let Some(value) = &email {
+        validate_email(value)?;
+    }
+    if let Some(value) = &username {
+        validate_username(value)?;
+    }
+
+    let display_name = match display_name {
+        Some(value) => {
+            validate_display_name(&value)?;
+            // A blank display name falls back to the (possibly new) username.
+            Some(if value.is_empty() {
+                username.clone().unwrap_or_else(|| user.username.clone())
+            } else {
+                value
+            })
+        }
+        None => None,
+    };
+
+    if let Some(value) = &email {
+        let taken =
+            sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email = ? AND id <> ?")
+                .bind(value)
+                .bind(user.id)
+                .fetch_optional(&state.db)
+                .await
+                .map_err(|_| internal("Could not check that email address."))?
+                .is_some();
+        if taken {
+            return Err(conflict("That email address is already in use."));
+        }
+    }
+    if let Some(value) = &username {
+        let taken =
+            sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE username = ? AND id <> ?")
+                .bind(value)
+                .bind(user.id)
+                .fetch_optional(&state.db)
+                .await
+                .map_err(|_| internal("Could not check that username."))?
+                .is_some();
+        if taken {
+            return Err(conflict("That username is already taken."));
+        }
+    }
+
+    sqlx::query(
+        "UPDATE users
+            SET email = COALESCE(?, email),
+                username = COALESCE(?, username),
+                display_name = COALESCE(?, display_name)
+          WHERE id = ?",
+    )
+    .bind(email)
+    .bind(username)
+    .bind(display_name)
+    .bind(user.id)
+    .execute(&state.db)
+    .await
+    .map_err(|_| internal("Could not save your profile."))?;
+
+    Ok(Json(AuthResponse {
+        user: current_user(&state.db, &jar).await?,
+    }))
+}
+
+/// Change the signed-in user's password after verifying the current one.
+pub async fn change_password(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(input): Json<ChangePasswordInput>,
+) -> Result<StatusCode, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    validate_password(&input.new_password)?;
+    if input.current_password == input.new_password {
+        return Err(bad_request("Choose a different password."));
+    }
+
+    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| internal("Could not look up your account."))?;
+    verify_password(&input.current_password, &stored)
+        .map_err(|_| bad_request("Current password is incorrect."))?;
+
+    let hash = hash_password(&input.new_password)?;
+    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+        .bind(hash)
+        .bind(user.id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| internal("Could not save your new password."))?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> (CookieJar, StatusCode) {

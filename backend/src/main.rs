@@ -2,7 +2,9 @@ mod auth;
 mod containers;
 mod db;
 mod files;
+mod roles;
 mod servers;
+mod subusers;
 
 use axum::{
     Json, Router,
@@ -43,7 +45,8 @@ async fn main() {
         .route("/v1/auth/register", post(auth::register))
         .route("/v1/auth/login", post(auth::login))
         .route("/v1/auth/logout", post(auth::logout))
-        .route("/v1/auth/me", get(auth::me))
+        .route("/v1/auth/me", get(auth::me).patch(auth::update_profile))
+        .route("/v1/auth/password", post(auth::change_password))
         .route("/v1/users", get(auth::list_users))
         .route(
             "/v1/servers",
@@ -53,6 +56,10 @@ async fn main() {
         .route("/v1/servers/{id}", get(servers::get_server))
         .route("/v1/servers/{id}/console", get(servers::console))
         .route("/v1/servers/{id}/power", post(servers::power))
+        .route(
+            "/v1/servers/{id}/subusers",
+            get(subusers::list).post(subusers::add),
+        )
         .route(
             "/v1/servers/{id}/files",
             get(files::list).delete(files::remove),

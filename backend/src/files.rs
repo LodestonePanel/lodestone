@@ -1,11 +1,13 @@
 //! File manager for a server's `/data` directory (world, configs, mods, …).
 //!
-//! Every operation runs a coreutils program inside the server's container via
-//! `exec`, as the user the server runs as, so files stay writable for it and the
-//! API needs no access to the container runtime's storage. Paths from the client
-//! are always relative to `/data`; `..` is rejected. Symlinks inside the volume
-//! can point elsewhere in the container, which only exposes the server's own,
-//! unprivileged container.
+//! Every operation runs a coreutils program in a short-lived helper container
+//! that mounts the server's `/data` volume, as the user the server runs as.
+//! That means files can be browsed and edited while the game is stopped, and
+//! the API needs no access to the container runtime's storage. Paths from the
+//! client are always relative to `/data`; `..` is rejected. Symlinks inside the
+//! volume point only at this server's own, unprivileged container.
+//!
+//! Viewers may list, read and download files. Owners and admins may also write.
 
 use axum::{
     Json,
@@ -24,7 +26,7 @@ use tokio_util::io::ReaderStream;
 use crate::{
     AppState,
     auth::{ApiError, bad_request, conflict, current_user, forbidden, internal, not_found},
-    servers::ready_container,
+    servers::{ready_container, ready_container_access, require_change},
 };
 
 const DATA_ROOT: &str = "/data";
@@ -142,7 +144,7 @@ async fn exists(state: &AppState, container: &str, path: &str) -> Result<bool, A
         COMMAND_TIMEOUT,
         state
             .runtime
-            .exec(container, false)
+            .file_command(container, false)
             .args(["test", "-e", path])
             .output(),
     )
@@ -166,7 +168,7 @@ enum Kind {
 }
 
 async fn stat(state: &AppState, container: &str, path: &str) -> Result<Kind, ApiError> {
-    let output = run(state.runtime.exec(container, false).args([
+    let output = run(state.runtime.file_command(container, false).args([
         "stat",
         "--dereference",
         "--format",
@@ -265,7 +267,7 @@ pub async fn list(
 
     // The trailing slash makes `find` fail with "Not a directory" for files.
     let directory = format!("{}/", path.absolute());
-    let output = run(state.runtime.exec(&container, false).args([
+    let output = run(state.runtime.file_command(&container, false).args([
         "find",
         &directory,
         "-mindepth",
@@ -314,7 +316,7 @@ pub async fn read(
 
     let bytes = run(state
         .runtime
-        .exec(&container, false)
+        .file_command(&container, false)
         .args(["cat", "--", &absolute]))
     .await?;
     let content = String::from_utf8(bytes)
@@ -352,7 +354,8 @@ pub async fn write(
     body: Body,
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_change(&access)?;
     let path = DataPath::parse_entry(&query.path)?;
     let absolute = path.absolute();
 
@@ -368,7 +371,7 @@ pub async fn write(
     );
     let mut child = state
         .runtime
-        .exec(&container, true)
+        .file_command(&container, true)
         .args(["tee", "--", &temporary])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -411,7 +414,7 @@ pub async fn write(
         None if !output.status.success() => {
             Err(exec_error(&String::from_utf8_lossy(&output.stderr)))
         }
-        None => run(state.runtime.exec(&container, false).args([
+        None => run(state.runtime.file_command(&container, false).args([
             "mv",
             "--force",
             "--no-target-directory",
@@ -426,7 +429,7 @@ pub async fn write(
     if result.is_err() {
         let _ = run(state
             .runtime
-            .exec(&container, false)
+            .file_command(&container, false)
             .args(["rm", "-f", "--", &temporary]))
         .await;
     }
@@ -477,7 +480,7 @@ pub async fn download(
     let (mut command, file_name, content_type, length) =
         match stat(&state, &container, &absolute).await? {
             Kind::File(size) if !path.is_root() => {
-                let mut command = state.runtime.exec(&container, false);
+                let mut command = state.runtime.file_command(&container, false);
                 command.args(["cat", "--", &absolute]);
                 (
                     command,
@@ -492,7 +495,7 @@ pub async fn download(
                 } else {
                     (path.parent_absolute(), path.name())
                 };
-                let mut command = state.runtime.exec(&container, false);
+                let mut command = state.runtime.file_command(&container, false);
                 command.args(["tar", "-czf", "-", "-C", &parent, "--", name]);
                 (command, format!("{name}.tar.gz"), "application/gzip", None)
             }
@@ -537,12 +540,13 @@ pub async fn create_folder(
     Json(input): Json<FolderInput>,
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_change(&access)?;
     let path = DataPath::parse_entry(&input.path)?;
 
     run(state
         .runtime
-        .exec(&container, false)
+        .file_command(&container, false)
         .args(["mkdir", "--", &path.absolute()]))
     .await?;
     Ok(StatusCode::CREATED)
@@ -562,7 +566,8 @@ pub async fn rename(
     Json(input): Json<MoveInput>,
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_change(&access)?;
     let from = DataPath::parse_entry(&input.from)?;
     let to = DataPath::parse_entry(&input.to)?;
     if from == to {
@@ -573,7 +578,7 @@ pub async fn rename(
     if exists(&state, &container, &target).await? {
         return Err(conflict(format!("“{}” already exists.", to.name())));
     }
-    run(state.runtime.exec(&container, false).args([
+    run(state.runtime.file_command(&container, false).args([
         "mv",
         "--no-target-directory",
         "--",
@@ -592,7 +597,8 @@ pub async fn remove(
     Query(query): Query<PathQuery>,
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_change(&access)?;
     let path = DataPath::parse_entry(&query.path)?;
     let absolute = path.absolute();
 
@@ -601,7 +607,7 @@ pub async fn remove(
     }
     run(state
         .runtime
-        .exec(&container, false)
+        .file_command(&container, false)
         .args(["rm", "-rf", "--", &absolute]))
     .await?;
     Ok(StatusCode::NO_CONTENT)
