@@ -175,13 +175,25 @@
   }
 }
 
+/* Keep the page's native rubber-band / pull-to-refresh on touch devices. */
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
+    /* !important is required to override animation/transition utilities. */
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion override */
     animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion override */
     animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion override */
     transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion override */
     scroll-behavior: auto !important;
   }
 }
@@ -189,11 +201,4 @@
 @utility terminal-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
-}
-
-/* Let xterm.js inherit Granite's card background instead of its default black. */
-.xterm,
-.xterm .xterm-viewport,
-.xterm .xterm-screen {
-  background-color: transparent !important;
 }

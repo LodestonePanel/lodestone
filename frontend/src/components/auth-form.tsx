@@ -3,7 +3,7 @@
 import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useCallback, useState } from "react";
 import { Brand } from "@/components/brand";
 import { RequiredMark } from "@/components/required-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -29,6 +29,10 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const focusError = useCallback(
+    (node: HTMLElement | null) => node?.focus(),
+    [],
+  );
 
   const isRegister = mode === "register";
 
@@ -197,7 +201,9 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               <p
                 role="alert"
                 aria-live="polite"
-                className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+                tabIndex={-1}
+                ref={focusError}
+                className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive outline-none"
               >
                 <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
                 <span>{error}</span>

@@ -123,62 +123,78 @@ export function FileTree({ serverId }: { serverId: number }) {
     const isExpanded = expanded.has(path);
     const active = !isFolder && activePath === path;
     const color = iconColor(entry.name);
+    // Non-navigable entries (symlinks, special files) must not look or act
+    // clickable — render them as plain rows instead of focusable dead buttons.
+    const interactive = entry.kind !== "other";
+    const rowClass = cn(
+      "group relative flex min-h-9 w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[13px]",
+      interactive
+        ? "cursor-pointer outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+        : "cursor-default opacity-60 select-none",
+      active
+        ? "bg-accent font-medium text-foreground"
+        : "text-muted-foreground",
+    );
+    const content = (
+      <>
+        {/* Active file indicator bar */}
+        {active && (
+          <span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-[var(--granite-clay)]" />
+        )}
+        <span
+          style={{ paddingLeft: `${depth * 14 + 8}px` }}
+          className="flex items-center gap-2 min-w-0 flex-1"
+        >
+          {isFolder ? (
+            <ChevronRightIcon
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground/60 transition-transform motion-reduce:transition-none",
+                isExpanded && "rotate-90",
+              )}
+            />
+          ) : (
+            <span className="size-3.5 shrink-0" />
+          )}
+          {isFolder ? (
+            isExpanded ? (
+              <FolderOpenIcon className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400" />
+            ) : (
+              <FolderIcon className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400" />
+            )
+          ) : (
+            <FileCodeIcon
+              className={cn(
+                "size-4 shrink-0",
+                color ?? "text-muted-foreground",
+              )}
+            />
+          )}
+          <span className="truncate">{entry.name}</span>
+        </span>
+      </>
+    );
 
     return (
       <li key={path}>
-        <button
-          type="button"
-          onClick={() => {
-            if (entry.kind === "other") return;
-            if (isFolder) toggle(path);
-            else openFile(path);
-          }}
-          aria-expanded={isFolder ? isExpanded : undefined}
-          aria-current={active ? "page" : undefined}
-          title={path}
-          className={cn(
-            "group relative flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50",
-            active
-              ? "bg-accent font-medium text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-            entry.kind === "other" && "cursor-default opacity-60",
-          )}
-        >
-          {/* Active file indicator bar */}
-          {active && (
-            <span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-[var(--granite-clay)]" />
-          )}
-          <span
-            style={{ paddingLeft: `${depth * 14 + 8}px` }}
-            className="flex items-center gap-2 min-w-0 flex-1"
+        {interactive ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (isFolder) toggle(path);
+              else openFile(path);
+            }}
+            aria-expanded={isFolder ? isExpanded : undefined}
+            aria-current={active ? "page" : undefined}
+            title={path}
+            className={rowClass}
           >
-            {isFolder ? (
-              <ChevronRightIcon
-                className={cn(
-                  "size-3.5 shrink-0 text-muted-foreground/60 transition-transform motion-reduce:transition-none",
-                  isExpanded && "rotate-90",
-                )}
-              />
-            ) : (
-              <span className="size-3.5 shrink-0" />
-            )}
-            {isFolder ? (
-              isExpanded ? (
-                <FolderOpenIcon className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400" />
-              ) : (
-                <FolderIcon className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400" />
-              )
-            ) : (
-              <FileCodeIcon
-                className={cn(
-                  "size-4 shrink-0",
-                  color ?? "text-muted-foreground",
-                )}
-              />
-            )}
-            <span className="truncate">{entry.name}</span>
-          </span>
-        </button>
+            {content}
+          </button>
+        ) : (
+          <div title={path} className={rowClass}>
+            {content}
+          </div>
+        )}
         {isFolder && isExpanded && children(path, depth + 1)}
       </li>
     );

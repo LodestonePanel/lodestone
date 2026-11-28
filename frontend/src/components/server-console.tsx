@@ -105,6 +105,9 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       scrollback: 10000,
       disableStdin: true,
       allowProposedApi: true,
+      // xterm mirrors output into an accessible live region; the canvas itself
+      // is invisible to assistive tech.
+      screenReaderMode: true,
     });
 
     const fitAddon = new FitAddon();
@@ -445,7 +448,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
       {/* Search bar */}
       {searchActive && (
-        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/20 px-3 py-2">
+        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/20 px-3 py-2 focus-within:ring-3 focus-within:ring-inset focus-within:ring-ring/50">
           <Input
             type="text"
             placeholder="Search…"
@@ -453,7 +456,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
             onChange={(event) => setSearchTerm(event.target.value)}
             onKeyDown={handleSearch}
             autoFocus
-            className="w-64 bg-transparent border-none shadow-none focus-visible:ring-0"
+            className="min-w-0 max-w-64 flex-1 border-none bg-transparent shadow-none focus-visible:ring-0"
             aria-label="Search terminal"
           />
           <Button
@@ -498,8 +501,6 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
       <div
         ref={containerRef}
-        role="log"
-        aria-live="polite"
         className="terminal-area min-h-0 flex-1 overflow-hidden bg-background"
         style={{
           fontFamily:

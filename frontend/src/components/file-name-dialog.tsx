@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2Icon } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useCallback, useRef, useState } from "react";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,6 +58,10 @@ function NameForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const focusError = useCallback(
+    (node: HTMLElement | null) => node?.focus(),
+    [],
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -122,7 +126,9 @@ function NameForm({
             id="file-name-error"
             role="alert"
             aria-live="polite"
-            className="text-sm text-destructive"
+            tabIndex={-1}
+            ref={focusError}
+            className="text-sm text-destructive outline-none"
           >
             {error}
           </p>

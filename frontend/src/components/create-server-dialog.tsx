@@ -2,7 +2,7 @@
 
 import { Loader2Icon, PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useCallback, useState } from "react";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -71,6 +71,10 @@ export function CreateServerDialog({
   const [acceptEula, setAcceptEula] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const focusError = useCallback(
+    (node: HTMLElement | null) => node?.focus(),
+    [],
+  );
 
   const owners = users.map((user) => ({
     value: String(user.id),
@@ -325,7 +329,10 @@ export function CreateServerDialog({
           {error && (
             <p
               role="alert"
-              className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              aria-live="polite"
+              tabIndex={-1}
+              ref={focusError}
+              className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive outline-none"
             >
               {error}
             </p>

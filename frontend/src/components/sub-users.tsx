@@ -87,6 +87,10 @@ export function SubUsers({ serverId }: { serverId: number }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<SubUser | null>(null);
   const [removing, setRemoving] = useState(false);
+  const focusError = useCallback(
+    (node: HTMLElement | null) => node?.focus(),
+    [],
+  );
 
   const load = useCallback(async () => {
     const [subuserResponse, meResponse] = await Promise.all([
@@ -325,7 +329,9 @@ export function SubUsers({ serverId }: { serverId: number }) {
                   <p
                     role="alert"
                     aria-live="polite"
-                    className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+                    tabIndex={-1}
+                    ref={focusError}
+                    className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive outline-none"
                   >
                     <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
                     <span>{formError}</span>

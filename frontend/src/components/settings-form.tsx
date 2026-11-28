@@ -2,7 +2,7 @@
 
 import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 import { toast } from "sonner";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,17 @@ import { errorMessage } from "@/lib/files";
 import type { AuthResponse, User } from "@/lib/types";
 
 function Alert({ children }: { children: ReactNode }) {
+  const focusError = useCallback(
+    (node: HTMLElement | null) => node?.focus(),
+    [],
+  );
   return (
     <p
       role="alert"
       aria-live="polite"
-      className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+      tabIndex={-1}
+      ref={focusError}
+      className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive outline-none"
     >
       <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
       <span>{children}</span>

@@ -15,7 +15,10 @@ export function Brand({ href = "/" }: { href?: string }) {
         priority
         className="size-8 shrink-0 select-none transition-transform duration-200 group-hover:-rotate-6 motion-reduce:transition-none"
       />
-      <span className="text-[0.95rem] font-semibold tracking-[-0.045em]">
+      <span
+        className="text-[0.95rem] font-semibold tracking-[-0.045em]"
+        translate="no"
+      >
         Granite
       </span>
     </Link>
