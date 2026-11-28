@@ -1,3 +1,4 @@
+import { cacheLife, cacheTag } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -8,8 +9,15 @@ const SESSION_COOKIE = "granite_session";
  * GET an API resource on the server with the visitor's session cookie.
  * Redirects to /login when the session is missing or invalid and resolves to
  * `null` for 404s. Reads cookies, so render callers behind <Suspense>.
+ *
+ * This is a private Cache Function: results are deduplicated within a request
+ * and kept in the client router briefly, never in a shared server cache.
  */
 export async function apiGet<T>(path: string): Promise<T | null> {
+  "use cache: private";
+  cacheLife("seconds");
+  cacheTag(`api:${path}`);
+
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) {
     redirect("/login");

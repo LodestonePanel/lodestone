@@ -1,3 +1,4 @@
+import { cacheLife } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { AuthResponse, User } from "@/lib/types";
@@ -11,6 +12,7 @@ const SESSION_COOKIE = "granite_session";
  */
 export async function getCurrentUser(): Promise<User> {
   "use cache: private";
+  cacheLife("seconds");
 
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) {
