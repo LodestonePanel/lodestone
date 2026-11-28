@@ -1,46 +1,66 @@
 # Lodestone Panel
 
-Lodestone Panel is a Minecraft server panel: a Next.js UI for creating and managing servers, backed by a Rust API that runs each world in its own container. It is a [moonrepo](https://moonrepo.dev/) monorepo with two independently configured projects.
+**The all-in-one control plane for everything you run.**
 
-| Project                   | Stack                                                                                                                                                  |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`backend/`](./backend)   | Rust axum API, SQLite via [sqlx](https://github.com/launchbadge/sqlx), Argon2id passwords, cookie sessions, [Podman](https://podman.io/) CLI for containers |
-| [`frontend/`](./frontend) | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS 4, Biome, React Compiler, Cache Components, shadcn/ui, `@/*` alias), pnpm                         |
+Most panels stop at games. Lodestone is built to be the single place a developer manages *all* of their services — Minecraft worlds, web apps, Discord bots, databases, and the small utilities that live between them. One login, one console, one file editor, one permission model across every workload.
+
+Today, Minecraft is the first fully supported workload. The platform underneath it — container lifecycle, live logs, file access, sessions, and granular permissions — is deliberately workload-agnostic so Web and Discord services can join the same panel rather than becoming separate tools.
+
+## What Lodestone is
+
+- **One panel, every service.** A single dashboard for the things you host, not a different UI per tool.
+- **A real console, not a log viewer.** Streaming output with ANSI color, command history, and clickable links.
+- **Real file access.** Browse, edit, upload, download, and archive files on a running or stopped service.
+- **An editor built for the job.** Tabs, diagnostics, search, completions, and syntax for the config formats you actually touch.
+- **One identity and permission layer.** Sub-users get exact capabilities (power, console, files), and every action is audited.
+
+## Available today
+
+| Capability | Status |
+| --- | --- |
+| **Minecraft servers** — vanilla, Paper, Purpur, Fabric, Forge, NeoForge | Shipped |
+| Power controls, provisioning, automatic restarts after API reboot | Shipped |
+| Live WebSocket console with ANSI colors and RCON commands | Shipped |
+| File manager with uploads, drag & drop, downloads, rename, delete | Shipped |
+| Route-based multi-tab editor with diagnostics and completions | Shipped |
+| Settings, owner selection, server icons, activity log | Shipped |
+| Sub-users with per-capability permissions | Shipped |
+| **Web services** — deploy, proxy, and manage app containers | On the roadmap |
+| **Discord bots** — tokens, restarts, and log streaming | On the roadmap |
+| Databases, scheduled tasks, backups, API keys, multi-node | On the roadmap |
+
+We would rather label the roadmap honestly than claim features that are not there yet. Today's Lodestone is excellent at running Minecraft and is being built as the home for everything else.
+
+## Architecture
+
+| Project | Stack |
+| --- | --- |
+| [`backend/`](./backend) | Rust axum API, SQLite via [sqlx](https://github.com/launchbadge/sqlx), Argon2id passwords, cookie sessions, [Podman](https://podman.io/) CLI for containers |
+| [`frontend/`](./frontend) | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS 4, Biome, React Compiler, Cache Components, shadcn/ui, `@/*` alias), pnpm |
 | [`packages/editor/`](./packages/editor) | In-house editor utilities (tokenizer, language detection, diagnostics) used by the Next.js frontend |
 
 Projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolchains and tasks live in [`.moon/toolchains.yml`](./.moon/toolchains.yml) and each project's `moon.yml`.
 
-## Features
+The console and editor are intentionally dependency-free: no xterm.js or CodeMirror. That keeps the UI consistent with Lodestone's own design language and lets the panel own its keyboard, focus, and rendering behavior.
 
-- **Accounts** — email/username/password registration, login, logout, and opaque httpOnly session cookies.
-- **Server lifecycle** — create servers with a choice of software (vanilla, Paper, Purpur, Fabric, Forge, NeoForge) and port; Start, Restart, and Stop; provisioning happens in the background and survives an API restart.
-- **Live console** — a WebSocket streams the last 500 log lines and new output; commands are sent through the image's `rcon-cli`. Level-based colors (ERROR red, WARNING amber, other grey).
-- **File manager** — browse the server's `/data` directory, edit text files, upload (including drag and drop), download files or folders as `.tar.gz`, rename, and delete.
-- **Code editor** — dedicated file routes (`/dashboard/servers/{id}/files/{path}`), multi-tab editing with preserved buffers/undo history, hierarchical file tree sidebar, line numbers, active line highlighting, bracket matching/closing, folding, search/replace, autocomplete, YAML/JSON diagnostics, multiple selections, Skript/Properties/TOML/INI language support.
-- **Server settings** — edit name, description, port, owner, and choose between an amber initial tile or the Lodestone logo; activity-logged and owner-only.
-- **Access control** — owners can grant sub-users exact permissions for power, console and files; API requests are authenticated with the session cookie.
+## Why not just another panel?
 
-## Lodestone Panel vs Pterodactyl (honest assessment)
-
-| Area | Pterodactyl | Lodestone (current) |
+| Area | Traditional game panels | Lodestone |
 | --- | --- | --- |
-| **Maturity** | Years in production, thousands of deployments | Early development, single-user prototype |
-| **Panel features** | Nests/eggs, scheduled tasks, backups, databases, allocations, SFTP, API keys, 2FA, Wings daemon for multi-node | Single-node, no scheduled tasks/backups/database management, no SFTP/API keys/2FA |
-| **Architecture** | PHP (Laravel) + Go daemon (Wings), separate panel/daemon | Rust (axum) + Next.js, monolithic API with Podman exec |
-| **Console** | xterm.js, full ANSI, PTY | Custom DOM terminal with ANSI colors, no PTY |
-| **File editor** | Basic textarea via browser | Custom editor with tabs, diagnostics, search and completions |
-| **Permissions** | Role-based (admin/user) with granular API keys | Six explicit permissions (Power/Console/Files), owner-only management |
-| **Multi-user** | Full user management, servers per user, allocations | Sub-users per server only, no global users list |
-| **Database** | MySQL/MariaDB/PostgreSQL | SQLite only |
-| **Container runtime** | Wings daemon (Docker) | Direct Podman/Docker CLI calls from API |
+| **Scope** | Game servers only | One control plane for Minecraft, Web, Discord, and more |
+| **Architecture** | PHP/Laravel + separate daemon (Wings) | Rust (axum) + Next.js, single API with Podman exec |
+| **Console** | xterm.js, PTY | Custom DOM terminal with ANSI colors |
+| **File editor** | Basic textarea or CodeMirror | Custom editor with tabs, diagnostics, search, completions |
+| **Identity** | Per-panel users, role-based access | One account, sub-users with exact per-capability permissions |
+| **Maturity** | Years in production, multi-node | Early development, single-node — growing |
 
-**We are not a Pterodactyl replacement yet.** Lodestone is a simpler, opinionated panel for personal/small-group use where you want a modern stack (Rust + Next.js) and a good editing experience. If you need multi-node, scheduled backups, database management, SFTP, or a mature ecosystem, use Pterodactyl.
+**We are not a Pterodactyl replacement yet.** If you need multi-node, scheduled backups, databases, SFTP, or a mature ecosystem today, use Pterodactyl. If you want a modern stack and a panel that is designed from the start to manage *all* of your services, Lodestone is the direction to watch.
 
 ## Requirements
 
 - [`moon`](https://moonrepo.dev/docs/install) on your `PATH`
 - Rust (`cargo`) and Node.js with pnpm — versions are read from your `PATH`, moon does not download toolchains
-- [Podman](https://podman.io/) to run Minecraft servers (Docker works too — see [Configuration](#configuration)); the user running the API must be able to publish the chosen ports
+- [Podman](https://podman.io/) to run services (Docker works too — see [Configuration](#configuration)); the user running the API must be able to publish the chosen ports
 
 ## Getting started
 
@@ -52,27 +72,29 @@ moon run root:all
 
 Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first start the API creates `backend/data/granite.db` and applies the migrations in `backend/migrations/` automatically. Register an account, then create a server from the dashboard.
 
+> The database filename and session cookie still use the old `granite` names. They are internal identifiers kept for compatibility with existing installs; the product itself is Lodestone Panel.
+
 ## Pages
 
 - `/` — landing page with sign-in and registration links
-- `/login`, `/register` — authentication forms
-- `/dashboard` — your servers, with a **Create Server** dialog (name, description, software, port, owner)
-- `/dashboard/servers/[id]` — server details, power controls, and the live console
-- `/dashboard/servers/[id]/files` — the file manager (works while the server is stopped)
+- `/login`, `/register` — authentication forms, with "Keep me signed in" on by default
+- `/dashboard` — your services, with a **Create Server** dialog (name, description, software, port, owner)
+- `/dashboard/servers/[id]` — service details, power controls, and the live console
+- `/dashboard/servers/[id]/files` — the file manager (works while the service is stopped)
 - `/dashboard/servers/[id]/files/{path}` — dedicated in-house editor for a file
-- `/dashboard/servers/[id]/properties` — edit `server.properties` with a live, color-coded MOTD preview (codes shown greyed out)
-- `/dashboard/servers/[id]/activity` — audit trail of power actions, file changes and sub-users, with the actor
+- `/dashboard/servers/[id]/properties` — edit `server.properties` with a live, color-coded MOTD preview
+- `/dashboard/servers/[id]/activity` — audit trail of power actions, file changes, and sub-users, with the actor
 - `/dashboard/servers/[id]/subusers` — grant permissions by username, change them, or revoke access
-- `/dashboard/servers/[id]/settings` — edit name, description, port, owner, and server icon (initial or Lodestone logo)
+- `/dashboard/servers/[id]/settings` — edit name, description, port, owner, and server icon
 - `/settings` — change display name, username, email, and password
 
-The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Unauthorized API responses from server components also redirect to `/login`.
+The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Sessions are persistent and renew on use, so opening a new tab or restarting the browser keeps you signed in.
 
 ## How it fits together
 
-The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This covers the console WebSocket (`/v1/servers/{id}/console`) and file uploads as well. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a server waits up to a minute for the world to save; a reverse proxy in front of the panel needs a similar read timeout.
+The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This covers the console WebSocket (`/v1/servers/{id}/console`) and file uploads as well. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a service waits up to a minute for the world to save; a reverse proxy in front of the panel needs a similar read timeout.
 
-Each server is an [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) container with a named volume for its world data. Creation returns immediately with status `provisioning`, then becomes `ready` (or `failed` with an error). Power actions wait for the runtime to finish, and stop sends SIGTERM so the world can save. File operations run coreutils in a short-lived helper container that mounts the server's volume, so files stay available while the server is stopped.
+Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) container with a named volume for its data. Creation returns immediately with status `provisioning`, then becomes `ready` (or `failed` with an error). Power actions wait for the runtime to finish, and stop sends SIGTERM so the world can save. File operations run coreutils in a short-lived helper container that mounts the service's volume, so files stay available while the service is stopped.
 
 ## Configuration
 
@@ -82,9 +104,9 @@ Each server is an [`itzg/minecraft-server`](https://github.com/itzg/docker-minec
 | `PORT`              | `3001`                                   | backend  | API listen port                                               |
 | `DATABASE_URL`      | `sqlite://data/granite.db`               | backend  | SQLite database file                                          |
 | `CONTAINER_RUNTIME` | `podman`                                 | backend  | Container CLI (`docker` also works)                            |
-| `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest` | backend  | Server image                                                  |
-| `MC_MEMORY`         | `2G`                                     | backend  | Java heap per server                                          |
-| `MC_PORT_BASE`      | `25565`                                  | backend  | First host port; servers without a chosen port get the next free one |
+| `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest` | backend  | Service image                                                 |
+| `MC_MEMORY`         | `2G`                                     | backend  | Java heap per service                                         |
+| `MC_PORT_BASE`      | `25565`                                  | backend  | First host port; services without a chosen port get the next free one |
 | `MC_FILE_USER`      | `1000:1000`                              | backend  | `UID:GID` used for file operations inside the container       |
 
 ## Common tasks

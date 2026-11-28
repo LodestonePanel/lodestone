@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   title: { default: "Lodestone Panel", template: "%s · Lodestone" },
   applicationName: "Lodestone Panel",
   description:
-    "Create Minecraft servers, watch their console, and manage their files from one panel.",
+    "One control plane for everything you run: Minecraft servers, web services, Discord bots, and more.",
 };
 
 // Runs while the browser parses <head>, before anything is painted, so a saved

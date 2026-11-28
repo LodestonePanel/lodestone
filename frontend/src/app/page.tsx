@@ -22,8 +22,8 @@ const features = [
   },
   {
     icon: UsersIcon,
-    title: "Your choice of owner",
-    text: "Assign ownership to a teammate. As the creator, you keep access too.",
+    title: "One identity, every service",
+    text: "One login and exact per-capability access for teammates across everything you host.",
   },
 ];
 
@@ -65,15 +65,15 @@ export default function Home() {
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
           <div>
             <p className="font-mono text-xs text-muted-foreground">
-              Minecraft server panel
+              The all-in-one control plane
             </p>
             <h1 className="mt-4 max-w-xl text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-6xl">
-              Every server, one panel.
+              Everything you run. One panel.
             </h1>
             <p className="mt-5 max-w-lg text-base leading-7 text-muted-foreground">
-              Create a world in a few clicks, watch its console, and edit its
-              files without leaving the browser. Each server runs in its own
-              container with its own address.
+              Minecraft worlds today. Web services, Discord bots, and more
+              tomorrow. Deploy, watch, and edit everything from one place — no
+              separate dashboards, no context switching.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/register" className={buttonVariants({ size: "lg" })}>
@@ -88,7 +88,7 @@ export default function Home() {
               </Link>
             </div>
             <p className="mt-5 font-mono text-xs text-muted-foreground">
-              Choose software, pick a port, accept the EULA. That is the setup.
+              Minecraft first. Web, Discord, and more on the way.
             </p>
           </div>
 
@@ -161,8 +161,8 @@ export default function Home() {
 
       <footer className="border-t py-6">
         <div className="mx-auto w-full max-w-6xl px-4 text-xs text-muted-foreground sm:px-6">
-          Lodestone runs on a Rust API and Podman. One panel for every world you
-          host.
+          Lodestone is a Rust-powered control plane for everything you host —
+          games, web apps, bots, and beyond.
         </div>
       </footer>
     </div>

@@ -12,7 +12,7 @@ The server listens on `http://localhost:3001` by default. Set `PORT` to override
 
 ## Authentication
 
-Sessions are opaque random tokens stored hashed in SQLite and sent in an `httpOnly`, `SameSite=Lax` cookie named `granite_session` (7-day lifetime). Passwords are hashed with Argon2id.
+Sessions are opaque random tokens stored hashed in SQLite and sent in an `httpOnly`, `SameSite=Lax` cookie named `granite_session`. "Keep me signed in" (on by default) issues a 365-day persistent cookie; opting out issues a 12-hour one. Active sessions are renewed on use, and the cookie is only marked `Secure` when the request is HTTPS, so an HTTP deployment on a LAN address still stays signed in. Passwords are hashed with Argon2id.
 
 | Method | Path                  | Body                                        | Response                                  |
 | ------ | --------------------- | ------------------------------------------- | ----------------------------------------- |

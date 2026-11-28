@@ -27,6 +27,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const focusError = useCallback(
@@ -46,7 +47,9 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          isRegister ? { email, username, password } : { email, password },
+          isRegister
+            ? { email, username, password, remember }
+            : { email, password, remember },
         ),
       });
 
@@ -196,6 +199,21 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 </p>
               )}
             </div>
+
+            <label
+              htmlFor="remember"
+              className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground"
+            >
+              <input
+                id="remember"
+                name="remember"
+                type="checkbox"
+                checked={remember}
+                onChange={(event) => setRemember(event.target.checked)}
+                className="size-4 shrink-0 accent-[var(--granite-clay)]"
+              />
+              Keep me signed in
+            </label>
 
             {error && (
               <p

@@ -5,7 +5,7 @@ use argon2::{
 use axum::{
     Json,
     extract::State,
-    http::StatusCode,
+    http::{StatusCode, Uri},
     response::{IntoResponse, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
@@ -13,12 +13,17 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, SqlitePool};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use time::Duration as CookieDuration;
+use time::{Duration as CookieDuration, OffsetDateTime};
 
 use crate::AppState;
 
 pub const SESSION_COOKIE: &str = "granite_session";
-const SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24 * 7);
+/// Default session lifetime. Active sessions are renewed on use, so staying
+/// active keeps the user signed in without a new login.
+const SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24 * 30);
+/// "Keep me signed in" lasts a year; opting out still allows a short session.
+const REMEMBER_TTL: Duration = Duration::from_secs(60 * 60 * 24 * 365);
+const SHORT_TTL: Duration = Duration::from_secs(60 * 60 * 12);
 
 #[derive(Debug, Deserialize)]
 pub struct RegisterInput {
@@ -31,6 +36,13 @@ pub struct RegisterInput {
 pub struct LoginInput {
     pub email: String,
     pub password: String,
+    /// Defaults to true so an ordinary login survives new tabs and restarts.
+    #[serde(default = "default_remember")]
+    pub remember: bool,
+}
+
+fn default_remember() -> bool {
+    true
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -214,6 +226,8 @@ async fn start_session(
     db: &SqlitePool,
     jar: CookieJar,
     user_id: i64,
+    ttl: Duration,
+    secure: bool,
 ) -> Result<CookieJar, ApiError> {
     let token = format!(
         "{:032x}{:032x}",
@@ -224,17 +238,21 @@ async fn start_session(
     sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
         .bind(hash_token(&token))
         .bind(user_id)
-        .bind(now() + SESSION_TTL.as_secs() as i64)
+        .bind(now() + ttl.as_secs() as i64)
         .execute(db)
         .await
         .map_err(|_| internal("Could not create session."))?;
 
+    let lifetime = CookieDuration::seconds(ttl.as_secs() as i64);
     let cookie = Cookie::build((SESSION_COOKIE, token))
         .http_only(true)
         .same_site(SameSite::Lax)
         .path("/")
-        .secure(!cfg!(debug_assertions))
-        .max_age(CookieDuration::seconds(SESSION_TTL.as_secs() as i64))
+        // Mark Secure only when the request itself is HTTPS. A production
+        // build served over plain HTTP on a LAN address must still persist.
+        .secure(secure)
+        .max_age(lifetime)
+        .expires(OffsetDateTime::now_utc() + lifetime)
         .build();
 
     Ok(jar.add(cookie))
@@ -245,22 +263,39 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
         return Err(unauthorized());
     };
 
-    sqlx::query_as::<_, User>(
+    let token_hash = hash_token(cookie.value());
+    let user = sqlx::query_as::<_, User>(
         "SELECT u.id, u.email, u.username, u.display_name
            FROM sessions s
            JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > ?",
     )
-    .bind(hash_token(cookie.value()))
+    .bind(&token_hash)
     .bind(now())
     .fetch_optional(db)
     .await
     .map_err(|_| internal("Could not look up the session."))?
-    .ok_or_else(unauthorized)
+    .ok_or_else(unauthorized)?;
+
+    // Sliding renewal: once a session has less than an hour left, give it a
+    // fresh 30 days. Activity therefore keeps the user signed in indefinitely.
+    let _ = sqlx::query(
+        "UPDATE sessions SET expires_at = ?
+          WHERE token_hash = ? AND expires_at BETWEEN ? AND ?",
+    )
+    .bind(now() + SESSION_TTL.as_secs() as i64)
+    .bind(&token_hash)
+    .bind(now())
+    .bind(now() + 60 * 60)
+    .execute(db)
+    .await;
+
+    Ok(user)
 }
 
 pub async fn register(
     State(state): State<AppState>,
+    uri: Uri,
     jar: CookieJar,
     Json(input): Json<RegisterInput>,
 ) -> Result<(CookieJar, Json<AuthResponse>), ApiError> {
@@ -294,12 +329,20 @@ pub async fn register(
         display_name: username.clone(),
         username,
     };
-    let jar = start_session(&state.db, jar, user_id).await?;
+    let jar = start_session(
+        &state.db,
+        jar,
+        user_id,
+        SESSION_TTL,
+        uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS),
+    )
+    .await?;
     Ok((jar, Json(AuthResponse { user })))
 }
 
 pub async fn login(
     State(state): State<AppState>,
+    uri: Uri,
     jar: CookieJar,
     Json(input): Json<LoginInput>,
 ) -> Result<(CookieJar, Json<AuthResponse>), ApiError> {
@@ -328,7 +371,19 @@ pub async fn login(
         username: record.username,
         display_name: record.display_name,
     };
-    let jar = start_session(&state.db, jar, user.id).await?;
+    let ttl = if input.remember {
+        REMEMBER_TTL
+    } else {
+        SHORT_TTL
+    };
+    let jar = start_session(
+        &state.db,
+        jar,
+        user.id,
+        ttl,
+        uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS),
+    )
+    .await?;
     Ok((jar, Json(AuthResponse { user })))
 }
 
@@ -461,8 +516,13 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> (CookieJar
             .await;
     }
 
-    let jar = jar.remove(Cookie::from(SESSION_COOKIE));
-    (jar, StatusCode::NO_CONTENT)
+    let removal = Cookie::build((SESSION_COOKIE, ""))
+        .path("/")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .max_age(CookieDuration::ZERO)
+        .build();
+    (jar.remove(removal), StatusCode::NO_CONTENT)
 }
 
 /// All registered users, used e.g. to pick a server owner.

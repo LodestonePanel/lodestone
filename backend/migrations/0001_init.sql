@@ -1,4 +1,4 @@
--- Users of the Lodestone auth system.
+-- Users of the Granite auth system.
 CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     email         TEXT NOT NULL UNIQUE,
