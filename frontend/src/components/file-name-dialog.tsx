@@ -1,6 +1,7 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { Loader2Icon } from "lucide-react";
+import { type FormEvent, useRef, useState } from "react";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,12 +57,14 @@ function NameForm({
   const [name, setName] = useState(initialName);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const invalid = nameError(name);
     if (invalid) {
       setError(invalid);
+      inputRef.current?.focus();
       return;
     }
     setPending(true);
@@ -96,7 +99,11 @@ function NameForm({
         </Label>
         <Input
           id="file-name"
-          ref={selectBaseName}
+          name="name"
+          ref={(input) => {
+            inputRef.current = input;
+            selectBaseName(input);
+          }}
           required
           autoFocus
           autoComplete="off"
@@ -104,21 +111,30 @@ function NameForm({
           maxLength={255}
           value={name}
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "file-name-error" : undefined}
           onChange={(event) => {
             setName(event.target.value);
             setError(null);
           }}
         />
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            id="file-name-error"
+            role="alert"
+            aria-live="polite"
+            className="text-sm text-destructive"
+          >
             {error}
           </p>
         )}
       </div>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
-        <Button type="submit" disabled={pending || !name.trim()}>
-          {pending ? "Saving…" : submitLabel}
+        <Button type="submit" disabled={pending}>
+          {pending && (
+            <Loader2Icon className="animate-spin" data-icon="inline-start" />
+          )}
+          {submitLabel}
         </Button>
       </DialogFooter>
     </form>

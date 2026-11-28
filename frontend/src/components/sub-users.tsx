@@ -160,10 +160,12 @@ export function SubUsers({ serverId }: { serverId: number }) {
                 </Label>
                 <Input
                   id="subuser-username"
+                  name="username"
                   required
                   maxLength={32}
                   autoComplete="off"
-                  placeholder="their username"
+                  spellCheck={false}
+                  placeholder="their username…"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
                 />
@@ -216,7 +218,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
                 <DialogClose render={<Button variant="outline" />}>
                   Cancel
                 </DialogClose>
-                <Button type="submit" disabled={pending || !username.trim()}>
+                <Button type="submit" disabled={pending}>
                   {pending ? (
                     <Loader2Icon
                       className="animate-spin"

@@ -126,9 +126,11 @@ export function SettingsForm({ user }: { user: User }) {
             </Label>
             <Input
               id="settings-display-name"
+              name="display_name"
               required
               maxLength={50}
               autoComplete="nickname"
+              spellCheck={false}
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
             />
@@ -144,10 +146,12 @@ export function SettingsForm({ user }: { user: User }) {
             </Label>
             <Input
               id="settings-username"
+              name="username"
               required
               minLength={3}
               maxLength={32}
               autoComplete="username"
+              spellCheck={false}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
             />
@@ -163,10 +167,12 @@ export function SettingsForm({ user }: { user: User }) {
             </Label>
             <Input
               id="settings-email"
+              name="email"
               type="email"
               required
               maxLength={254}
               autoComplete="email"
+              spellCheck={false}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
@@ -209,9 +215,11 @@ export function SettingsForm({ user }: { user: User }) {
             </Label>
             <Input
               id="current-password"
+              name="current_password"
               type="password"
               required
               autoComplete="current-password"
+              spellCheck={false}
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
             />
@@ -224,10 +232,12 @@ export function SettingsForm({ user }: { user: User }) {
             </Label>
             <Input
               id="new-password"
+              name="new_password"
               type="password"
               required
               minLength={8}
               autoComplete="new-password"
+              spellCheck={false}
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
             />
@@ -240,7 +250,7 @@ export function SettingsForm({ user }: { user: User }) {
 
           <Button
             type="submit"
-            disabled={passwordPending || !currentPassword || !newPassword}
+            disabled={passwordPending}
             className="justify-self-start"
           >
             {passwordPending && (

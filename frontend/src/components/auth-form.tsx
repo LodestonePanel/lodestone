@@ -67,7 +67,10 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   return (
-    <main className="grid min-h-svh lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+    <main
+      id="main-content"
+      className="grid min-h-svh lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
+    >
       <section className="relative hidden flex-col justify-between overflow-hidden border-r bg-muted/30 p-10 lg:flex">
         <Brand />
         <div className="relative z-10 max-w-md">
@@ -127,9 +130,11 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               </Label>
               <Input
                 id="email"
+                name="email"
                 type="email"
                 required
                 autoComplete="email"
+                spellCheck={false}
                 placeholder="you@example.com"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
@@ -145,11 +150,13 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 </Label>
                 <Input
                   id="username"
+                  name="username"
                   type="text"
                   required
                   minLength={3}
                   maxLength={32}
                   autoComplete="username"
+                  spellCheck={false}
                   placeholder="yourname"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
@@ -169,9 +176,11 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               </Label>
               <Input
                 id="password"
+                name="password"
                 type="password"
                 required
                 minLength={8}
+                spellCheck={false}
                 autoComplete={isRegister ? "new-password" : "current-password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}

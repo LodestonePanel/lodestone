@@ -48,7 +48,7 @@ export function formatSize(bytes: number) {
     value /= 1024;
     unit += 1;
   }
-  return `${sizeFormat.format(value)} ${units[unit]}`;
+  return `${sizeFormat.format(value)}\u00a0${units[unit]}`;
 }
 
 const dateFormat = new Intl.DateTimeFormat("en", {

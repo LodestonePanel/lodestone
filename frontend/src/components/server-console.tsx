@@ -269,13 +269,14 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
       <form
         onSubmit={handleSubmit}
-        className="flex shrink-0 items-center gap-2 border-t px-3 py-2"
+        className="flex shrink-0 items-center gap-2 rounded-lg border-t px-3 py-2 focus-within:ring-3 focus-within:ring-ring/50"
       >
         <ChevronRightIcon
           aria-hidden
           className="ml-1 size-4 shrink-0 text-muted-foreground"
         />
         <Input
+          name="command"
           value={command}
           onChange={(event) => setCommand(event.target.value)}
           onKeyDown={handleKeyDown}
@@ -285,7 +286,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           spellCheck={false}
           aria-label="Console command"
           placeholder={
-            canSend ? "Type a command, e.g. list" : "Console not available yet"
+            canSend ? "Type a command, e.g. list…" : "Console not available yet"
           }
           className="border-none bg-transparent px-1 font-mono text-base shadow-none focus-visible:ring-0 sm:text-sm dark:bg-transparent"
         />

@@ -32,7 +32,7 @@ const consoleLines = [
     text: "Starting Minecraft server on 0.0.0.0:25565",
     tone: "text-muted-foreground",
   },
-  { text: "Loading libraries, please wait...", tone: "text-muted-foreground" },
+  { text: "Loading libraries, please wait…", tone: "text-muted-foreground" },
   { text: 'Preparing level "world"', tone: "text-foreground" },
   { text: 'Done (4.812s)! For help, type "help"', tone: "text-foreground" },
 ];
@@ -58,7 +58,10 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-14 sm:px-6 sm:pt-20">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-14 sm:px-6 sm:pt-20"
+      >
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
           <div>
             <p className="font-mono text-xs text-muted-foreground">

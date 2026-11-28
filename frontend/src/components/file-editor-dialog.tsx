@@ -128,7 +128,10 @@ export function FileEditorDialog({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+    if (!event.metaKey && !event.ctrlKey) {
+      return;
+    }
+    if (event.key.toLowerCase() === "s" || event.key === "Enter") {
       event.preventDefault();
       void save();
     }
@@ -214,10 +217,12 @@ export function FileEditorDialog({
                   ).join("\n")}
                 </div>
                 <textarea
+                  name="content"
                   value={content}
                   onChange={(event) => setContent(event.target.value)}
                   onKeyDown={handleKeyDown}
                   aria-label={`Contents of ${path}`}
+                  aria-keyshortcuts="Control+S Meta+S Control+Enter Meta+Enter"
                   spellCheck={false}
                   autoCapitalize="off"
                   autoCorrect="off"

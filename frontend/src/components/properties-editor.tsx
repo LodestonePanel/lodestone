@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -178,7 +179,10 @@ function parseMotd(motd: string): Segment[] {
   };
 
   for (let index = 0; index < motd.length; index++) {
-    if (motd[index] === "&" && index + 1 < motd.length) {
+    if (
+      (motd[index] === "&" || motd[index] === "§") &&
+      index + 1 < motd.length
+    ) {
       const code = motd[index + 1].toLowerCase();
       if (colors[code]) {
         flush();
@@ -265,8 +269,11 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const nextId = useRef(0);
+  const savedSnapshot = useRef("");
   const motdInput = useRef<HTMLInputElement>(null);
+  const previewLayer = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     const response = await fetch(
@@ -297,6 +304,8 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
       }
     }
     nextId.current = rows.length;
+    savedSnapshot.current = serialize(rows);
+    setDirty(false);
     setRows(rows);
   }, [serverId]);
 
@@ -311,6 +320,24 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
       })
       .finally(() => setLoading(false));
   }, [load]);
+
+  useEffect(() => {
+    if (!loading) {
+      setDirty(serialize(rows) !== savedSnapshot.current);
+    }
+  }, [rows, loading]);
+
+  useEffect(() => {
+    if (!dirty) {
+      return;
+    }
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const motd = rows.find((row) => row.key === "motd")?.value ?? "";
 
@@ -364,6 +391,8 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
           await errorMessage(response, "Could not save properties."),
         );
       }
+      savedSnapshot.current = serialize(rows);
+      setDirty(false);
       toast.success("Properties saved. Restart the server to apply them.");
     } catch (cause) {
       setError(
@@ -396,19 +425,35 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
         <div>
           <h2
             id="properties-heading"
-            className="text-lg font-medium tracking-[-0.02em]"
+            className="flex flex-wrap items-center gap-2 text-lg font-medium tracking-[-0.02em]"
           >
             Properties
+            <Badge className="border-amber-500/30 bg-amber-500/15 font-mono text-[0.65rem] text-amber-700 dark:text-amber-300">
+              BETA
+            </Badge>
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Edit <code className="font-mono text-xs">server.properties</code>{" "}
             without touching the file by hand.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {dirty && (
+            <output className="text-xs text-muted-foreground">
+              Unsaved changes
+            </output>
+          )}
           <Button
             variant="outline"
             onClick={() => {
+              if (
+                dirty &&
+                !window.confirm(
+                  "You have unsaved changes. Reload and discard them?",
+                )
+              ) {
+                return;
+              }
               setError(null);
               setLoading(true);
               void load().finally(() => setLoading(false));
@@ -447,16 +492,56 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
 
         <div className="mt-5 grid gap-2">
           <Label htmlFor="motd-input">MOTD</Label>
-          <Input
-            id="motd-input"
-            ref={motdInput}
-            value={motd}
-            maxLength={256}
-            spellCheck={false}
-            placeholder="A Minecraft Server"
-            onChange={(event) => updateField("motd", event.target.value)}
-            className="font-mono text-sm"
-          />
+          <div className="relative">
+            {/* The colored layer sits under a transparent input so the preview
+                is inside the field itself and the caret stays usable. */}
+            <div
+              aria-hidden
+              ref={previewLayer}
+              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden px-2.5 font-mono text-sm"
+            >
+              <span className="flex-none whitespace-pre">
+                {parseMotd(motd).map((segment) => (
+                  <span
+                    key={segment.id}
+                    style={{ color: segment.color } as CSSProperties}
+                    className={[
+                      segment.bold ? "font-bold" : "",
+                      segment.italic ? "italic" : "",
+                      segment.strike ? "line-through" : "",
+                      segment.underline ? "underline" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
+                    {segment.text}
+                  </span>
+                ))}
+              </span>
+            </div>
+            <Input
+              id="motd-input"
+              name="motd"
+              ref={motdInput}
+              value={motd}
+              maxLength={256}
+              spellCheck={false}
+              placeholder="A Minecraft Server"
+              onChange={(event) => updateField("motd", event.target.value)}
+              onScroll={(event) => {
+                if (previewLayer.current) {
+                  previewLayer.current.scrollLeft =
+                    event.currentTarget.scrollLeft;
+                }
+              }}
+              className="relative z-10 font-mono text-sm text-transparent caret-foreground"
+            />
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            The preview is drawn inside the field. Codes: 0–f set color, l bold,
+            o italic, m strikethrough, n underline, r resets. Restart the server
+            to show the new MOTD to players.
+          </p>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -485,34 +570,6 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
             </button>
           ))}
         </div>
-
-        <div className="mt-5 overflow-hidden rounded-lg border bg-zinc-950">
-          <div className="border-b border-white/10 px-4 py-2 font-mono text-[0.65rem] text-zinc-400">
-            Preview
-          </div>
-          <p className="min-h-14 break-words px-4 py-4 font-mono text-sm leading-6 text-white">
-            {parseMotd(motd).map((segment) => (
-              <span
-                key={segment.id}
-                style={{ color: segment.color } as CSSProperties}
-                className={[
-                  segment.bold ? "font-bold" : "",
-                  segment.italic ? "italic" : "",
-                  segment.strike ? "line-through" : "",
-                  segment.underline ? "underline" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
-                {segment.text}
-              </span>
-            ))}
-          </p>
-        </div>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Codes: 0–f set color, l bold, o italic, m strikethrough, n underline,
-          r resets. Restart the server to show the new MOTD to players.
-        </p>
       </div>
 
       <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
@@ -551,6 +608,7 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
                 ) : (
                   <Input
                     id={`prop-${field.key}`}
+                    name={field.key}
                     type={field.kind === "number" ? "number" : "text"}
                     min={field.kind === "number" ? 0 : undefined}
                     value={value}
@@ -600,6 +658,7 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
                   <Label htmlFor={`custom-key-${row.id}`}>Property</Label>
                   <Input
                     id={`custom-key-${row.id}`}
+                    name={`key-${row.id}`}
                     value={row.key}
                     placeholder="key"
                     onChange={(event) =>
@@ -611,6 +670,7 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
                   <Label htmlFor={`custom-value-${row.id}`}>Value</Label>
                   <Input
                     id={`custom-value-${row.id}`}
+                    name={`value-${row.id}`}
                     value={row.value}
                     placeholder="value"
                     onChange={(event) =>

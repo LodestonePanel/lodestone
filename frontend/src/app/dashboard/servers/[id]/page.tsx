@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ServerConsole } from "@/components/server-console";
 import { Skeleton } from "@/components/ui/skeleton";
+
+export const metadata: Metadata = { title: "Console" };
 
 export default function ServerConsolePage({
   params,

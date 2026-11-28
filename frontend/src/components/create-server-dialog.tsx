@@ -1,6 +1,6 @@
 "use client";
 
-import { PlusIcon } from "lucide-react";
+import { Loader2Icon, PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { RequiredMark } from "@/components/required-mark";
@@ -172,8 +172,11 @@ export function CreateServerDialog({
             </Label>
             <Input
               id="server-name"
+              name="name"
               required
               maxLength={64}
+              autoComplete="off"
+              spellCheck={false}
               placeholder="Survival"
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -184,11 +187,21 @@ export function CreateServerDialog({
             <Label htmlFor="server-description">Description</Label>
             <Textarea
               id="server-description"
+              name="description"
               maxLength={500}
               placeholder="What is this server for?"
               value={description}
               onChange={(event) => setDescription(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
             />
+            <p className="text-xs text-muted-foreground">
+              Press ⌘/Ctrl+Enter to create the server.
+            </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
@@ -228,6 +241,7 @@ export function CreateServerDialog({
               <Label htmlFor="server-port">Port</Label>
               <Input
                 id="server-port"
+                name="port"
                 type="number"
                 inputMode="numeric"
                 min={MIN_PORT}
@@ -321,16 +335,14 @@ export function CreateServerDialog({
             <DialogClose render={<Button variant="outline" />}>
               Cancel
             </DialogClose>
-            <Button
-              type="submit"
-              disabled={
-                pending ||
-                !name.trim() ||
-                !acceptEula ||
-                parsedPort === "invalid"
-              }
-            >
-              {pending ? "Creating…" : "Create"}
+            <Button type="submit" disabled={pending}>
+              {pending && (
+                <Loader2Icon
+                  className="animate-spin"
+                  data-icon="inline-start"
+                />
+              )}
+              Create
             </Button>
           </DialogFooter>
         </form>
