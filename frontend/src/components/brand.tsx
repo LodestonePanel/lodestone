@@ -5,9 +5,9 @@ export function Brand({ href = "/" }: { href?: string }) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-2 rounded-md font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="inline-flex items-center gap-2.5 rounded-md font-semibold tracking-[-0.03em] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">
+      <span className="grid size-7 place-items-center rounded-md bg-foreground text-background">
         <BoxIcon className="size-4" />
       </span>
       Granite

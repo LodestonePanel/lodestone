@@ -1,78 +1,167 @@
-import { FolderIcon, SquareTerminalIcon, UsersIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  FolderIcon,
+  SquareTerminalIcon,
+  UsersIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/brand";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 
 const features = [
   {
     icon: SquareTerminalIcon,
     title: "Live console",
-    text: "Read the server log as it happens and run commands from the browser.",
+    text: "Follow the log as it happens and run commands with arrow-key history.",
   },
   {
     icon: FolderIcon,
-    title: "Files",
-    text: "Edit server.properties, upload mods and download world backups.",
+    title: "Real file access",
+    text: "Edit server.properties, drop in mods, and download a folder as an archive.",
   },
   {
     icon: UsersIcon,
-    title: "Shared servers",
-    text: "Create a server for a friend and hand them ownership.",
+    title: "Your choice of owner",
+    text: "Assign ownership to a teammate. As the creator, you keep access too.",
   },
+];
+
+const consoleLines = [
+  {
+    text: "Starting Minecraft server on 0.0.0.0:25565",
+    tone: "text-muted-foreground",
+  },
+  { text: "Loading libraries, please wait...", tone: "text-muted-foreground" },
+  { text: 'Preparing level "world"', tone: "text-foreground" },
+  { text: 'Done (4.812s)! For help, type "help"', tone: "text-foreground" },
 ];
 
 export default function Home() {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-svh flex-col">
       <header className="border-b">
-        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Brand />
-          <Link href="/login" className={buttonVariants({ variant: "ghost" })}>
-            Sign in
-          </Link>
+          <nav aria-label="Account" className="flex items-center gap-1">
+            <Link
+              href="/login"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              Sign in
+            </Link>
+            <Link href="/register" className={buttonVariants({ size: "sm" })}>
+              Get started
+            </Link>
+            <ThemeToggle />
+          </nav>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-16 sm:px-6 sm:py-24">
-        <div className="max-w-2xl">
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
-            Run your Minecraft servers from one panel.
-          </h1>
-          <p className="mt-4 text-lg text-muted-foreground">
-            Granite starts each server in its own container and gives you its
-            console and files in the browser.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/register" className={buttonVariants({ size: "lg" })}>
-              Create an account
-            </Link>
-            <Link
-              href="/dashboard"
-              className={buttonVariants({ size: "lg", variant: "outline" })}
-            >
-              Open the dashboard
-            </Link>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-14 sm:px-6 sm:pt-20">
+        <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
+          <div>
+            <p className="font-mono text-xs text-muted-foreground">
+              Minecraft server panel
+            </p>
+            <h1 className="mt-4 max-w-xl text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-6xl">
+              Every server, one panel.
+            </h1>
+            <p className="mt-5 max-w-lg text-base leading-7 text-muted-foreground">
+              Create a world in a few clicks, watch its console, and edit its
+              files without leaving the browser. Each server runs in its own
+              container with its own address.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link href="/register" className={buttonVariants({ size: "lg" })}>
+                Create an account
+                <ArrowRightIcon data-icon="inline-end" />
+              </Link>
+              <Link
+                href="/login"
+                className={buttonVariants({ size: "lg", variant: "outline" })}
+              >
+                Sign in
+              </Link>
+            </div>
+            <p className="mt-5 font-mono text-xs text-muted-foreground">
+              Choose software, pick a port, accept the EULA. That is the setup.
+            </p>
+          </div>
+
+          <div
+            aria-hidden
+            className="overflow-hidden rounded-xl border bg-card shadow-xs"
+          >
+            <div className="flex items-center justify-between gap-3 border-b bg-muted/40 px-4 py-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-foreground font-mono text-[0.65rem] font-semibold text-background">
+                  S
+                </span>
+                <span className="truncate font-medium">survival</span>
+                <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
+                  :25565
+                </span>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-medium">
+                <span className="size-1.5 rounded-full bg-emerald-500" />
+                Running
+              </span>
+            </div>
+            <div className="terminal-scroll space-y-1.5 overflow-x-auto bg-background px-4 py-5 font-mono text-xs leading-6">
+              {consoleLines.map((line) => (
+                <p key={line.text} className={`whitespace-nowrap ${line.tone}`}>
+                  {line.text}
+                </p>
+              ))}
+              <p className="whitespace-nowrap font-medium text-emerald-700 dark:text-emerald-300">
+                &gt; list
+              </p>
+              <p className="whitespace-nowrap text-muted-foreground">
+                There are 2 of a max of 20 players online
+              </p>
+            </div>
+            <div className="flex items-center gap-2 border-t px-4 py-3 font-mono text-xs text-muted-foreground">
+              <span>&gt;</span>
+              <span>Type a command to control your server</span>
+            </div>
           </div>
         </div>
 
-        <div className="mt-16 grid gap-4 sm:grid-cols-3">
-          {features.map(({ icon: Icon, title, text }) => (
-            <Card key={title}>
-              <CardHeader>
-                <Icon className="mb-2 size-5 text-muted-foreground" />
-                <CardTitle>{title}</CardTitle>
-                <CardDescription>{text}</CardDescription>
-              </CardHeader>
-            </Card>
-          ))}
-        </div>
+        <section
+          aria-labelledby="features-heading"
+          className="mt-20 border-t pt-10 sm:mt-28"
+        >
+          <h2 id="features-heading" className="sr-only">
+            What Granite does
+          </h2>
+          <div className="grid gap-8 sm:grid-cols-3 sm:gap-0 sm:divide-x">
+            {features.map(({ icon: Icon, title, text }) => (
+              <div
+                key={title}
+                className="flex gap-4 sm:px-6 sm:first:pl-0 sm:last:pr-0"
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/50 text-muted-foreground">
+                  <Icon className="size-4" />
+                </span>
+                <div>
+                  <h3 className="font-medium">{title}</h3>
+                  <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                    {text}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
+
+      <footer className="border-t py-6">
+        <div className="mx-auto w-full max-w-6xl px-4 text-xs text-muted-foreground sm:px-6">
+          Granite runs on a Rust API and Podman. One panel for every world you
+          host.
+        </div>
+      </footer>
     </div>
   );
 }

@@ -49,7 +49,11 @@ export function ServerAddress({ port }: { port: number }) {
             />
           }
         >
-          {copied ? <CheckIcon className="text-emerald-600" /> : <CopyIcon />}
+          {copied ? (
+            <CheckIcon className="text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <CopyIcon />
+          )}
         </TooltipTrigger>
         <TooltipContent>{copied ? "Copied" : "Copy address"}</TooltipContent>
       </Tooltip>

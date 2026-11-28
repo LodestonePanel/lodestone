@@ -3,6 +3,7 @@
 import { PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -152,19 +153,23 @@ export function CreateServerDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger render={<Button />}>
         <PlusIcon data-icon="inline-start" />
-        Create Server
+        Create server
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <form onSubmit={handleSubmit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Create server</DialogTitle>
             <DialogDescription>
-              A new Minecraft server is started in its own container.
+              Pick software and a port. The server starts in its own container
+              as soon as you create it.
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-2">
-            <Label htmlFor="server-name">Name</Label>
+            <Label htmlFor="server-name">
+              Name
+              <RequiredMark />
+            </Label>
             <Input
               id="server-name"
               required
@@ -188,7 +193,10 @@ export function CreateServerDialog({
 
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
             <div className="grid gap-2">
-              <Label htmlFor="server-software">Software</Label>
+              <Label htmlFor="server-software">
+                Software
+                <RequiredMark />
+              </Label>
               <Select
                 items={softwareOptions}
                 value={software}
@@ -247,10 +255,14 @@ export function CreateServerDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="server-owner">Owner</Label>
+            <Label htmlFor="server-owner">
+              Owner
+              <RequiredMark />
+            </Label>
             <Select
               items={owners}
               value={ownerId}
+              disabled={owners.length === 1}
               onValueChange={(value) => {
                 if (value !== null) {
                   setOwnerId(value);
@@ -268,6 +280,11 @@ export function CreateServerDialog({
                 ))}
               </SelectContent>
             </Select>
+            {owners.length === 1 && (
+              <p className="text-xs text-muted-foreground">
+                You are the only account, so you own this server.
+              </p>
+            )}
           </div>
 
           <Label className="items-start font-normal leading-snug">
@@ -287,6 +304,7 @@ export function CreateServerDialog({
                 Minecraft EULA
               </a>{" "}
               for this server.
+              <RequiredMark />
             </span>
           </Label>
 

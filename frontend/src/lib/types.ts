@@ -2,6 +2,7 @@ export type User = {
   id: number;
   email: string;
   username: string;
+  display_name: string;
 };
 
 export type AuthResponse = {
@@ -90,4 +91,16 @@ export type FileListResponse = {
 export type FileContentResponse = {
   path: string;
   content: string;
+};
+
+export type SubUserRole = "owner" | "admin" | "viewer";
+
+export type SubUser = {
+  id: number;
+  username: string;
+  role: SubUserRole;
+};
+
+export type SubUsersResponse = {
+  subusers: SubUser[];
 };

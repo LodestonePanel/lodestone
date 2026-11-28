@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
+import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -89,10 +90,14 @@ function NameForm({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor="file-name">Name</Label>
+        <Label htmlFor="file-name">
+          Name
+          <RequiredMark />
+        </Label>
         <Input
           id="file-name"
           ref={selectBaseName}
+          required
           autoFocus
           autoComplete="off"
           spellCheck={false}

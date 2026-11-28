@@ -1,23 +1,26 @@
 "use client";
 
-import { Loader2Icon } from "lucide-react";
+import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { Brand } from "@/components/brand";
+import { RequiredMark } from "@/components/required-mark";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { AuthResponse } from "@/lib/types";
 
 type AuthMode = "login" | "register";
+
+const sideLines = [
+  "$ granite servers list",
+  "survival   running   :25565",
+  "creative   stopped   :25566",
+  "$ granite console survival",
+  'Done (4.812s)! For help, type "help"',
+];
 
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const router = useRouter();
@@ -64,37 +67,82 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 px-4 py-12">
-      <Brand />
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-xl">
-            {isRegister ? "Create your account" : "Welcome back"}
-          </CardTitle>
-          <CardDescription>
-            {isRegister
-              ? "You can create servers right after signing up."
-              : "Sign in to manage your servers."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+    <main className="grid min-h-svh lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <section className="relative hidden flex-col justify-between overflow-hidden border-r bg-muted/30 p-10 lg:flex">
+        <Brand />
+        <div className="relative z-10 max-w-md">
+          <p className="font-mono text-xs text-muted-foreground">
+            Your servers, in one place
+          </p>
+          <h1 className="mt-3 text-3xl font-semibold tracking-[-0.03em] text-balance">
+            Create a world. Open the console. Get back to playing.
+          </h1>
+          <div className="mt-8 rounded-xl border bg-background p-4 font-mono text-xs leading-7 text-muted-foreground shadow-xs">
+            {sideLines.map((line, index) => (
+              <p
+                key={line}
+                className={
+                  index === 0 || index === 3
+                    ? "font-medium text-foreground"
+                    : undefined
+                }
+              >
+                {line}
+              </p>
+            ))}
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Granite runs each world in its own isolated container.
+        </p>
+      </section>
+
+      <section className="flex flex-col items-center justify-center px-4 py-12 sm:px-6">
+        <div className="w-full max-w-sm">
+          <div className="mb-10 flex items-center justify-between gap-4">
+            <div className="lg:hidden">
+              <Brand />
+            </div>
+            <div className="ml-auto">
+              <ThemeToggle />
+            </div>
+          </div>
+
+          <div className="mb-7">
+            <h2 className="text-2xl font-semibold tracking-[-0.03em]">
+              {isRegister ? "Create your account" : "Welcome back"}
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {isRegister
+                ? "You can create servers right after signing up."
+                : "Sign in to manage your servers."}
+            </p>
+          </div>
+
           <form onSubmit={handleSubmit} className="grid gap-5">
             <div className="grid gap-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">
+                Email
+                <RequiredMark />
+              </Label>
               <Input
                 id="email"
                 type="email"
                 required
                 autoComplete="email"
+                placeholder="you@example.com"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="h-10 text-base sm:text-sm"
+                className="h-11 text-base sm:text-sm"
               />
             </div>
 
             {isRegister && (
               <div className="grid gap-2">
-                <Label htmlFor="username">Username</Label>
+                <Label htmlFor="username">
+                  Username
+                  <RequiredMark />
+                </Label>
                 <Input
                   id="username"
                   type="text"
@@ -102,18 +150,23 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                   minLength={3}
                   maxLength={32}
                   autoComplete="username"
+                  placeholder="yourname"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
-                  className="h-10 text-base sm:text-sm"
+                  className="h-11 text-base sm:text-sm"
                 />
-                <p className="text-xs text-muted-foreground">
-                  3–32 characters. Other players see this name.
+                <p className="text-xs leading-5 text-muted-foreground">
+                  3–32 letters, numbers, or underscores. Other players see this
+                  name.
                 </p>
               </div>
             )}
 
             <div className="grid gap-2">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">
+                Password
+                <RequiredMark />
+              </Label>
               <Input
                 id="password"
                 type="password"
@@ -122,10 +175,10 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 autoComplete={isRegister ? "new-password" : "current-password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="h-10 text-base sm:text-sm"
+                className="h-11 text-base sm:text-sm"
               />
               {isRegister && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs leading-5 text-muted-foreground">
                   At least 8 characters.
                 </p>
               )}
@@ -134,13 +187,15 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             {error && (
               <p
                 role="alert"
-                className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                aria-live="polite"
+                className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
               >
-                {error}
+                <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+                <span>{error}</span>
               </p>
             )}
 
-            <Button type="submit" disabled={pending} className="mt-1 h-10">
+            <Button type="submit" disabled={pending} className="mt-1 h-11">
               {pending && (
                 <Loader2Icon
                   className="animate-spin"
@@ -150,17 +205,18 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               {isRegister ? "Create account" : "Sign in"}
             </Button>
           </form>
-        </CardContent>
-      </Card>
-      <p className="text-sm text-muted-foreground">
-        {isRegister ? "Already have an account?" : "New to Granite?"}{" "}
-        <Link
-          href={isRegister ? "/login" : "/register"}
-          className="font-medium text-foreground underline underline-offset-4"
-        >
-          {isRegister ? "Sign in" : "Create an account"}
-        </Link>
-      </p>
+
+          <p className="mt-7 border-t pt-6 text-sm text-muted-foreground">
+            {isRegister ? "Already have an account?" : "New to Granite?"}{" "}
+            <Link
+              href={isRegister ? "/login" : "/register"}
+              className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+            >
+              {isRegister ? "Sign in" : "Create an account"}
+            </Link>
+          </p>
+        </div>
+      </section>
     </main>
   );
 }

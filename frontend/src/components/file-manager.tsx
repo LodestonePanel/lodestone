@@ -12,10 +12,8 @@ import {
   HardDriveIcon,
   Loader2Icon,
   PencilIcon,
-  PlayIcon,
   PlusIcon,
   RefreshCwIcon,
-  ServerOffIcon,
   SquarePenIcon,
   Trash2Icon,
   TriangleAlertIcon,
@@ -130,7 +128,7 @@ export function FileManager({ serverId }: { serverId: number }) {
   const searchParams = useSearchParams();
   const path = joinPath(searchParams.get("path") ?? "");
 
-  const { status, pending, revision, power } = useServerLive();
+  const { revision } = useServerLive();
   const [listing, setListing] = useState<Listing>({ state: "loading" });
   const [reload, setReload] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -383,10 +381,10 @@ export function FileManager({ serverId }: { serverId: number }) {
       className="overflow-hidden rounded-xl border bg-card shadow-xs"
     >
       {/* Toolbar */}
-      <div className="flex flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:gap-3 sm:px-3">
+      <div className="flex flex-col gap-2 border-b bg-muted/20 p-2 sm:flex-row sm:items-center sm:gap-3 sm:px-3">
         <nav
           aria-label="Folder"
-          className="flex min-w-0 flex-1 items-center overflow-x-auto text-sm [scrollbar-width:none]"
+          className="terminal-scroll flex min-w-0 flex-1 items-center overflow-x-auto font-mono text-xs [scrollbar-width:none]"
         >
           <button
             type="button"
@@ -510,7 +508,7 @@ export function FileManager({ serverId }: { serverId: number }) {
               className="flex items-center gap-3 px-4 py-2 text-sm"
             >
               {upload.state === "done" ? (
-                <CheckIcon className="size-4 shrink-0 text-emerald-600" />
+                <CheckIcon className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               ) : upload.state === "error" ? (
                 <TriangleAlertIcon className="size-4 shrink-0 text-destructive" />
               ) : (
@@ -564,23 +562,11 @@ export function FileManager({ serverId }: { serverId: number }) {
 
         {listing.state === "error" && (
           <ListingMessage
-            icon={listing.status === 409 ? ServerOffIcon : TriangleAlertIcon}
-            title={
-              listing.status === 409
-                ? "Files are available while the server runs"
-                : "Could not open this folder"
-            }
+            icon={TriangleAlertIcon}
+            title="Could not open this folder"
             description={listing.message}
             action={
-              listing.status === 409 && status === "ready" ? (
-                <Button
-                  onClick={() => void power("start")}
-                  disabled={pending !== null}
-                >
-                  <PlayIcon data-icon="inline-start" />
-                  Start server
-                </Button>
-              ) : listing.status === 409 || listing.status === 0 ? (
+              listing.status === 409 || listing.status === 0 ? (
                 <Button variant="outline" onClick={refresh}>
                   <RefreshCwIcon data-icon="inline-start" />
                   Try again
@@ -599,7 +585,7 @@ export function FileManager({ serverId }: { serverId: number }) {
           <ListingMessage
             icon={FolderOpenIcon}
             title="This folder is empty"
-            description="Drop files here or use Upload to add some."
+            description="Drop files here or use Upload to add some. You can do this while the server is stopped."
           />
         )}
 
@@ -607,7 +593,7 @@ export function FileManager({ serverId }: { serverId: number }) {
           <div className="text-sm">
             <div
               aria-hidden
-              className="hidden grid-cols-[minmax(0,1fr)_6rem_11rem_2.5rem] gap-4 border-b px-4 py-2 text-xs font-medium text-muted-foreground md:grid"
+              className="hidden grid-cols-[minmax(0,1fr)_6rem_11rem_2.5rem] gap-4 border-b bg-muted/20 px-4 py-2 font-mono text-xs text-muted-foreground md:grid"
             >
               <span>Name</span>
               <span className="text-right">Size</span>

@@ -57,7 +57,10 @@ export function ServerStatusBadge({
   const [label, tone] = describe(status, containerState);
 
   return (
-    <Badge variant="outline" className={cn("gap-1.5", className)}>
+    <Badge
+      variant="outline"
+      className={cn("gap-1.5 font-mono text-xs", className)}
+    >
       <span aria-hidden className={cn("size-1.5 rounded-full", dots[tone])} />
       {label}
     </Badge>

@@ -28,8 +28,8 @@ type Connection = "connecting" | "open" | "closed";
 
 const lineStyles: Record<LineKind, string> = {
   log: "text-foreground",
-  command: "text-sky-700",
-  response: "text-emerald-700",
+  command: "text-sky-700 dark:text-sky-300",
+  response: "text-emerald-700 dark:text-emerald-300",
   error: "text-destructive",
   system: "text-muted-foreground italic",
 };
@@ -216,7 +216,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
 
   return (
     <div className="flex h-[32rem] w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
+      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-muted/20 px-4 py-2">
         <div className="flex items-center gap-2 text-sm font-medium">
           <span
             className={cn(
@@ -228,7 +228,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
                   : "animate-pulse bg-amber-500 motion-reduce:animate-none",
             )}
           />
-          Console
+          <span className="font-mono">console</span>
           <span className="font-normal text-muted-foreground">
             {canSend
               ? "connected"
@@ -253,7 +253,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
         role="log"
         aria-live="polite"
         // Fixed box: lines never wrap, long ones scroll sideways like a terminal.
-        className="min-h-0 flex-1 overflow-auto py-3 font-mono text-xs leading-relaxed sm:text-[0.8rem]"
+        className="terminal-scroll min-h-0 flex-1 overflow-auto py-3 font-mono text-xs leading-relaxed sm:text-[0.8rem]"
       >
         <div className="w-max min-w-full px-4">
           {lines.map((line) => (

@@ -50,6 +50,7 @@ function HeaderSkeleton() {
       <div className="space-y-3 p-4 sm:p-6">
         <Skeleton className="h-8 w-56" />
         <Skeleton className="h-4 w-80 max-w-full" />
+        <Skeleton className="mt-5 h-8 w-full" />
       </div>
     </div>
   );
@@ -65,12 +66,12 @@ function Fact({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <dt className="flex items-center gap-1.5 text-muted-foreground">
-        <Icon className="size-4" />
-        <span className="sr-only sm:not-sr-only">{label}</span>
-      </dt>
-      <dd className="min-w-0 font-medium">{children}</dd>
+    <div className="flex min-w-0 items-start gap-2">
+      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd className="truncate font-mono text-xs font-medium">{children}</dd>
+      </div>
     </div>
   );
 }
@@ -103,25 +104,27 @@ async function ServerShell({
       initialContainerState={container_state}
     >
       <section className="mt-4 overflow-hidden rounded-xl border bg-card shadow-xs">
-        <div className="px-4 pt-4 sm:px-6 sm:pt-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
               <ServerAvatar name={server.name} size="lg" />
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">
-                  {server.name}
-                </h1>
-                <LiveStatusBadge />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <h1 className="min-w-0 truncate text-xl font-semibold tracking-[-0.03em] sm:text-2xl">
+                    {server.name}
+                  </h1>
+                  <LiveStatusBadge />
+                </div>
+                {server.description && (
+                  <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
+                    {server.description}
+                  </p>
+                )}
               </div>
             </div>
             <ServerPowerControls />
           </div>
-          {server.description && (
-            <p className="mt-3 max-w-prose text-sm text-muted-foreground">
-              {server.description}
-            </p>
-          )}
-          <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 pb-2 text-sm">
+          <dl className="mt-5 grid gap-x-6 gap-y-4 border-t pt-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <Fact icon={PlugIcon} label="Address">
               <ServerAddress port={server.port} />
             </Fact>
@@ -136,7 +139,7 @@ async function ServerShell({
             </Fact>
           </dl>
         </div>
-        <div className="border-t">
+        <div className="border-t bg-muted/20">
           <ServerTabs serverId={server.id} />
         </div>
       </section>
