@@ -10,6 +10,8 @@ import {
   SquareIcon,
   Trash2Icon,
   TriangleAlertIcon,
+  UserMinusIcon,
+  UserPenIcon,
   UserPlusIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -70,6 +72,16 @@ const eventStyles: Record<string, EventStyle> = {
     icon: UserPlusIcon,
     label: "Added a sub-user",
     tone: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  },
+  subuser_updated: {
+    icon: UserPenIcon,
+    label: "Changed a sub-user's permissions",
+    tone: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  },
+  subuser_removed: {
+    icon: UserMinusIcon,
+    label: "Removed a sub-user",
+    tone: "bg-destructive/10 text-destructive",
   },
 };
 

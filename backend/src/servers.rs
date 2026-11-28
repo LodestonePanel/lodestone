@@ -26,7 +26,7 @@ use crate::{
         not_found,
     },
     containers::{PowerAction, PowerError, Software, strip_formatting},
-    roles::Role,
+    permissions::{self, Permission},
 };
 
 const MAX_NAME_LENGTH: usize = 64;
@@ -68,30 +68,34 @@ pub(crate) struct ServerRow {
     created_at: i64,
 }
 
-/// A server together with the caller's effective role on it.
+/// A server together with the caller's permissions on it.
 pub(crate) struct ServerAccess {
     pub row: ServerRow,
     /// `None` for the owner or creator, who have full access.
-    pub role: Option<Role>,
+    pub permissions: Option<Vec<Permission>>,
 }
 
 impl ServerAccess {
-    /// Viewers can watch but not change anything; owners and admins can change.
-    pub fn can_change(&self) -> bool {
-        self.role.is_none_or(Role::can_change)
+    pub fn has(&self, permission: Permission) -> bool {
+        self.permissions
+            .as_ref()
+            .is_none_or(|granted| granted.contains(&permission))
     }
 
     /// Only the owner (or creator) may manage who has access.
     pub fn can_manage(&self) -> bool {
-        self.role.is_none()
+        self.permissions.is_none()
     }
 }
 
-pub(crate) fn require_change(access: &ServerAccess) -> Result<(), ApiError> {
-    if access.can_change() {
+pub(crate) fn require_permission(
+    access: &ServerAccess,
+    permission: Permission,
+) -> Result<(), ApiError> {
+    if access.has(permission) {
         Ok(())
     } else {
-        Err(forbidden("Your role cannot change this server."))
+        Err(forbidden("You do not have permission to do that."))
     }
 }
 
@@ -292,10 +296,10 @@ async fn fetch_server(state: &AppState, id: i64) -> Result<Option<ServerRow>, Ap
         .map_err(|_| internal("Could not look up the server."))
 }
 
-/// Resolve a server the user may access, with their role on it. Owners and
-/// creators have full access; sub-users get the role stored in the database.
-/// Servers the user cannot access are reported as missing, not forbidden, so
-/// their existence is not leaked.
+/// Resolve a server the user may access, with their permissions on it. Owners
+/// and creators have full access; sub-users get the grants stored in the
+/// database. Servers the user cannot access are reported as missing, not
+/// forbidden, so their existence is not leaked.
 pub(crate) async fn server_access(
     state: &AppState,
     id: i64,
@@ -306,24 +310,27 @@ pub(crate) async fn server_access(
     };
 
     if row.owner_id == user.id || row.created_by == user.id {
-        return Ok(ServerAccess { row, role: None });
+        return Ok(ServerAccess {
+            row,
+            permissions: None,
+        });
     }
 
-    let role: Option<Role> = sqlx::query_scalar::<_, String>(
-        "SELECT role FROM server_subusers WHERE server_id = ? AND user_id = ?",
+    let stored: Option<String> = sqlx::query_scalar(
+        "SELECT permissions FROM server_subusers WHERE server_id = ? AND user_id = ?",
     )
     .bind(id)
     .bind(user.id)
     .fetch_optional(&state.db)
     .await
-    .map_err(|_| internal("Could not check server access."))?
-    .and_then(|value| value.parse().ok());
+    .map_err(|_| internal("Could not check server access."))?;
 
-    role.map(|role| ServerAccess {
-        row,
-        role: Some(role),
-    })
-    .ok_or_else(|| not_found("Server not found."))
+    stored
+        .map(|value| ServerAccess {
+            row,
+            permissions: Some(permissions::decode(&value)),
+        })
+        .ok_or_else(|| not_found("Server not found."))
 }
 
 async fn find_server(state: &AppState, id: i64, user: &User) -> Result<ServerRow, ApiError> {
@@ -349,17 +356,6 @@ pub(crate) async fn ready_container_access(
     let access = server_access(state, id, user).await?;
     let container = container_for(&access)?;
     Ok((container, access))
-}
-
-/// Container of a server the user may access, once it has been created.
-pub(crate) async fn ready_container(
-    state: &AppState,
-    id: i64,
-    user: &User,
-) -> Result<String, ApiError> {
-    ready_container_access(state, id, user)
-        .await
-        .map(|(container, _)| container)
 }
 
 pub async fn list_servers(
@@ -434,7 +430,12 @@ pub async fn power(
 ) -> Result<Json<ServerResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
     let (container, access) = ready_container_access(&state, id, &user).await?;
-    require_change(&access)?;
+    let permission = match input.action {
+        PowerAction::Start => Permission::PowerStart,
+        PowerAction::Stop => Permission::PowerStop,
+        PowerAction::Restart => Permission::PowerRestart,
+    };
+    require_permission(&access, permission)?;
 
     match state.runtime.power(&container, input.action).await {
         Ok(()) => {}
@@ -692,7 +693,7 @@ pub async fn console(
 
     let user = current_user(&state.db, &jar).await?;
     let access = server_access(&state, id, &user).await?;
-    let can_command = access.can_change();
+    let can_command = access.has(Permission::ConsoleCommand);
 
     Ok(ws.on_upgrade(move |socket| {
         run_console(
@@ -848,7 +849,7 @@ async fn wait_until_ready(
                         output: if can_command {
                             "The server is still being created. Try again in a moment.".to_string()
                         } else {
-                            "Your role cannot run console commands.".to_string()
+                            "You do not have permission to run console commands.".to_string()
                         },
                         ok: false,
                     };
@@ -875,7 +876,7 @@ fn handle_request(
     if !can_command {
         let _ = responses.try_send(ConsoleEvent::Response {
             command: String::new(),
-            output: "Your role cannot run console commands.".to_string(),
+            output: "You do not have permission to run console commands.".to_string(),
             ok: false,
         });
         return;

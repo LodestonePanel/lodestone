@@ -15,7 +15,7 @@ Projects are registered in [`.moon/workspace.yml`](./.moon/workspace.yml); toolc
 - **Server lifecycle** — create servers with a choice of software (vanilla, Paper, Purpur, Fabric, Forge, NeoForge) and port; Start, Restart, and Stop; provisioning happens in the background and survives an API restart.
 - **Live console** — a WebSocket streams the last 500 log lines and new output; commands are sent through the image's `rcon-cli`.
 - **File manager** — browse the server's `/data` directory, edit text files, upload (including drag and drop), download files or folders as `.tar.gz`, rename, and delete.
-- **Access control** — owners can add sub-users as Admin (power, console commands, file changes) or Viewer (read-only); API requests are authenticated with the session cookie.
+- **Access control** — owners can grant sub-users exact permissions for power, console and files; API requests are authenticated with the session cookie.
 
 ## Requirements
 
@@ -42,7 +42,7 @@ Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first sta
 - `/dashboard/servers/[id]/files` — the file manager (works while the server is stopped)
 - `/dashboard/servers/[id]/properties` — edit `server.properties` with a live, color-coded MOTD preview
 - `/dashboard/servers/[id]/activity` — audit trail of power actions, file changes and sub-users, with the actor
-- `/dashboard/servers/[id]/subusers` — add access by username and see everyone's role
+- `/dashboard/servers/[id]/subusers` — grant permissions by username, change them, or revoke access
 - `/settings` — change display name, username, email, and password
 
 The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Unauthorized API responses from server components also redirect to `/login`.

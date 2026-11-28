@@ -2,15 +2,28 @@
 
 import {
   Loader2Icon,
+  PencilIcon,
   PlusIcon,
+  Trash2Icon,
   TriangleAlertIcon,
   UsersIcon,
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RequiredMark } from "@/components/required-mark";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -23,57 +36,76 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { errorMessage } from "@/lib/files";
-import type { SubUser, SubUserRole, SubUsersResponse } from "@/lib/types";
+import type { Permission, SubUser, SubUsersResponse } from "@/lib/types";
 
-const roleOptions = [
+const permissionGroups = [
   {
-    value: "admin",
-    label: "Admin",
-    description: "Can use power controls, run commands, and edit files.",
+    label: "Power",
+    items: [
+      { key: "power_start", label: "Start the server" },
+      { key: "power_stop", label: "Stop the server" },
+      { key: "power_restart", label: "Restart the server" },
+    ],
   },
   {
-    value: "viewer",
-    label: "Viewer",
-    description:
-      "Can watch the console and read files, but cannot change them.",
+    label: "Console",
+    items: [{ key: "console_command", label: "Run console commands" }],
   },
-] as const;
+  {
+    label: "Files",
+    items: [
+      { key: "file_read", label: "Browse and read files" },
+      { key: "file_write", label: "Create, edit and delete files" },
+    ],
+  },
+] as const satisfies readonly {
+  label: string;
+  items: readonly { key: Permission; label: string }[];
+}[];
 
-type AssignableRole = (typeof roleOptions)[number]["value"];
-
-const roleLabels: Record<SubUserRole, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  viewer: "Viewer",
+const shortLabels: Record<Permission, string> = {
+  power_start: "Start",
+  power_stop: "Stop",
+  power_restart: "Restart",
+  console_command: "Commands",
+  file_read: "Read files",
+  file_write: "Write files",
 };
+
+type DialogState = { mode: "add" } | { mode: "edit"; user: SubUser };
 
 export function SubUsers({ serverId }: { serverId: number }) {
   const [subusers, setSubusers] = useState<SubUser[]>([]);
+  const [currentUser, setCurrentUser] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
+  const [dialog, setDialog] = useState<DialogState | null>(null);
   const [username, setUsername] = useState("");
-  const [role, setRole] = useState<AssignableRole>("viewer");
+  const [selected, setSelected] = useState<Permission[]>(["file_read"]);
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<SubUser | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const load = useCallback(async () => {
-    const response = await fetch(`/v1/servers/${serverId}/subusers`);
-    if (!response.ok) {
+    const [subuserResponse, meResponse] = await Promise.all([
+      fetch(`/v1/servers/${serverId}/subusers`),
+      fetch("/v1/auth/me"),
+    ]);
+    if (!subuserResponse.ok) {
       throw new Error(
-        await errorMessage(response, "Could not load sub-users."),
+        await errorMessage(subuserResponse, "Could not load sub-users."),
       );
     }
-    const data = (await response.json()) as SubUsersResponse;
+    const data = (await subuserResponse.json()) as SubUsersResponse;
     setSubusers(data.subusers);
+    if (meResponse.ok) {
+      const me = (await meResponse.json()) as {
+        user: { username: string };
+      };
+      setCurrentUser(me.user.username);
+    }
   }, [serverId]);
 
   useEffect(() => {
@@ -86,42 +118,95 @@ export function SubUsers({ serverId }: { serverId: number }) {
       .finally(() => setLoading(false));
   }, [load]);
 
-  function handleOpenChange(nextOpen: boolean) {
-    setOpen(nextOpen);
-    if (!nextOpen) {
-      setUsername("");
-      setRole("viewer");
-      setFormError(null);
-      setPending(false);
-    }
+  const canManage = subusers.some(
+    (subuser) => subuser.owner && subuser.username === currentUser,
+  );
+  const editing = dialog?.mode === "edit" ? dialog.user : null;
+
+  function openEdit(user: SubUser) {
+    setDialog({ mode: "edit", user });
+    setUsername(user.username);
+    setSelected(user.permissions);
+    setFormError(null);
   }
 
-  async function handleAdd(event: FormEvent<HTMLFormElement>) {
+  function toggle(permission: Permission) {
+    setSelected((previous) =>
+      previous.includes(permission)
+        ? previous.filter((item) => item !== permission)
+        : [...previous, permission],
+    );
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
     setPending(true);
 
     try {
-      const response = await fetch(`/v1/servers/${serverId}/subusers`, {
-        method: "POST",
+      const url = editing
+        ? `/v1/servers/${serverId}/subusers/${editing.id}`
+        : `/v1/servers/${serverId}/subusers`;
+      const response = await fetch(url, {
+        method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim(), role }),
+        body: JSON.stringify(
+          editing
+            ? { permissions: selected }
+            : { username: username.trim(), permissions: selected },
+        ),
       });
       if (!response.ok) {
         throw new Error(
-          await errorMessage(response, "Could not add sub-user."),
+          await errorMessage(response, "Could not save the sub-user."),
         );
       }
       await load();
-      toast.success(`${username.trim()} added as ${roleLabels[role]}`);
-      handleOpenChange(false);
+      toast.success(
+        editing
+          ? `Permissions updated for ${editing.username}`
+          : `${username.trim()} was added`,
+      );
+      setDialog(null);
     } catch (cause) {
       setFormError(
-        cause instanceof Error ? cause.message : "Could not add sub-user.",
+        cause instanceof Error ? cause.message : "Could not save the sub-user.",
       );
+    } finally {
       setPending(false);
     }
   }
+
+  async function handleRemove() {
+    if (!confirmRemove) {
+      return;
+    }
+    setRemoving(true);
+    try {
+      const response = await fetch(
+        `/v1/servers/${serverId}/subusers/${confirmRemove.id}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await errorMessage(response, "Could not remove the sub-user."),
+        );
+      }
+      await load();
+      toast.success(`${confirmRemove.username} no longer has access`);
+      setConfirmRemove(null);
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error
+          ? cause.message
+          : "Could not remove the sub-user.",
+      );
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  const open = dialog !== null;
 
   return (
     <section aria-labelledby="subusers-heading">
@@ -134,105 +219,126 @@ export function SubUsers({ serverId }: { serverId: number }) {
             Sub-users
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Who else can reach this server. The owner always has full access.
+            Give people only the access they need. The owner always has full
+            access.
           </p>
         </div>
 
-        <Dialog open={open} onOpenChange={handleOpenChange}>
-          <DialogTrigger render={<Button />}>
-            <PlusIcon data-icon="inline-start" />
-            Add
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
-            <form onSubmit={handleAdd} className="grid gap-4">
-              <DialogHeader>
-                <DialogTitle>Add a sub-user</DialogTitle>
-                <DialogDescription>
-                  Find someone by their Granite username and choose what they
-                  can do.
-                </DialogDescription>
-              </DialogHeader>
+        {canManage && (
+          <Dialog
+            open={open}
+            onOpenChange={(nextOpen) => {
+              if (nextOpen) {
+                if (dialog === null) {
+                  setUsername("");
+                  setSelected(["file_read"]);
+                  setFormError(null);
+                }
+              } else {
+                setDialog(null);
+                setFormError(null);
+                setPending(false);
+              }
+            }}
+          >
+            <DialogTrigger render={<Button />}>
+              <PlusIcon data-icon="inline-start" />
+              Add
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-lg">
+              <form onSubmit={handleSubmit} className="grid gap-5">
+                <DialogHeader>
+                  <DialogTitle>
+                    {editing ? "Edit permissions" : "Add a sub-user"}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {editing
+                      ? `Choose what ${editing.username} can do on this server.`
+                      : "Find someone by username and choose what they can do."}
+                  </DialogDescription>
+                </DialogHeader>
 
-              <div className="grid gap-2">
-                <Label htmlFor="subuser-username">
-                  Username
-                  <RequiredMark />
-                </Label>
-                <Input
-                  id="subuser-username"
-                  name="username"
-                  required
-                  maxLength={32}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="their username…"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                />
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="subuser-role">
-                  Role
-                  <RequiredMark />
-                </Label>
-                <Select
-                  items={roleOptions}
-                  value={role}
-                  onValueChange={(value) => {
-                    if (value !== null) {
-                      setRole(value as AssignableRole);
-                    }
-                  }}
-                >
-                  <SelectTrigger id="subuser-role" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {roleOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        <span className="flex flex-col">
-                          <span>{option.label}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {option.description}
-                          </span>
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {formError && (
-                <p
-                  role="alert"
-                  aria-live="polite"
-                  className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-                >
-                  <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
-                  <span>{formError}</span>
-                </p>
-              )}
-
-              <DialogFooter>
-                <DialogClose render={<Button variant="outline" />}>
-                  Cancel
-                </DialogClose>
-                <Button type="submit" disabled={pending}>
-                  {pending ? (
-                    <Loader2Icon
-                      className="animate-spin"
-                      data-icon="inline-start"
+                {!editing && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="subuser-username">
+                      Username
+                      <RequiredMark />
+                    </Label>
+                    <Input
+                      id="subuser-username"
+                      name="username"
+                      required
+                      maxLength={32}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="their username…"
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value)}
                     />
-                  ) : (
-                    <PlusIcon data-icon="inline-start" />
-                  )}
-                  Add
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+                  </div>
+                )}
+
+                <div className="grid gap-4">
+                  {permissionGroups.map((group) => (
+                    <fieldset key={group.label} className="grid gap-2">
+                      <legend className="text-xs font-medium text-muted-foreground">
+                        {group.label}
+                      </legend>
+                      {group.items.map((item) => {
+                        const id = `permission-${item.key}`;
+                        return (
+                          <div
+                            key={item.key}
+                            className="flex items-center gap-2.5"
+                          >
+                            <Checkbox
+                              id={id}
+                              name={item.key}
+                              checked={selected.includes(item.key)}
+                              onCheckedChange={() => toggle(item.key)}
+                            />
+                            <label
+                              htmlFor={id}
+                              className="text-sm leading-5 text-foreground"
+                            >
+                              {item.label}
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </fieldset>
+                  ))}
+                </div>
+
+                {formError && (
+                  <p
+                    role="alert"
+                    aria-live="polite"
+                    className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+                  >
+                    <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+                    <span>{formError}</span>
+                  </p>
+                )}
+
+                <DialogFooter>
+                  <DialogClose render={<Button variant="outline" />}>
+                    Cancel
+                  </DialogClose>
+                  <Button type="submit" disabled={pending}>
+                    {pending && (
+                      <Loader2Icon
+                        className="animate-spin"
+                        data-icon="inline-start"
+                      />
+                    )}
+                    {editing ? "Save permissions" : "Add sub-user"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       {error ? (
@@ -277,25 +383,55 @@ export function SubUsers({ serverId }: { serverId: number }) {
             {subusers.map((subuser) => (
               <li
                 key={subuser.id}
-                className="flex items-center gap-3 px-4 py-3"
+                className="flex flex-wrap items-center gap-3 px-4 py-3"
               >
                 <span className="grid size-8 shrink-0 place-items-center rounded-full bg-foreground font-mono text-xs font-semibold text-background">
                   {Array.from(subuser.username.trim())[0]?.toUpperCase() ?? "?"}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{subuser.username}</p>
-                  {subuser.role === "owner" && (
-                    <p className="text-xs text-muted-foreground">
-                      Server owner
-                    </p>
+                  {subuser.owner ? (
+                    <p className="text-xs text-muted-foreground">Full access</p>
+                  ) : (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {subuser.permissions.map((permission) => (
+                        <Badge
+                          key={permission}
+                          variant="outline"
+                          className="font-mono text-[0.65rem]"
+                        >
+                          {shortLabels[permission]}
+                        </Badge>
+                      ))}
+                    </div>
                   )}
                 </div>
-                <Badge
-                  variant={subuser.role === "owner" ? "secondary" : "outline"}
-                  className="font-mono text-xs"
-                >
-                  {roleLabels[subuser.role]}
-                </Badge>
+                {subuser.owner ? (
+                  <Badge variant="secondary" className="font-mono text-xs">
+                    Owner
+                  </Badge>
+                ) : (
+                  canManage && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Edit permissions for ${subuser.username}`}
+                        onClick={() => openEdit(subuser)}
+                      >
+                        <PencilIcon />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Remove ${subuser.username}`}
+                        onClick={() => setConfirmRemove(subuser)}
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    </div>
+                  )
+                )}
               </li>
             ))}
           </ul>
@@ -304,9 +440,41 @@ export function SubUsers({ serverId }: { serverId: number }) {
 
       <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
         <UsersIcon className="size-3.5" />
-        Viewers can look but not change. Admins can manage files, power, and
-        console commands. Only the owner can add sub-users.
+        Permissions are enforced by the API. Only the owner can add, change or
+        remove sub-users.
       </p>
+
+      <AlertDialog
+        open={confirmRemove !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setConfirmRemove(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove {confirmRemove?.username}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              They will lose access to this server immediately. You can add them
+              back later.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep access</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={removing}
+              onClick={() => void handleRemove()}
+            >
+              {removing && <Loader2Icon className="animate-spin" />}
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

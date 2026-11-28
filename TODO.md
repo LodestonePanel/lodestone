@@ -28,8 +28,8 @@ A wishlist of possible next steps, grouped by area. These are ideas, not commitm
 
 ## Access control and security
 
-- [ ] **Remove sub-users and change roles.** The Sub-Users page can add Admin/Viewer sub-users but cannot revoke access or change an existing role yet. Add an action menu per row with confirmation.
-- [ ] **Finer-grained permissions.** Today Admin is all-or-nothing (power, console commands, file changes) and Viewer is read-only. Split into individual permissions such as "console only", "files only", or "start/stop only".
+- [x] **Remove sub-users and change roles.** Sub-users can now be edited and removed from the page, with confirmation for removal.
+- [x] **Finer-grained permissions.** Fixed roles were replaced by six permissions grouped under Power, Console and Files.
 - [ ] **Share links / invites.** Invite by email or expiring token link rather than by exact username.
 - [ ] **Rate limiting and lockout.** Throttle `/v1/auth/login` and `/v1/auth/register`, and consider CAPTCHA or account lockout after repeated failures.
 - [ ] **Re-check authorization on every WebSocket message.** The console handshake is authorized once; revalidate the session when it expires and reject commands from revoked users.

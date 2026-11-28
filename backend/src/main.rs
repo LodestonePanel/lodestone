@@ -3,13 +3,13 @@ mod auth;
 mod containers;
 mod db;
 mod files;
-mod roles;
+mod permissions;
 mod servers;
 mod subusers;
 
 use axum::{
     Json, Router,
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -61,6 +61,10 @@ async fn main() {
         .route(
             "/v1/servers/{id}/subusers",
             get(subusers::list).post(subusers::add),
+        )
+        .route(
+            "/v1/servers/{id}/subusers/{user_id}",
+            patch(subusers::update).delete(subusers::remove),
         )
         .route(
             "/v1/servers/{id}/files",

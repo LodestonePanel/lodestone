@@ -55,7 +55,7 @@ A server is visible to its owner and to the user who created it. Others get `404
 
 The file manager works on the server's `/data` directory (world, `server.properties`, mods, …). Each operation runs a coreutils program in a short-lived helper container that mounts the server's named volume, as the user the server runs as. Files are therefore available **whether the game server is running or stopped**. `path` is always relative to `/data`; `..` is rejected.
 
-Viewers may list, read and download files. Owners and admins may also create, edit, rename, upload and delete (`403` for viewers).
+Reading files needs `file_read`; creating, editing, renaming, uploading and deleting need `file_write`. Missing permissions return `403`.
 
 | Method   | Path                                   | Body / query                          | Response                                        |
 | -------- | -------------------------------------- | ------------------------------------- | ----------------------------------------------- |
@@ -71,14 +71,16 @@ Uploads are streamed into a temporary file that only replaces the target once co
 
 ### Sub-users
 
-Owners can grant other registered accounts access to a server. The owner is always listed with the role `owner`; their role cannot be changed.
+Owners can grant other registered accounts explicit permissions on a server. The owner is listed with `owner: true` and every permission; that cannot be changed.
 
-| Method | Path                       | Body                      | Response                                        |
-| ------ | -------------------------- | ------------------------- | ----------------------------------------------- |
-| `GET`  | `/v1/servers/{id}/subusers` | —                         | `{ subusers: [{ id, username, role }] }`         |
-| `POST` | `/v1/servers/{id}/subusers` | `{ "username", "role" }`  | `201 { id, username, role }`                    |
+| Method  | Path                                     | Body                       | Response                                            |
+| ------- | ---------------------------------------- | -------------------------- | --------------------------------------------------- |
+| `GET`   | `/v1/servers/{id}/subusers`              | —                          | `{ subusers: [{ id, username, owner, permissions }] }` |
+| `POST`  | `/v1/servers/{id}/subusers`              | `{ "username", "permissions" }` | `201 { id, username, owner, permissions }`      |
+| `PATCH` | `/v1/servers/{id}/subusers/{user_id}`    | `{ "permissions" }`        | `{ id, username, owner, permissions }`              |
+| `DELETE`| `/v1/servers/{id}/subusers/{user_id}`    | —                          | `204`                                               |
 
-`role` is `admin` (power controls, console commands, file changes) or `viewer` (read-only console and files). Adding is owner-only; unknown usernames, duplicates and the owner themselves are rejected. Servers a user has access to appear in their `/v1/servers` list, and inaccessible servers return `404`.
+`permissions` is an array of `power_start`, `power_stop`, `power_restart`, `console_command`, `file_read` and `file_write`. At least one is required. Adding, changing and removing are owner-only; unknown or duplicate keys, unknown usernames and the owner themselves are rejected. Servers a user has access to appear in their `/v1/servers` list, and inaccessible servers return `404`.
 
 ### Configuration
 

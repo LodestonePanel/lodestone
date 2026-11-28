@@ -1,5 +1,5 @@
-//! Sub-users: grant other accounts access to a server with an Admin or Viewer
-//! role. The owner is listed separately and always has the Owner role.
+//! Sub-users: grant other accounts specific permissions on a server. The owner
+//! is listed separately and always has full access.
 
 use axum::{
     Json,
@@ -12,24 +12,17 @@ use sqlx::FromRow;
 
 use crate::{
     AppState,
-    auth::{ApiError, bad_request, conflict, current_user, internal},
-    roles::Role,
+    auth::{ApiError, bad_request, conflict, current_user, internal, not_found},
+    permissions::{self, Permission},
     servers::{require_manage, server_access},
 };
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum DisplayRole {
-    Owner,
-    Admin,
-    Viewer,
-}
-
-#[derive(Debug, Serialize, FromRow)]
 pub struct SubUser {
     id: i64,
     username: String,
-    role: DisplayRole,
+    owner: bool,
+    permissions: Vec<Permission>,
 }
 
 #[derive(Serialize)]
@@ -41,24 +34,35 @@ pub struct SubUsersResponse {
 struct SubUserRow {
     id: i64,
     username: String,
-    role: String,
+    permissions: String,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct AddSubUserInput {
     username: String,
-    role: String,
+    permissions: Vec<String>,
 }
 
-impl DisplayRole {
-    fn from_stored(role: &str) -> Self {
-        match role.parse::<Role>() {
-            Ok(Role::Admin) => Self::Admin,
-            Ok(Role::Viewer) => Self::Viewer,
-            // The database constraint only allows admin and viewer.
-            Err(()) => Self::Viewer,
-        }
+#[derive(Debug, Deserialize)]
+pub struct PermissionsInput {
+    permissions: Vec<String>,
+}
+
+fn parse_permissions(values: &[String]) -> Result<Vec<Permission>, ApiError> {
+    let permissions = permissions::parse_list(values)
+        .map_err(|_| bad_request("One or more permissions are unknown."))?;
+    if permissions.is_empty() {
+        return Err(bad_request("Choose at least one permission."));
     }
+    Ok(permissions)
+}
+
+fn describe(permissions: &[Permission]) -> String {
+    permissions
+        .iter()
+        .map(|permission| permission.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Everyone who can access a server: the owner first, then sub-users.
@@ -70,14 +74,16 @@ pub async fn list(
     let user = current_user(&state.db, &jar).await?;
     let access = server_access(&state, id, &user).await?;
 
+    let owner = access.row.owner();
     let mut subusers = vec![SubUser {
-        id: access.row.owner().id,
-        username: access.row.owner().username,
-        role: DisplayRole::Owner,
+        id: owner.id,
+        username: owner.username,
+        owner: true,
+        permissions: permissions::ALL.to_vec(),
     }];
 
     let rows = sqlx::query_as::<_, SubUserRow>(
-        "SELECT u.id, u.username, su.role
+        "SELECT u.id, u.username, su.permissions
            FROM server_subusers su
            JOIN users u ON u.id = su.user_id
           WHERE su.server_id = ?
@@ -91,13 +97,14 @@ pub async fn list(
     subusers.extend(rows.into_iter().map(|row| SubUser {
         id: row.id,
         username: row.username,
-        role: DisplayRole::from_stored(&row.role),
+        owner: false,
+        permissions: permissions::decode(&row.permissions),
     }));
 
     Ok(Json(SubUsersResponse { subusers }))
 }
 
-/// Add a sub-user by username. Only the owner (or creator) may do this.
+/// Add a sub-user by username with explicit permissions. Owner-only.
 pub async fn add(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -108,10 +115,7 @@ pub async fn add(
     let access = server_access(&state, id, &user).await?;
     require_manage(&access)?;
 
-    let role = input
-        .role
-        .parse::<Role>()
-        .map_err(|_| bad_request("Choose Admin or Viewer."))?;
+    let granted = parse_permissions(&input.permissions)?;
     let username = input.username.trim();
     if username.is_empty() || username.chars().count() > 32 {
         return Err(bad_request("Enter a username of at most 32 characters."));
@@ -134,11 +138,12 @@ pub async fn add(
     };
 
     match sqlx::query(
-        "INSERT INTO server_subusers (server_id, user_id, role, added_by) VALUES (?, ?, ?, ?)",
+        "INSERT INTO server_subusers (server_id, user_id, permissions, added_by)
+         VALUES (?, ?, ?, ?)",
     )
     .bind(id)
     .bind(target_id)
-    .bind(role.as_str())
+    .bind(permissions::encode(&granted))
     .bind(user.id)
     .execute(&state.db)
     .await
@@ -150,19 +155,98 @@ pub async fn add(
         Err(_) => return Err(internal("Could not add the sub-user.")),
     }
 
-    let detail = format!("{} ({})", target_username, role);
+    let detail = format!("{} ({})", target_username, describe(&granted));
     crate::activity::record(&state.db, id, user.id, "subuser_added", Some(&detail)).await;
 
-    let role = match role {
-        Role::Admin => DisplayRole::Admin,
-        Role::Viewer => DisplayRole::Viewer,
-    };
     Ok((
         StatusCode::CREATED,
         Json(SubUser {
             id: target_id,
             username: target_username,
-            role,
+            owner: false,
+            permissions: granted,
         }),
     ))
+}
+
+/// Change a sub-user's permissions. Owner-only.
+pub async fn update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path((id, user_id)): Path<(i64, i64)>,
+    Json(input): Json<PermissionsInput>,
+) -> Result<Json<SubUser>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let access = server_access(&state, id, &user).await?;
+    require_manage(&access)?;
+
+    let granted = parse_permissions(&input.permissions)?;
+    if user_id == access.row.owner().id {
+        return Err(conflict("The owner always has full access."));
+    }
+
+    let result = sqlx::query(
+        "UPDATE server_subusers SET permissions = ? WHERE server_id = ? AND user_id = ?",
+    )
+    .bind(permissions::encode(&granted))
+    .bind(id)
+    .bind(user_id)
+    .execute(&state.db)
+    .await
+    .map_err(|_| internal("Could not update permissions."))?;
+    if result.rows_affected() == 0 {
+        return Err(not_found("That sub-user does not exist."));
+    }
+
+    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| internal("Could not look up that user."))?;
+
+    let detail = format!("{} ({})", username, describe(&granted));
+    crate::activity::record(&state.db, id, user.id, "subuser_updated", Some(&detail)).await;
+
+    Ok(Json(SubUser {
+        id: user_id,
+        username,
+        owner: false,
+        permissions: granted,
+    }))
+}
+
+/// Revoke a sub-user's access. Owner-only.
+pub async fn remove(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path((id, user_id)): Path<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let access = server_access(&state, id, &user).await?;
+    require_manage(&access)?;
+
+    if user_id == access.row.owner().id {
+        return Err(conflict("The owner cannot be removed."));
+    }
+
+    let username: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| internal("Could not look up that user."))?;
+
+    let result = sqlx::query("DELETE FROM server_subusers WHERE server_id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user_id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| internal("Could not remove the sub-user."))?;
+    if result.rows_affected() == 0 {
+        return Err(not_found("That sub-user does not exist."));
+    }
+
+    let detail = username.unwrap_or_else(|| format!("user {user_id}"));
+    crate::activity::record(&state.db, id, user.id, "subuser_removed", Some(&detail)).await;
+
+    Ok(StatusCode::NO_CONTENT)
 }

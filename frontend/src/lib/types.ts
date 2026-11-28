@@ -93,12 +93,22 @@ export type FileContentResponse = {
   content: string;
 };
 
-export type SubUserRole = "owner" | "admin" | "viewer";
+export const PERMISSIONS = [
+  "power_start",
+  "power_stop",
+  "power_restart",
+  "console_command",
+  "file_read",
+  "file_write",
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
 
 export type SubUser = {
   id: number;
   username: string;
-  role: SubUserRole;
+  owner: boolean;
+  permissions: Permission[];
 };
 
 export type SubUsersResponse = {

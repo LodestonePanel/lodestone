@@ -26,7 +26,8 @@ use tokio_util::io::ReaderStream;
 use crate::{
     AppState,
     auth::{ApiError, bad_request, conflict, current_user, forbidden, internal, not_found},
-    servers::{ready_container, ready_container_access, require_change},
+    permissions::Permission,
+    servers::{ready_container_access, require_permission},
 };
 
 const DATA_ROOT: &str = "/data";
@@ -262,7 +263,8 @@ pub async fn list(
     Query(query): Query<PathQuery>,
 ) -> Result<Json<ListResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_permission(&access, Permission::FileRead)?;
     let path = DataPath::parse(&query.path)?;
 
     // The trailing slash makes `find` fail with "Not a directory" for files.
@@ -299,7 +301,8 @@ pub async fn read(
     Query(query): Query<PathQuery>,
 ) -> Result<Json<ContentResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_permission(&access, Permission::FileRead)?;
     let path = DataPath::parse_entry(&query.path)?;
     let absolute = path.absolute();
 
@@ -355,7 +358,7 @@ pub async fn write(
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
     let (container, access) = ready_container_access(&state, id, &user).await?;
-    require_change(&access)?;
+    require_permission(&access, Permission::FileWrite)?;
     let path = DataPath::parse_entry(&query.path)?;
     let absolute = path.absolute();
 
@@ -475,7 +478,8 @@ pub async fn download(
     Query(query): Query<PathQuery>,
 ) -> Result<Response, ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    let container = ready_container(&state, id, &user).await?;
+    let (container, access) = ready_container_access(&state, id, &user).await?;
+    require_permission(&access, Permission::FileRead)?;
     let path = DataPath::parse(&query.path)?;
     let absolute = path.absolute();
 
@@ -543,7 +547,7 @@ pub async fn create_folder(
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
     let (container, access) = ready_container_access(&state, id, &user).await?;
-    require_change(&access)?;
+    require_permission(&access, Permission::FileWrite)?;
     let path = DataPath::parse_entry(&input.path)?;
 
     run(state
@@ -570,7 +574,7 @@ pub async fn rename(
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
     let (container, access) = ready_container_access(&state, id, &user).await?;
-    require_change(&access)?;
+    require_permission(&access, Permission::FileWrite)?;
     let from = DataPath::parse_entry(&input.from)?;
     let to = DataPath::parse_entry(&input.to)?;
     if from == to {
@@ -603,7 +607,7 @@ pub async fn remove(
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
     let (container, access) = ready_container_access(&state, id, &user).await?;
-    require_change(&access)?;
+    require_permission(&access, Permission::FileWrite)?;
     let path = DataPath::parse_entry(&query.path)?;
     let absolute = path.absolute();
 
