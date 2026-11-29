@@ -17,6 +17,7 @@ use std::{collections::HashSet, net::TcpListener, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     sync::mpsc,
+    time::Instant,
 };
 
 use crate::{
@@ -44,7 +45,7 @@ macro_rules! select_server {
         concat!(
             "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
                     s.created_by, s.container_name, s.port, s.software, s.kind, s.image,
-                    s.status, s.error, s.icon, s.created_at
+                    s.status, s.error, s.icon, s.created_at, s.installing
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -69,6 +70,7 @@ pub(crate) struct ServerRow {
     error: Option<String>,
     icon: String,
     created_at: i64,
+    installing: i64,
 }
 
 /// A server together with the caller's permissions on it.
@@ -126,6 +128,8 @@ pub struct Server {
     /// `letter` for an initial tile, `logo` for the Lodestone mark.
     icon: String,
     created_at: i64,
+    /// True while a Minecraft server is still on its first start.
+    installing: bool,
 }
 
 impl ServerRow {
@@ -155,6 +159,7 @@ impl From<ServerRow> for Server {
             error: row.error,
             icon: row.icon,
             created_at: row.created_at,
+            installing: row.installing != 0,
         }
     }
 }
@@ -722,8 +727,8 @@ pub async fn create_server(
         match sqlx::query(
             "INSERT INTO servers
                  (name, description, owner_id, created_by, container_name, port, software,
-                  kind, image)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  kind, image, installing)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&name)
         .bind(&description)
@@ -734,6 +739,7 @@ pub async fn create_server(
         .bind(input.software.as_str())
         .bind(input.kind.as_str())
         .bind(&image)
+        .bind(i64::from(input.kind == ServerKind::Minecraft))
         .execute(&state.db)
         .await
         {
@@ -829,22 +835,69 @@ async fn provision(state: AppState, job: Provision) {
         }
     };
 
-    let (status, error) = match result {
-        Ok(()) => ("ready", None),
+    let (status, error, installing) = match result {
+        Ok(()) => ("ready", None, kind == ServerKind::Minecraft),
         Err(error) => {
             eprintln!("Failed to create container {container}: {error}");
-            ("failed", Some(error))
+            ("failed", Some(error), false)
         }
     };
 
-    if let Err(error) = sqlx::query("UPDATE servers SET status = ?, error = ? WHERE id = ?")
-        .bind(status)
-        .bind(error)
-        .bind(id)
-        .execute(&state.db)
-        .await
+    if let Err(error) = sqlx::query(
+        "UPDATE servers SET status = ?, error = ?, installing = ? WHERE id = ?",
+    )
+    .bind(status)
+    .bind(error)
+    .bind(i64::from(installing))
+    .bind(id)
+    .execute(&state.db)
+    .await
     {
         eprintln!("Failed to store status of server {id}: {error}");
+    }
+
+    if installing {
+        tokio::spawn(watch_install(state, id, container));
+    }
+}
+
+/// Poll the log of a freshly created Minecraft container until the game prints
+/// its "Done (...)" startup line. Until then the container is already running,
+/// but the server is still installing its jar and world.
+async fn watch_install(state: AppState, id: i64, container: String) {
+    const POLL: Duration = Duration::from_secs(3);
+    const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
+    let started = Instant::now();
+
+    loop {
+        tokio::time::sleep(POLL).await;
+
+        let done = state
+            .runtime
+            .logs(&container)
+            .await
+            .is_some_and(|output| {
+                output.lines().any(|line| {
+                    let line = strip_formatting(line);
+                    line.contains("Done (") && line.contains("For help, type")
+                })
+            });
+
+        // The container may have been stopped while installing; there is no
+        // point in waiting for a startup line in that case.
+        let running = state.runtime.state(&container).await.as_deref()
+            == Some("running");
+
+        if done || !running || started.elapsed() >= MAX_WAIT {
+            if let Err(error) = sqlx::query("UPDATE servers SET installing = 0 WHERE id = ?")
+                .bind(id)
+                .execute(&state.db)
+                .await
+            {
+                eprintln!("Failed to clear install flag of server {id}: {error}");
+            }
+            return;
+        }
     }
 }
 
@@ -861,12 +914,22 @@ pub async fn recover_interrupted(state: &AppState) -> Result<(), sqlx::Error> {
             Some(_) => ("ready", None),
             None => ("failed", Some("Interrupted by an API restart.")),
         };
-        sqlx::query("UPDATE servers SET status = ?, error = ? WHERE id = ?")
+        sqlx::query("UPDATE servers SET status = ?, error = ?, installing = 0 WHERE id = ?")
             .bind(status)
             .bind(error)
             .bind(id)
             .execute(&state.db)
             .await?;
+    }
+
+    // A restart may have interrupted the first-start watcher. Resume it.
+    let installing: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, container_name FROM servers WHERE status = 'ready' AND installing = 1",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    for (id, container) in installing {
+        tokio::spawn(watch_install(state.clone(), id, container));
     }
 
     Ok(())

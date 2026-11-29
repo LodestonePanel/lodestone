@@ -54,7 +54,11 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       }
 
       (await response.json()) as AuthResponse;
-      window.location.assign("/dashboard");
+      if (isRegister) {
+        window.location.assign("/setup");
+      } else {
+        window.location.assign("/dashboard");
+      }
     } catch (cause) {
       toast.error(
         cause instanceof Error

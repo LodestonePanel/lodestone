@@ -28,6 +28,8 @@ type ServerLive = {
   status: ServerStatus;
   /** Live container state such as `running` or `exited`, when known. */
   containerState?: string;
+  /** True while a Minecraft server is still on its first start. */
+  installing: boolean;
   /** The power action currently in progress. */
   pending: PowerAction | null;
   /** Bumped after every power action so views reconnect or reload. */
@@ -58,21 +60,25 @@ export function ServerLiveProvider({
   serverId,
   initialStatus,
   initialContainerState,
+  initialInstalling = false,
   children,
 }: {
   serverId: number;
   initialStatus: ServerStatus;
   initialContainerState?: string;
+  initialInstalling?: boolean;
   children: ReactNode;
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [containerState, setContainerState] = useState(initialContainerState);
+  const [installing, setInstalling] = useState(initialInstalling);
   const [pending, setPending] = useState<PowerAction | null>(null);
   const [revision, setRevision] = useState(0);
 
   const apply = useCallback((data: ServerResponse) => {
     setStatus(data.server.status);
     setContainerState(data.container_state);
+    setInstalling(data.server.installing ?? false);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -125,12 +131,22 @@ export function ServerLiveProvider({
       serverId,
       status,
       containerState,
+      installing,
       pending,
       revision,
       power,
       refresh,
     }),
-    [serverId, status, containerState, pending, revision, power, refresh],
+    [
+      serverId,
+      status,
+      containerState,
+      installing,
+      pending,
+      revision,
+      power,
+      refresh,
+    ],
   );
 
   return <ServerLiveContext value={value}>{children}</ServerLiveContext>;
@@ -144,11 +160,12 @@ const pendingStates: Record<PowerAction, string> = {
 
 /** Status badge that follows power actions. */
 export function LiveStatusBadge() {
-  const { status, containerState, pending } = useServerLive();
+  const { status, containerState, installing, pending } = useServerLive();
   return (
     <ServerStatusBadge
       status={status}
       containerState={pending ? pendingStates[pending] : containerState}
+      installing={installing}
     />
   );
 }
@@ -165,7 +182,8 @@ const actions: {
 
 /** Start, restart and stop buttons for the server header. */
 export function ServerPowerControls() {
-  const { status, containerState, pending, power } = useServerLive();
+  const { status, containerState, installing, pending, power } =
+    useServerLive();
 
   const running =
     containerState === "running" ||
@@ -183,7 +201,12 @@ export function ServerPowerControls() {
         <Button
           key={action}
           variant={action === "stop" ? "destructive" : "outline"}
-          disabled={status !== "ready" || pending !== null || !allowed[action]}
+          disabled={
+            status !== "ready" ||
+            installing ||
+            pending !== null ||
+            !allowed[action]
+          }
           onClick={() => void power(action)}
           className="flex-1 sm:flex-none"
         >

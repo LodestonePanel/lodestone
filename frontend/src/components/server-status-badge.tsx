@@ -6,6 +6,8 @@ type ServerStatusBadgeProps = {
   status: ServerStatus;
   /** Live container state, e.g. `running` or `exited`. */
   containerState?: string;
+  /** True while a Minecraft server is still on its first start. */
+  installing?: boolean;
   className?: string;
 };
 
@@ -30,12 +32,19 @@ const containerLabels: Record<string, [string, Tone]> = {
   dead: ["Crashed", "error"],
 };
 
-function describe(status: ServerStatus, containerState?: string) {
+function describe(
+  status: ServerStatus,
+  containerState?: string,
+  installing?: boolean,
+) {
   if (status === "failed") {
     return ["Failed", "error"] as const;
   }
   if (status === "provisioning") {
     return ["Creating", "busy"] as const;
+  }
+  if (installing) {
+    return ["Installing", "busy"] as const;
   }
   if (containerState === undefined) {
     return ["Unknown", "offline"] as const;
@@ -52,9 +61,10 @@ function describe(status: ServerStatus, containerState?: string) {
 export function ServerStatusBadge({
   status,
   containerState,
+  installing,
   className,
 }: ServerStatusBadgeProps) {
-  const [label, tone] = describe(status, containerState);
+  const [label, tone] = describe(status, containerState, installing);
 
   return (
     <Badge

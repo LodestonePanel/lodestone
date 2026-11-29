@@ -71,6 +71,7 @@ async function ServerShell({
       serverId={data.server.id}
       initialStatus={data.server.status}
       initialContainerState={data.container_state}
+      initialInstalling={data.server.installing}
     >
       <aside className="hidden w-56 shrink-0 flex-col border-r bg-muted/20 md:flex">
         <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">

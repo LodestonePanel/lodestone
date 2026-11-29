@@ -102,6 +102,7 @@ async function Dashboard() {
                     <ServerStatusBadge
                       status={server.status}
                       containerState={server.container_state}
+                      installing={server.installing}
                     />
                   </div>
                   <p className="mt-0.5 truncate text-sm text-muted-foreground">

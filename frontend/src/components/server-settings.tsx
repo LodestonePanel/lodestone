@@ -376,7 +376,9 @@ export function ServerSettings({
             <dl className="mt-4 grid gap-3 border-t pt-4 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Status</dt>
-                <dd className="font-medium capitalize">{server.status}</dd>
+                <dd className="font-medium capitalize">
+                  {server.installing ? "Installing" : server.status}
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Port</dt>

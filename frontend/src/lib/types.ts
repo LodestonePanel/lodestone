@@ -58,6 +58,8 @@ export type Server = {
   image?: string;
   status: ServerStatus;
   error: string | null;
+  /** True while a Minecraft server is still on its first start. */
+  installing?: boolean;
   /** `letter` for an initial tile, `logo` for the Lodestone mark. */
   icon: "letter" | "logo";
   created_at: number;

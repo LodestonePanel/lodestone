@@ -438,6 +438,14 @@ impl Runtime {
             .map_err(PowerError::Failed)
     }
 
+    /// The most recent log lines as a single string, or `None` when the runtime
+    /// is unavailable. Used to detect when a Minecraft server finishes installing.
+    pub async fn logs(&self, container: &str) -> Option<String> {
+        self.run_checked(&["logs", "--tail", "500", container])
+            .await
+            .ok()
+    }
+
     /// Follow the container log, starting with the last `tail` lines. The child is
     /// killed when dropped, so the stream ends with the console connection.
     pub fn follow_logs(&self, container: &str, tail: u32) -> std::io::Result<Child> {
