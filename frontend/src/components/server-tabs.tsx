@@ -83,8 +83,8 @@ export function ServerTabs({
       aria-label="Server sections"
       className={
         sidebar
-          ? cn("flex flex-col gap-1 py-4", iconOnly ? "px-2" : "px-3")
-          : "flex gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-5"
+          ? cn("flex flex-col gap-0.5 py-3", iconOnly ? "px-1.5" : "px-2")
+          : "flex gap-0.5 overflow-x-auto px-2 sm:px-4"
       }
     >
       {tabs.map(({ href, label, icon: Icon }) => {
@@ -99,13 +99,13 @@ export function ServerTabs({
             aria-label={iconOnly ? label : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative inline-flex shrink-0 items-center gap-2 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+              "relative inline-flex shrink-0 items-center gap-2 text-[13px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
               sidebar
                 ? cn(
-                    "h-10 rounded-lg px-3",
-                    iconOnly && "w-10 justify-center px-0",
+                    "h-9 rounded-lg px-2.5",
+                    iconOnly && "w-9 justify-center px-0",
                   )
-                : "h-11 rounded-t-md px-3",
+                : "h-10 rounded-t-md px-2.5",
               active
                 ? sidebar
                   ? "bg-accent text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--granite-clay)]"

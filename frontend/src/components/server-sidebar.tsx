@@ -57,13 +57,13 @@ export function ServerSidebar({
     <aside
       className={cn(
         "hidden shrink-0 flex-col border-r bg-muted/20 transition-[width] duration-200 md:flex motion-reduce:transition-none",
-        collapsed ? "w-16" : "w-56",
+        collapsed ? "w-14" : "w-52",
       )}
     >
       <div
         className={cn(
-          "flex h-14 shrink-0 items-center border-b",
-          collapsed ? "justify-center" : "gap-2 px-3",
+          "flex h-12 shrink-0 items-center border-b",
+          collapsed ? "justify-center" : "gap-2 px-2.5",
         )}
       >
         {!collapsed && (
@@ -71,11 +71,14 @@ export function ServerSidebar({
             <ServerAvatar
               name={name}
               icon={icon}
+              className="size-9 rounded-lg text-xs"
               src={avatarKey ? `/v1/avatars/servers/${serverId}` : undefined}
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{name}</p>
-              <p className="text-[11px] text-muted-foreground capitalize">
+              <p className="truncate text-[13px] font-medium leading-tight">
+                {name}
+              </p>
+              <p className="text-[10px] text-muted-foreground capitalize">
                 {kind} service
               </p>
             </div>
@@ -92,7 +95,7 @@ export function ServerSidebar({
                 aria-label={label}
                 aria-expanded={!collapsed}
                 aria-controls="server-sidebar-sections"
-                className="size-8 shrink-0 rounded-lg text-muted-foreground"
+                className="size-7 shrink-0 rounded-md text-muted-foreground"
               />
             }
           >

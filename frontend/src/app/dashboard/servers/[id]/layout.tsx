@@ -37,14 +37,14 @@ export default function ServerLayout({
 function ServerLoading() {
   return (
     <>
-      <div className="hidden w-56 shrink-0 flex-col border-r bg-muted/20 md:flex">
-        <div className="flex h-14 items-center gap-2 border-b px-4">
-          <Skeleton className="size-10 rounded-lg" />
-          <Skeleton className="h-4 w-28" />
+      <div className="hidden w-52 shrink-0 flex-col border-r bg-muted/20 md:flex">
+        <div className="flex h-12 items-center gap-2 border-b px-2.5">
+          <Skeleton className="size-9 rounded-lg" />
+          <Skeleton className="h-3.5 w-24" />
         </div>
-        <div className="grid gap-2 p-3">
+        <div className="grid gap-1.5 p-2">
           {[0, 1, 2, 3, 4].map((row) => (
-            <Skeleton key={row} className="h-10 w-full rounded-lg" />
+            <Skeleton key={row} className="h-9 w-full rounded-lg" />
           ))}
         </div>
       </div>
