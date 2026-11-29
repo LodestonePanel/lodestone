@@ -11,6 +11,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Fragment } from "react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { ServerKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -20,10 +26,12 @@ export function ServerTabs({
   serverId,
   kind = "minecraft",
   variant = "bar",
+  collapsed = false,
 }: {
   serverId: number;
   kind?: ServerKind;
   variant?: "bar" | "sidebar";
+  collapsed?: boolean;
 }) {
   const pathname = usePathname();
   const base = `/dashboard/servers/${serverId}`;
@@ -57,13 +65,14 @@ export function ServerTabs({
         ];
 
   const sidebar = variant === "sidebar";
+  const iconOnly = sidebar && collapsed;
 
   return (
     <nav
       aria-label="Server sections"
       className={
         sidebar
-          ? "flex flex-col gap-1 px-3 py-4"
+          ? cn("flex flex-col gap-1 py-4", iconOnly ? "px-2" : "px-3")
           : "flex gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-5"
       }
     >
@@ -72,14 +81,19 @@ export function ServerTabs({
           href === `${base}/files`
             ? pathname === href || pathname.startsWith(`${href}/`)
             : pathname === href;
-        return (
+        const link = (
           <Link
-            key={href}
             href={href}
+            aria-label={iconOnly ? label : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
               "relative inline-flex shrink-0 items-center gap-2 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-              sidebar ? "h-10 rounded-lg px-3" : "h-11 rounded-t-md px-3",
+              sidebar
+                ? cn(
+                    "h-10 rounded-lg px-3",
+                    iconOnly && "w-10 justify-center px-0",
+                  )
+                : "h-11 rounded-t-md px-3",
               active
                 ? sidebar
                   ? "bg-accent text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--granite-clay)]"
@@ -88,9 +102,19 @@ export function ServerTabs({
             )}
           >
             <Icon className="size-4 shrink-0" />
-            {label}
+            {!iconOnly && label}
           </Link>
         );
+
+        if (iconOnly) {
+          return (
+            <Tooltip key={href}>
+              <TooltipTrigger render={link} />
+              <TooltipContent side="right">{label}</TooltipContent>
+            </Tooltip>
+          );
+        }
+        return <Fragment key={href}>{link}</Fragment>;
       })}
     </nav>
   );

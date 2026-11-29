@@ -37,7 +37,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/files";
 import { softwareLabel } from "@/lib/software";
-import type { Server, UserSummary } from "@/lib/types";
+import type { Server, ServerResponse, UserSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MIN_PORT = 1024;
@@ -80,7 +80,7 @@ export function ServerSettings({
   const ownerItems = users.map((user) => ({
     value: String(user.id),
     label:
-      user.id === server.owner.id
+      user.id === Number(ownerId)
         ? `${user.username} (current)`
         : user.username,
   }));
@@ -105,9 +105,10 @@ export function ServerSettings({
     }
     const parsedPort = Number(port);
     if (
-      !Number.isInteger(parsedPort) ||
-      parsedPort < MIN_PORT ||
-      parsedPort > MAX_PORT
+      server.kind !== "blank" &&
+      (!Number.isInteger(parsedPort) ||
+        parsedPort < MIN_PORT ||
+        parsedPort > MAX_PORT)
     ) {
       fail(`Choose a port between ${MIN_PORT} and ${MAX_PORT}.`, "port");
       return;
@@ -132,6 +133,12 @@ export function ServerSettings({
           await errorMessage(response, "Could not save the settings."),
         );
       }
+      const updated = (await response.json()) as ServerResponse;
+      setName(updated.server.name);
+      setDescription(updated.server.description);
+      setPort(String(updated.server.port));
+      setOwnerId(String(updated.server.owner.id));
+      setIcon(updated.server.icon);
       toast.success("Settings saved");
       router.refresh();
     } catch (cause) {
@@ -161,18 +168,23 @@ export function ServerSettings({
       <form
         method="post"
         onSubmit={handleSubmit}
-        className="overflow-hidden rounded-xl border bg-card shadow-xs"
+        className="rounded-xl border bg-card shadow-xs"
       >
-        <header className="border-b px-5 py-4">
-          <h2
-            id="settings-heading"
-            className="text-lg font-medium tracking-[-0.02em]"
-          >
-            Service settings
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Identity, ownership, and appearance for {server.name}.
-          </p>
+        <header className="flex items-start gap-3 rounded-t-xl border-b px-5 py-4">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/50 text-muted-foreground">
+            <RuntimeIcon className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h2
+              id="settings-heading"
+              className="text-lg font-medium tracking-[-0.02em]"
+            >
+              Service settings
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Identity, ownership, and appearance for {server.name}.
+            </p>
+          </div>
         </header>
 
         <div className="grid gap-6 px-5 py-5">
@@ -313,7 +325,7 @@ export function ServerSettings({
           </p>
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/20 px-5 py-4">
+        <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t bg-card/95 px-5 py-4 backdrop-blur">
           <p className="text-xs text-muted-foreground">
             Changes are saved to this service only.
           </p>

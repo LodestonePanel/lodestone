@@ -24,9 +24,12 @@ export default function SettingsPage() {
 
 function SettingsSkeleton() {
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-2">
-      <Skeleton className="h-80 w-full rounded-xl" />
-      <Skeleton className="h-80 w-full rounded-xl" />
+    <div className="mt-8 grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)]">
+      <Skeleton className="hidden h-48 w-full rounded-xl lg:block" />
+      <div className="grid gap-6">
+        <Skeleton className="h-96 w-full rounded-xl" />
+        <Skeleton className="h-80 w-full rounded-xl" />
+      </div>
     </div>
   );
 }

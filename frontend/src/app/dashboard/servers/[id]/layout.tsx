@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 import { FileEditorProvider } from "@/components/file-editor-provider";
-import { ServerAvatar } from "@/components/server-avatar";
 import { ServerLiveProvider } from "@/components/server-live";
+import { ServerSidebar } from "@/components/server-sidebar";
 import { ServerTabs } from "@/components/server-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
@@ -73,24 +73,12 @@ async function ServerShell({
       initialContainerState={data.container_state}
       initialInstalling={data.server.installing}
     >
-      <aside className="hidden w-56 shrink-0 flex-col border-r bg-muted/20 md:flex">
-        <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-          <ServerAvatar name={data.server.name} icon={data.server.icon} />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{data.server.name}</p>
-            <p className="text-[11px] text-muted-foreground capitalize">
-              {data.server.kind} service
-            </p>
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <ServerTabs
-            serverId={data.server.id}
-            kind={data.server.kind}
-            variant="sidebar"
-          />
-        </div>
-      </aside>
+      <ServerSidebar
+        serverId={data.server.id}
+        name={data.server.name}
+        icon={data.server.icon}
+        kind={data.server.kind}
+      />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="shrink-0 border-b bg-background/95 md:hidden">
           {navigation}

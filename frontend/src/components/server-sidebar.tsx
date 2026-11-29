@@ -1,0 +1,114 @@
+"use client";
+
+import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ServerAvatar } from "@/components/server-avatar";
+import { ServerTabs } from "@/components/server-tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { ServerKind } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const STORAGE_KEY = "lodestone:server-sidebar-collapsed";
+
+/** The server's section rail, collapsible to icons on wider screens. */
+export function ServerSidebar({
+  serverId,
+  name,
+  icon,
+  kind,
+}: {
+  serverId: number;
+  name: string;
+  icon: "letter" | "logo";
+  kind: ServerKind;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(STORAGE_KEY) === "1");
+    } catch {
+      // Storage can be disabled; the sidebar still toggles for this session.
+    }
+  }, []);
+
+  function toggle() {
+    setCollapsed((value) => {
+      const next = !value;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage failures.
+      }
+      return next;
+    });
+  }
+
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+
+  return (
+    <aside
+      className={cn(
+        "hidden shrink-0 flex-col border-r bg-muted/20 transition-[width] duration-200 md:flex motion-reduce:transition-none",
+        collapsed ? "w-16" : "w-56",
+      )}
+    >
+      <div
+        className={cn(
+          "flex h-14 shrink-0 items-center border-b",
+          collapsed ? "justify-center" : "gap-2 px-3",
+        )}
+      >
+        {!collapsed && (
+          <>
+            <ServerAvatar name={name} icon={icon} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{name}</p>
+              <p className="text-[11px] text-muted-foreground capitalize">
+                {kind} service
+              </p>
+            </div>
+          </>
+        )}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                onClick={toggle}
+                aria-label={label}
+                aria-expanded={!collapsed}
+                aria-controls="server-sidebar-sections"
+                className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              />
+            }
+          >
+            {collapsed ? (
+              <PanelLeftOpenIcon className="size-4" />
+            ) : (
+              <PanelLeftCloseIcon className="size-4" />
+            )}
+          </TooltipTrigger>
+          <TooltipContent side={collapsed ? "right" : "bottom"}>
+            {label}
+          </TooltipContent>
+        </Tooltip>
+      </div>
+      <div
+        id="server-sidebar-sections"
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        <ServerTabs
+          serverId={serverId}
+          kind={kind}
+          variant="sidebar"
+          collapsed={collapsed}
+        />
+      </div>
+    </aside>
+  );
+}
