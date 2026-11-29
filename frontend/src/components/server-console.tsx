@@ -524,6 +524,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       </div>
 
       <form
+        method="post"
         onSubmit={handleSubmit}
         className="flex shrink-0 items-center gap-2 rounded-lg border-t px-3 py-2 focus-within:ring-3 focus-within:ring-inset focus-within:ring-ring/50"
       >

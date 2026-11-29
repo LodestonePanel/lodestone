@@ -262,7 +262,11 @@ export function SubUsers({ serverId }: { serverId: number }) {
               Add
             </DialogTrigger>
             <DialogContent className="sm:max-w-lg">
-              <form onSubmit={handleSubmit} className="grid gap-5">
+              <form
+                method="post"
+                onSubmit={handleSubmit}
+                className="grid gap-5"
+              >
                 <DialogHeader>
                   <DialogTitle>
                     {editing ? "Edit permissions" : "Add a sub-user"}

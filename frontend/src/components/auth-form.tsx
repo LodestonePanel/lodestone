@@ -2,7 +2,6 @@
 
 import { Loader2Icon } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { Brand } from "@/components/brand";
@@ -24,7 +23,6 @@ const sideLines = [
 ];
 
 export function AuthForm({ mode }: { mode: AuthMode }) {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -39,6 +37,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
     try {
       const response = await fetch(`/v1/auth/${mode}`, {
         method: "POST",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           isRegister
@@ -55,8 +54,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       }
 
       (await response.json()) as AuthResponse;
-      router.push("/dashboard");
-      router.refresh();
+      window.location.assign("/dashboard");
     } catch (cause) {
       toast.error(
         cause instanceof Error
@@ -123,7 +121,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="grid gap-5">
+          <form onSubmit={handleSubmit} method="post" className="grid gap-5">
             <div className="grid gap-2">
               <Label htmlFor="email">
                 Email

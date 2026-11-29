@@ -124,7 +124,7 @@ export function SettingsForm({ user }: { user: User }) {
           Your username is how other players find this account.
         </p>
 
-        <form onSubmit={saveProfile} className="mt-6 grid gap-5">
+        <form method="post" onSubmit={saveProfile} className="mt-6 grid gap-5">
           <div className="grid gap-2">
             <Label htmlFor="settings-display-name">
               Display name
@@ -213,7 +213,7 @@ export function SettingsForm({ user }: { user: User }) {
           You will stay signed in on this device after changing it.
         </p>
 
-        <form onSubmit={savePassword} className="mt-6 grid gap-5">
+        <form method="post" onSubmit={savePassword} className="mt-6 grid gap-5">
           <div className="grid gap-2">
             <Label htmlFor="current-password">
               Current password

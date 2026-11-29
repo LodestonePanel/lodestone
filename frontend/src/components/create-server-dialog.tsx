@@ -205,7 +205,7 @@ export function CreateServerDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg">
-        <form onSubmit={handleSubmit} className="grid gap-4">
+        <form method="post" onSubmit={handleSubmit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>{text.title}</DialogTitle>
             <DialogDescription>{text.description}</DialogDescription>

@@ -171,7 +171,7 @@ export function Worlds({ serverId }: { serverId: number }) {
             New world
           </DialogTrigger>
           <DialogContent className="sm:max-w-lg">
-            <form onSubmit={handleSubmit} className="grid gap-5">
+            <form method="post" onSubmit={handleSubmit} className="grid gap-5">
               <DialogHeader>
                 <DialogTitle>Create a world</DialogTitle>
                 <DialogDescription>

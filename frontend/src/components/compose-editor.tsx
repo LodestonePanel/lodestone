@@ -99,6 +99,7 @@ export function ComposeEditor({
 
   return (
     <form
+      method="post"
       onSubmit={handleSubmit}
       className={cn(
         "flex flex-col gap-4",

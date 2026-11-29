@@ -159,6 +159,7 @@ export function ServerSettings({
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,0.8fr)]">
       <form
+        method="post"
         onSubmit={handleSubmit}
         className="overflow-hidden rounded-xl border bg-card shadow-xs"
       >
