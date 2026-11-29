@@ -6,6 +6,7 @@ mod files;
 mod permissions;
 mod servers;
 mod subusers;
+mod worlds;
 
 use axum::{
     Json, Router,
@@ -63,6 +64,10 @@ async fn main() {
         .route(
             "/v1/servers/{id}/delete",
             post(servers::delete_server_form),
+        )
+        .route(
+            "/v1/servers/{id}/worlds",
+            get(worlds::list).post(worlds::create),
         )
         .route("/v1/servers/{id}/console", get(servers::console))
         .route("/v1/servers/{id}/activity", get(activity::list))

@@ -1,9 +1,10 @@
 "use client";
 
-import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
+import { Loader2Icon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useState } from "react";
+import { toast } from "sonner";
 import { Brand } from "@/components/brand";
 import { RequiredMark } from "@/components/required-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -28,18 +29,11 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const focusError = useCallback(
-    (node: HTMLElement | null) => node?.focus(),
-    [],
-  );
-
   const isRegister = mode === "register";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
     setPending(true);
 
     try {
@@ -64,7 +58,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       router.push("/dashboard");
       router.refresh();
     } catch (cause) {
-      setError(
+      toast.error(
         cause instanceof Error
           ? cause.message
           : "Something went wrong. Please try again.",
@@ -214,19 +208,6 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               />
               Keep me signed in
             </label>
-
-            {error && (
-              <p
-                role="alert"
-                aria-live="polite"
-                tabIndex={-1}
-                ref={focusError}
-                className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive outline-none"
-              >
-                <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
-                <span>{error}</span>
-              </p>
-            )}
 
             <Button type="submit" disabled={pending} className="mt-1 h-11">
               {pending && (

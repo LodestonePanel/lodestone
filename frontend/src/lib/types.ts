@@ -33,6 +33,19 @@ export type ServerSoftware =
   | "forge"
   | "neoforge";
 
+export type WorldDimension = "overworld" | "nether" | "end";
+
+export type World = {
+  id: number;
+  name: string;
+  seed: string;
+  dimension: WorldDimension | string;
+  world_type: string;
+  created_at: number;
+};
+
+export type WorldsResponse = { worlds: World[] };
+
 export type Server = {
   id: number;
   name: string;

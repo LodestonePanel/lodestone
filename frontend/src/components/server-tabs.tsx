@@ -2,6 +2,7 @@
 
 import {
   ActivityIcon,
+  CompassIcon,
   FolderIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
@@ -44,6 +45,7 @@ export function ServerTabs({
           files,
           ...(kind === "minecraft"
             ? [
+                { href: `${base}/worlds`, label: "Worlds", icon: CompassIcon },
                 {
                   href: `${base}/properties`,
                   label: "Properties",
