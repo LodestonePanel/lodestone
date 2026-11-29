@@ -40,10 +40,13 @@ export type WorldDimension = "overworld" | "nether" | "end";
 export type World = {
   id: number;
   name: string;
+  slug: string;
   seed: string;
   dimension: WorldDimension | string;
   world_type: string;
   created_at: number;
+  /** Directory inside the service volume where this world lives. */
+  directory: string;
 };
 
 export type WorldsResponse = { worlds: World[] };

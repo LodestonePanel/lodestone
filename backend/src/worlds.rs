@@ -1,5 +1,7 @@
 //! Worlds registered on a Minecraft server.
 
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Path, State},
@@ -169,7 +171,7 @@ async fn level_type(state: &AppState, container: &str) -> &'static str {
 
 /// Register worlds that Minecraft created on first start so the panel shows
 /// them without requiring the user to create them manually first.
-async fn discover_worlds(state: &AppState, id: i64, container: &str) {
+async fn discover_worlds(state: &AppState, id: i64, container: &str) -> HashMap<String, String> {
     let output = state
         .runtime
         .file_command(container, false)
@@ -184,16 +186,24 @@ async fn discover_worlds(state: &AppState, id: i64, container: &str) {
         ])
         .output()
         .await;
-    let Ok(output) = output else { return };
+    let Ok(output) = output else {
+        return HashMap::new();
+    };
     if !output.status.success() {
-        return;
+        return HashMap::new();
     }
 
+    let mut directories = HashMap::new();
     let world_type = level_type(state, container).await;
     for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let Some(world) = world_from_level_dat(line.trim()) else {
+        let trimmed = line.trim();
+        let Some(world) = world_from_level_dat(trimmed) else {
             continue;
         };
+        directories.insert(
+            world.slug.clone(),
+            trimmed.trim_end_matches("/level.dat").to_string(),
+        );
         let created_at = now();
         let result = sqlx::query(
             "INSERT OR IGNORE INTO worlds
@@ -215,12 +225,14 @@ async fn discover_worlds(state: &AppState, id: i64, container: &str) {
             );
         }
     }
+    directories
 }
 
 #[derive(Debug, FromRow)]
 struct WorldRow {
     id: i64,
     name: String,
+    slug: String,
     seed: String,
     dimension: String,
     world_type: String,
@@ -231,21 +243,28 @@ struct WorldRow {
 pub struct World {
     id: i64,
     name: String,
+    slug: String,
     seed: String,
     dimension: String,
     world_type: String,
     created_at: i64,
+    /// Directory inside the service volume where this world lives.
+    directory: String,
 }
 
-impl From<WorldRow> for World {
-    fn from(row: WorldRow) -> Self {
-        Self {
-            id: row.id,
-            name: row.name,
-            seed: row.seed,
-            dimension: row.dimension,
-            world_type: row.world_type,
-            created_at: row.created_at,
+impl WorldRow {
+    fn into_world(self, directory: Option<String>) -> World {
+        let directory =
+            directory.unwrap_or_else(|| format!("/data/worlds/{}/{}", self.slug, self.dimension));
+        World {
+            id: self.id,
+            name: self.name,
+            slug: self.slug,
+            seed: self.seed,
+            dimension: self.dimension,
+            world_type: self.world_type,
+            created_at: self.created_at,
+            directory,
         }
     }
 }
@@ -270,12 +289,13 @@ pub async fn list(
             .fetch_optional(&state.db)
             .await
             .map_err(|_| internal("Could not look up the service."))?;
-    if let Some((_, container)) = runtime.filter(|(kind, _)| kind == "minecraft") {
-        discover_worlds(&state, id, &container).await;
-    }
+    let directories = match runtime.filter(|(kind, _)| kind == "minecraft") {
+        Some((_, container)) => discover_worlds(&state, id, &container).await,
+        None => HashMap::new(),
+    };
 
     let rows = sqlx::query_as::<_, WorldRow>(
-        "SELECT id, name, seed, dimension, world_type, created_at
+        "SELECT id, name, slug, seed, dimension, world_type, created_at
            FROM worlds WHERE server_id = ? ORDER BY id DESC",
     )
     .bind(id)
@@ -284,7 +304,13 @@ pub async fn list(
     .map_err(|_| internal("Could not list worlds."))?;
 
     Ok(Json(WorldsResponse {
-        worlds: rows.into_iter().map(World::from).collect(),
+        worlds: rows
+            .into_iter()
+            .map(|row| {
+                let directory = directories.get(&row.slug).cloned();
+                row.into_world(directory)
+            })
+            .collect(),
     }))
 }
 
@@ -347,10 +373,12 @@ pub async fn create(
         Json(World {
             id: inserted,
             name,
+            slug,
             seed,
             dimension,
             world_type,
             created_at,
+            directory,
         }),
     ))
 }

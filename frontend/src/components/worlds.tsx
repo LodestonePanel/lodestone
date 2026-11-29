@@ -70,6 +70,17 @@ function typeLabel(worldType: string) {
   );
 }
 
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-4 border-b py-2 last:border-0">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-all text-right font-mono text-xs">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
 /** Worlds registered on a Minecraft service. */
 export function Worlds({ serverId }: { serverId: number }) {
   const [worlds, setWorlds] = useState<World[]>([]);
@@ -82,6 +93,7 @@ export function Worlds({ serverId }: { serverId: number }) {
   const [worldType, setWorldType] = useState("default");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<World | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -316,21 +328,28 @@ export function Worlds({ serverId }: { serverId: number }) {
         <ul className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {worlds.map((world) => (
             <li key={world.id}>
-              <article className="group overflow-hidden rounded-xl border bg-card shadow-xs transition-shadow hover:shadow-md">
-                <div className="relative h-44 overflow-hidden">
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={`View details for ${world.name}`}
+                onClick={() => setSelected(world)}
+                className="group/card h-auto w-full justify-start overflow-hidden rounded-xl border bg-card p-0 text-left shadow-xs transition-all duration-200 hover:-translate-y-1 hover:shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+              >
+                <div className="relative h-44 w-full overflow-hidden">
                   <Image
                     src={imageFor(world.dimension)}
                     alt=""
                     fill
+                    loading="eager"
                     sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
-                    className="object-cover"
+                    className="object-cover transition-transform duration-500 group-hover/card:scale-105 motion-reduce:transition-none"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-card via-card/40 to-transparent" />
                   <span className="absolute top-3 left-3 rounded-full border bg-background/80 px-2.5 py-1 text-xs font-medium backdrop-blur">
                     {dimensionLabel(world.dimension)}
                   </span>
                 </div>
-                <div className="px-4 pt-1 pb-4">
+                <div className="w-full px-4 pt-1 pb-4">
                   <h3 className="truncate font-medium">{world.name}</h3>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium">
@@ -341,11 +360,66 @@ export function Worlds({ serverId }: { serverId: number }) {
                     </span>
                   </div>
                 </div>
-              </article>
+              </Button>
             </li>
           ))}
         </ul>
       )}
+
+      <Dialog
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null);
+        }}
+      >
+        {selected && (
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>{selected.name}</DialogTitle>
+              <DialogDescription>
+                Everything the panel knows about this world.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="relative h-40 overflow-hidden rounded-lg border">
+              <Image
+                src={imageFor(selected.dimension)}
+                alt=""
+                fill
+                sizes="(max-width: 640px) 100vw, 32rem"
+                className="object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-card via-card/30 to-transparent" />
+              <span className="absolute top-3 left-3 rounded-full border bg-background/80 px-2.5 py-1 text-xs font-medium backdrop-blur">
+                {dimensionLabel(selected.dimension)}
+              </span>
+            </div>
+
+            <dl className="text-sm">
+              <Detail label="Name" value={selected.name} />
+              <Detail
+                label="Dimension"
+                value={dimensionLabel(selected.dimension)}
+              />
+              <Detail label="Type" value={typeLabel(selected.world_type)} />
+              <Detail label="Seed" value={selected.seed || "Random seed"} />
+              <Detail label="Slug" value={selected.slug} />
+              <Detail label="Directory" value={selected.directory} />
+              <Detail
+                label="Created"
+                value={new Date(selected.created_at * 1000).toLocaleString()}
+              />
+              <Detail label="World ID" value={String(selected.id)} />
+            </dl>
+
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline" />}>
+                Close
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
     </section>
   );
 }
