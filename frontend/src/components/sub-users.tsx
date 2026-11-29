@@ -317,12 +317,12 @@ export function SubUsers({ serverId }: { serverId: number }) {
                               checked={selected.includes(item.key)}
                               onCheckedChange={() => toggle(item.key)}
                             />
-                            <label
+                            <Label
                               htmlFor={id}
                               className="text-sm leading-5 text-foreground"
                             >
                               {item.label}
-                            </label>
+                            </Label>
                           </div>
                         );
                       })}

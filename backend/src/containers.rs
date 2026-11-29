@@ -374,7 +374,9 @@ impl Runtime {
     /// is logged by the caller; the database row is removed either way so an
     /// unreachable runtime cannot strand services in the panel.
     pub async fn remove_service(&self, container: &str) -> Result<(), String> {
-        let removed = self.run_checked(&["rm", "-f", "--volumes", container]).await;
+        let removed = self
+            .run_checked(&["rm", "-f", "--volumes", container])
+            .await;
         let volume = format!("{container}-data");
         let _ = self.run_checked(&["volume", "rm", "-f", &volume]).await;
         removed.map(|_| ())

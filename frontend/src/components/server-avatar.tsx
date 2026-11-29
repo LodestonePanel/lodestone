@@ -13,13 +13,38 @@ export function ServerAvatar({
   name,
   icon = "letter",
   size = "md",
+  src,
   className,
 }: {
   name: string;
   icon?: "letter" | "logo";
   size?: keyof typeof sizes;
+  /** URL of an uploaded profile picture, which takes precedence over `icon`. */
+  src?: string;
   className?: string;
 }) {
+  if (src) {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          "grid shrink-0 place-items-center overflow-hidden border border-amber-500/20 bg-amber-500/10",
+          sizes[size],
+          className,
+        )}
+      >
+        <Image
+          src={src}
+          alt=""
+          width={imageSizes[size]}
+          height={imageSizes[size]}
+          unoptimized
+          className="size-full object-cover"
+        />
+      </span>
+    );
+  }
+
   if (icon === "logo") {
     return (
       <span

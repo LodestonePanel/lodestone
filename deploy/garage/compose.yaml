@@ -1,0 +1,19 @@
+services:
+  garage:
+    image: docker.io/dxflrs/garage:v2.6.0
+    container_name: lodestone-garage
+    restart: unless-stopped
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    env_file:
+      - ./garage.env
+    ports:
+      - "3900:3900"
+      - "3903:3903"
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+
+volumes:
+  garage-meta:
+  garage-data:

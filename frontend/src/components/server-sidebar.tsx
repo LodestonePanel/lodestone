@@ -4,6 +4,7 @@ import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ServerAvatar } from "@/components/server-avatar";
 import { ServerTabs } from "@/components/server-tabs";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -20,11 +21,13 @@ export function ServerSidebar({
   name,
   icon,
   kind,
+  avatarKey,
 }: {
   serverId: number;
   name: string;
   icon: "letter" | "logo";
   kind: ServerKind;
+  avatarKey?: string;
 }) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -65,7 +68,11 @@ export function ServerSidebar({
       >
         {!collapsed && (
           <>
-            <ServerAvatar name={name} icon={icon} />
+            <ServerAvatar
+              name={name}
+              icon={icon}
+              src={avatarKey ? `/v1/avatars/servers/${serverId}` : undefined}
+            />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{name}</p>
               <p className="text-[11px] text-muted-foreground capitalize">
@@ -77,13 +84,15 @@ export function ServerSidebar({
         <Tooltip>
           <TooltipTrigger
             render={
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 onClick={toggle}
                 aria-label={label}
                 aria-expanded={!collapsed}
                 aria-controls="server-sidebar-sections"
-                className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="size-8 shrink-0 rounded-lg text-muted-foreground"
               />
             }
           >

@@ -1,14 +1,26 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 tasks:
+  garage:
+    description: 'Start the local Garage S3 service (waits for readiness)'
+    command: 'bash scripts/start-garage.sh'
+    inputs:
+      - 'scripts/start-garage.sh'
+      - 'deploy/garage/**/*'
+    options:
+      cache: false
+      runInCI: false
+
   all:
-    description: 'Start the full stack (API + web) and keep it running'
+    description: 'Start Garage, the API, and the web app and keep them running'
     command: 'noop'
     inputs: []
     options:
       cache: false
       runInCI: false
+      runDepsInParallel: false
     deps:
+      - 'garage'
       - target: 'backend:dev'
         type: 'wait'
       - target: 'frontend:dev'

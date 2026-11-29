@@ -18,7 +18,10 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 const TEXT_METRICS = "font-mono text-[13px] leading-[1.6] tracking-normal";
@@ -497,15 +500,14 @@ export function CodeEditor({
           <span className="text-xs tabular-nums text-muted-foreground">
             {matchRanges.length}
           </span>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
+          <Label className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+            <Checkbox
               checked={caseSensitive}
-              onChange={(event) => setCaseSensitive(event.target.checked)}
-              className="size-3.5 accent-[var(--granite-clay)]"
+              onCheckedChange={(checked) => setCaseSensitive(checked === true)}
+              className="size-3.5"
             />
             Match case
-          </label>
+          </Label>
           <Button
             type="button"
             variant="ghost"
@@ -646,7 +648,7 @@ export function CodeEditor({
           >
             {renderedLines}
           </div>
-          <textarea
+          <Textarea
             ref={textareaRef}
             value={value}
             onChange={handleChange}
@@ -679,7 +681,7 @@ export function CodeEditor({
             autoCorrect="off"
             aria-label={`Contents of ${path.split("/").pop() ?? path}`}
             className={cn(
-              "absolute inset-0 h-full w-full resize-none overflow-auto whitespace-pre border-0 bg-transparent text-transparent caret-[var(--granite-clay)] outline-none focus-visible:ring-0",
+              "absolute inset-0 h-full w-full resize-none overflow-auto whitespace-pre border-0 bg-transparent text-transparent caret-[var(--granite-clay)] outline-none focus-visible:ring-0 [field-sizing:fixed]",
               TEXT_METRICS,
               PADDING,
             )}
@@ -690,14 +692,15 @@ export function CodeEditor({
                 Keys in this file
               </p>
               {suggestions.map((suggestion, index) => (
-                <button
+                <Button
                   key={suggestion}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   className={cn(
-                    "flex w-full items-center rounded-md px-2 py-1 text-left font-mono text-xs",
-                    index === suggestIndex
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground",
+                    "h-auto w-full justify-start rounded-md px-2 py-1 text-left font-mono text-xs",
+                    index === suggestIndex &&
+                      "bg-accent text-accent-foreground",
                   )}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
@@ -714,7 +717,7 @@ export function CodeEditor({
                   }}
                 >
                   {suggestion}
-                </button>
+                </Button>
               ))}
             </div>
           )}

@@ -177,8 +177,9 @@ export function FileTree({ serverId }: { serverId: number }) {
     return (
       <li key={path}>
         {interactive ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => {
               if (isFolder) toggle(path);
               else openFile(path);
@@ -189,7 +190,7 @@ export function FileTree({ serverId }: { serverId: number }) {
             className={rowClass}
           >
             {content}
-          </button>
+          </Button>
         ) : (
           <div title={path} className={rowClass}>
             {content}

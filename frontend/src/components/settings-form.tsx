@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -134,8 +135,10 @@ export function SettingsForm({ user }: { user: User }) {
     }
   }
 
-  const initial = Array.from(user.username.trim())[0]?.toUpperCase() ?? "?";
   const display = user.display_name || user.username;
+  const avatarSrc = user.avatar_key
+    ? `/v1/avatars/users/${user.id}`
+    : undefined;
 
   return (
     <div className="mt-8 grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)]">
@@ -145,19 +148,22 @@ export function SettingsForm({ user }: { user: User }) {
             aria-hidden
             className="absolute inset-y-4 left-0 w-0.5 rounded-r-full bg-[var(--granite-clay)]"
           />
-          <div className="flex items-center gap-3">
-            <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-[var(--granite-clay)] font-mono text-base font-bold text-[#2a1a12] shadow-xs ring-1 ring-black/5 dark:ring-white/10">
-              {initial}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{display}</p>
-              <p
-                className="truncate font-mono text-xs text-muted-foreground"
-                translate="no"
-              >
-                @{user.username}
-              </p>
-            </div>
+          <AvatarPicker
+            endpoint="me"
+            name={display}
+            src={avatarSrc}
+            canEdit
+            onUploaded={() => router.refresh()}
+            onRemoved={() => router.refresh()}
+          />
+          <div className="mt-3">
+            <p className="truncate text-sm font-semibold">{display}</p>
+            <p
+              className="truncate font-mono text-xs text-muted-foreground"
+              translate="no"
+            >
+              @{user.username}
+            </p>
           </div>
           <p
             className="mt-3 truncate rounded-md bg-muted/50 px-2 py-1.5 font-mono text-[11px] text-muted-foreground"

@@ -17,6 +17,8 @@ tasks:
       - 'Cargo.lock'
       - 'migrations/**/*'
       - 'src/**/*'
+    deps:
+      - target: 'root:garage'
 
   build:
     description: 'Build the API'

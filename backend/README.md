@@ -22,6 +22,9 @@ Sessions are opaque random tokens stored hashed in SQLite and sent in an `httpOn
 | `GET`  | `/v1/auth/me`         | — (session cookie)                          | `200` user, or `401`                      |
 | `PATCH`| `/v1/auth/me`         | `{ "username"?, "email"?, "display_name"? }` | `200` updated user                        |
 | `POST` | `/v1/auth/password`   | `{ "current_password", "new_password" }`    | `204` after verifying the current password |
+| `POST` | `/v1/me/avatar`       | multipart `file` (PNG/JPEG/WebP/GIF, ≤2 MiB) | `200` user with `avatar_key`               |
+| `DELETE`| `/v1/me/avatar`      | —                                           | `204`, removes the stored picture          |
+| `GET`  | `/v1/avatars/users/{id}` | —                                        | image bytes, or `404` when unset           |
 | `GET`  | `/v1/health`          | —                                           | `{"status":"ok"}`                         |
 
 Errors are JSON: `{ "error": "message" }`. Passwords must be at least 8 characters; usernames are 3-32 letters, numbers, or underscores. Each user also has a `display_name` (up to 50 characters, shown in the panel) that defaults to their username. Profile changes require unique email/username; password changes require the current password.
@@ -42,6 +45,9 @@ A server is visible to its owner and to the user who created it. Others get `404
 | `POST` | `/v1/servers/{id}/power`     | `{ "action": "start" \| "stop" \| "restart" }`              | `{ server, container_state? }` when done   |
 | `GET`  | `/v1/servers/{id}/console`   | WebSocket upgrade                                           | console stream, see below                  |
 | `GET`  | `/v1/servers/{id}/activity`  | —                                                           | `{ events: [{ id, kind, detail, created_at, actor }] }` |
+| `POST` | `/v1/servers/{id}/avatar`    | multipart `file` (PNG/JPEG/WebP/GIF, ≤2 MiB)                | `{ avatar_key }`                                  |
+| `DELETE`| `/v1/servers/{id}/avatar`   | —                                                           | `204`, removes the picture                        |
+| `GET`  | `/v1/avatars/servers/{id}`   | —                                                           | image bytes, or `404` when unset                  |
 
 **Creating a server.** `software` is one of `vanilla` (default), `paper`, `purpur`, `fabric`, `forge` or `neoforge` and is passed to the image as `TYPE`, always with the latest Minecraft version. `port` is the host port players join on (1024–65535); without it the lowest free port from `MC_PORT_BASE` is used. A chosen port that another server or another program on the host already uses gets `409`. Servers include `software` in every response.
 
@@ -92,5 +98,10 @@ Owners can grant other registered accounts explicit permissions on a server. The
 | `MC_MEMORY`         | `2G`                                       | Java heap per server (`MEMORY`)                      |
 | `MC_PORT_BASE`      | `25565`                                    | First host port; servers without a chosen port get the next free one|
 | `MC_FILE_USER`      | `1000:1000`                                | `UID:GID` file operations run as (the image's `UID`/`GID`) |
+| `S3_ENDPOINT`       | `http://127.0.0.1:3900`                    | Garage/S3 endpoint for profile pictures    |
+| `S3_REGION`         | `garage`                                   | S3 signing region                          |
+| `S3_BUCKET`         | `lodestone`                                | Bucket for uploaded pictures               |
+| `S3_ACCESS_KEY`     | dev key in `deploy/garage/garage.env`       | S3 access key ID                           |
+| `S3_SECRET_KEY`     | dev key in `deploy/garage/garage.env`       | S3 secret key                              |
 
 With rootless Podman, the user running the API must be able to run `podman` and publish the chosen ports (ports below 1024 need extra configuration).

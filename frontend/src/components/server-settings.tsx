@@ -12,6 +12,7 @@ import {
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { ComposeEditor } from "@/components/compose-editor";
 import { ServerAvatar } from "@/components/server-avatar";
 import {
@@ -290,13 +291,14 @@ export function ServerSettings({
             <SectionLabel>Appearance</SectionLabel>
             <div className="grid grid-cols-2 gap-3">
               {(["letter", "logo"] as const).map((choice) => (
-                <button
+                <Button
                   key={choice}
                   type="button"
+                  variant="outline"
                   aria-pressed={icon === choice}
                   onClick={() => setIcon(choice)}
                   className={cn(
-                    "flex min-h-16 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+                    "h-auto min-h-16 cursor-pointer justify-start gap-3 rounded-lg px-3 py-2 text-left",
                     icon === choice &&
                       "border-[var(--granite-clay)] bg-accent/50 ring-1 ring-[var(--granite-clay)]",
                   )}
@@ -305,7 +307,7 @@ export function ServerSettings({
                   <span className="text-sm font-medium">
                     {choice === "letter" ? "First letter" : "Lodestone logo"}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           </fieldset>
@@ -342,6 +344,35 @@ export function ServerSettings({
       </form>
 
       <aside className="grid content-start gap-6">
+        <section
+          aria-labelledby="picture-heading"
+          className="rounded-xl border bg-card p-5 shadow-xs"
+        >
+          <h3
+            id="picture-heading"
+            className="text-sm font-medium tracking-tight"
+          >
+            Picture
+          </h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Shown next to this service throughout the panel.
+          </p>
+          <div className="mt-4">
+            <AvatarPicker
+              endpoint={`servers/${server.id}`}
+              name={server.name}
+              src={
+                server.avatar_key
+                  ? `/v1/avatars/servers/${server.id}`
+                  : undefined
+              }
+              canEdit={canManage}
+              onUploaded={() => router.refresh()}
+              onRemoved={() => router.refresh()}
+            />
+          </div>
+        </section>
+
         {server.kind === "blank" ? (
           <section
             aria-labelledby="definition-heading"

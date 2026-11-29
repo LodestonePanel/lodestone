@@ -3,6 +3,8 @@ export type User = {
   email: string;
   username: string;
   display_name: string;
+  /** Object key of the profile picture in S3 storage. */
+  avatar_key: string;
 };
 
 export type AuthResponse = {
@@ -60,6 +62,8 @@ export type Server = {
   error: string | null;
   /** True while a Minecraft server is still on its first start. */
   installing?: boolean;
+  /** Object key of the service picture in S3 storage. */
+  avatar_key?: string;
   /** `letter` for an initial tile, `logo` for the Lodestone mark. */
   icon: "letter" | "logo";
   created_at: number;

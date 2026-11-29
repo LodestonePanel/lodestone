@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { SettingsForm } from "@/components/settings-form";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,5 +37,6 @@ function SettingsSkeleton() {
 
 async function Settings() {
   const user = await getCurrentUser();
+  if (!user) redirect("/login");
   return <SettingsForm user={user} />;
 }

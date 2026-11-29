@@ -1,9 +1,11 @@
 mod activity;
 mod auth;
+mod avatars;
 mod containers;
 mod db;
 mod files;
 mod permissions;
+mod s3;
 mod servers;
 mod subusers;
 mod worlds;
@@ -20,6 +22,7 @@ use std::sync::Arc;
 pub struct AppState {
     pub db: SqlitePool,
     pub runtime: Arc<containers::Runtime>,
+    pub storage: Arc<s3::Storage>,
 }
 
 const DEFAULT_PORT: u16 = 3001;
@@ -35,6 +38,7 @@ async fn main() {
     let state = AppState {
         db,
         runtime: Arc::new(containers::Runtime::from_env()),
+        storage: Arc::new(s3::Storage::from_env()),
     };
     servers::recover_interrupted(&state)
         .await
@@ -49,6 +53,12 @@ async fn main() {
         .route("/v1/auth/logout", post(auth::logout))
         .route("/v1/auth/me", get(auth::me).patch(auth::update_profile))
         .route("/v1/auth/password", post(auth::change_password))
+        .route(
+            "/v1/me/avatar",
+            post(avatars::upload_me).delete(avatars::remove_me),
+        )
+        .route("/v1/avatars/users/{id}", get(avatars::get_user))
+        .route("/v1/avatars/servers/{id}", get(avatars::get_server))
         .route("/v1/users", get(auth::list_users))
         .route(
             "/v1/servers",
@@ -61,10 +71,7 @@ async fn main() {
                 .patch(servers::update_server)
                 .delete(servers::delete_server),
         )
-        .route(
-            "/v1/servers/{id}/delete",
-            post(servers::delete_server_form),
-        )
+        .route("/v1/servers/{id}/delete", post(servers::delete_server_form))
         .route(
             "/v1/servers/{id}/worlds",
             get(worlds::list).post(worlds::create),
@@ -72,6 +79,10 @@ async fn main() {
         .route("/v1/servers/{id}/console", get(servers::console))
         .route("/v1/servers/{id}/activity", get(activity::list))
         .route("/v1/servers/{id}/power", post(servers::power))
+        .route(
+            "/v1/servers/{id}/avatar",
+            post(avatars::upload_server).delete(avatars::remove_server),
+        )
         .route(
             "/v1/servers/{id}/subusers",
             get(subusers::list).post(subusers::add),

@@ -45,7 +45,8 @@ macro_rules! select_server {
         concat!(
             "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
                     s.created_by, s.container_name, s.port, s.software, s.kind, s.image,
-                    s.status, s.error, s.icon, s.created_at, s.installing
+                    s.status, s.error, s.icon, s.created_at, s.installing,
+                    s.avatar_key
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -71,6 +72,7 @@ pub(crate) struct ServerRow {
     icon: String,
     created_at: i64,
     installing: i64,
+    avatar_key: String,
 }
 
 /// A server together with the caller's permissions on it.
@@ -130,6 +132,8 @@ pub struct Server {
     created_at: i64,
     /// True while a Minecraft server is still on its first start.
     installing: bool,
+    /// Object key of the service's profile picture in S3 storage.
+    avatar_key: String,
 }
 
 impl ServerRow {
@@ -160,6 +164,7 @@ impl From<ServerRow> for Server {
             icon: row.icon,
             created_at: row.created_at,
             installing: row.installing != 0,
+            avatar_key: row.avatar_key,
         }
     }
 }
@@ -274,7 +279,11 @@ fn validate_image(image: &str) -> Result<(), ApiError> {
     if image.chars().count() > 256 {
         return Err(bad_request("The image name is too long."));
     }
-    if image.starts_with('-') || image.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+    if image.starts_with('-')
+        || image
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
         return Err(bad_request("Enter a valid container image name."));
     }
     Ok(())
@@ -569,18 +578,18 @@ pub async fn update_server(
 }
 
 /// Delete a service and its data. Only the owner (or creator) may do this.
-async fn remove_server(
-    state: &AppState,
-    id: i64,
-    jar: &CookieJar,
-) -> Result<(), ApiError> {
+async fn remove_server(state: &AppState, id: i64, jar: &CookieJar) -> Result<(), ApiError> {
     let user = current_user(&state.db, jar).await?;
     let access = server_access(state, id, &user).await?;
     if !access.can_manage() {
         return Err(forbidden("Only the owner can delete this service."));
     }
 
-    if let Err(error) = state.runtime.remove_service(&access.row.container_name).await {
+    if let Err(error) = state
+        .runtime
+        .remove_service(&access.row.container_name)
+        .await
+    {
         eprintln!("Failed to remove container for server {id}: {error}");
     }
 
@@ -611,11 +620,7 @@ pub async fn delete_server_form(
     Path(id): Path<i64>,
 ) -> Result<Response, ApiError> {
     remove_server(&state, id, &jar).await?;
-    Ok((
-        StatusCode::SEE_OTHER,
-        [("Location", "/dashboard")],
-    )
-        .into_response())
+    Ok((StatusCode::SEE_OTHER, [("Location", "/dashboard")]).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -826,10 +831,12 @@ async fn provision(state: AppState, job: Provision) {
         ServerKind::Blank => {
             let created = state.runtime.create_blank(&container, id).await;
             match created {
-                Ok(()) => state
-                    .runtime
-                    .seed_file(&container, "compose.yaml", "services: {}\n")
-                    .await,
+                Ok(()) => {
+                    state
+                        .runtime
+                        .seed_file(&container, "compose.yaml", "services: {}\n")
+                        .await
+                }
                 Err(error) => Err(error),
             }
         }
@@ -843,15 +850,14 @@ async fn provision(state: AppState, job: Provision) {
         }
     };
 
-    if let Err(error) = sqlx::query(
-        "UPDATE servers SET status = ?, error = ?, installing = ? WHERE id = ?",
-    )
-    .bind(status)
-    .bind(error)
-    .bind(i64::from(installing))
-    .bind(id)
-    .execute(&state.db)
-    .await
+    if let Err(error) =
+        sqlx::query("UPDATE servers SET status = ?, error = ?, installing = ? WHERE id = ?")
+            .bind(status)
+            .bind(error)
+            .bind(i64::from(installing))
+            .bind(id)
+            .execute(&state.db)
+            .await
     {
         eprintln!("Failed to store status of server {id}: {error}");
     }
@@ -872,21 +878,16 @@ async fn watch_install(state: AppState, id: i64, container: String) {
     loop {
         tokio::time::sleep(POLL).await;
 
-        let done = state
-            .runtime
-            .logs(&container)
-            .await
-            .is_some_and(|output| {
-                output.lines().any(|line| {
-                    let line = strip_formatting(line);
-                    line.contains("Done (") && line.contains("For help, type")
-                })
-            });
+        let done = state.runtime.logs(&container).await.is_some_and(|output| {
+            output.lines().any(|line| {
+                let line = strip_formatting(line);
+                line.contains("Done (") && line.contains("For help, type")
+            })
+        });
 
         // The container may have been stopped while installing; there is no
         // point in waiting for a startup line in that case.
-        let running = state.runtime.state(&container).await.as_deref()
-            == Some("running");
+        let running = state.runtime.state(&container).await.as_deref() == Some("running");
 
         if done || !running || started.elapsed() >= MAX_WAIT {
             if let Err(error) = sqlx::query("UPDATE servers SET installing = 0 WHERE id = ?")

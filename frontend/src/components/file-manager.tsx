@@ -51,6 +51,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -390,37 +391,41 @@ export function FileManager({ serverId }: { serverId: number }) {
           aria-label="Folder"
           className="terminal-scroll flex min-w-0 flex-1 items-center overflow-x-auto font-mono text-xs [scrollbar-width:none]"
         >
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => navigate("")}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 font-medium outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+              "h-auto shrink-0 gap-1.5 rounded-md px-2 py-1.5 font-medium",
               segments.length > 0 && "text-muted-foreground",
             )}
             aria-current={segments.length === 0 ? "page" : undefined}
           >
             <HardDriveIcon className="size-4" />
             Server
-          </button>
+          </Button>
           {segments.map((segment, index) => {
             const target = segments.slice(0, index + 1).join("/");
             const current = index === segments.length - 1;
             return (
               <Fragment key={target}>
                 <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => navigate(target)}
                   aria-current={current ? "page" : undefined}
                   className={cn(
-                    "max-w-[12rem] shrink-0 truncate rounded-md px-2 py-1.5 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+                    "h-auto max-w-[12rem] shrink-0 truncate rounded-md px-2 py-1.5",
                     current
                       ? "font-medium"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {segment}
-                </button>
+                </Button>
               </Fragment>
             );
           })}
@@ -490,11 +495,11 @@ export function FileManager({ serverId }: { serverId: number }) {
               <UploadIcon data-icon="inline-start" />
               Upload
             </Button>
-            <input
+            <Input
               ref={fileInput}
               type="file"
               multiple
-              hidden
+              className="hidden"
               onChange={(event) => {
                 startUpload(Array.from(event.target.files ?? []));
                 event.target.value = "";
@@ -614,11 +619,12 @@ export function FileManager({ serverId }: { serverId: number }) {
                     className="group grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-x-4 border-b px-2 last:border-b-0 hover:bg-accent/40 md:grid-cols-[minmax(0,1fr)_6rem_11rem_2.5rem] md:px-4"
                   >
                     <span className="min-w-0">
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
                         onClick={() => open(entry)}
                         disabled={entry.kind === "other"}
-                        className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default md:px-0"
+                        className="h-auto w-full min-w-0 justify-start gap-3 rounded-md px-2 py-2.5 text-left disabled:cursor-default md:px-0"
                       >
                         <Icon
                           className={cn(
@@ -644,7 +650,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                             {formatModified(entry.modified)}
                           </span>
                         </span>
-                      </button>
+                      </Button>
                     </span>
                     <span className="hidden text-right text-muted-foreground tabular-nums md:block">
                       {isFolder ? "" : formatSize(entry.size)}

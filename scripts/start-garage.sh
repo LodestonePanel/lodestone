@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Start the local Garage S3 service and wait until its S3 API answers.
+# Uses the container runtime directly so it works with Podman without the
+# compose plugin; deploy/garage/compose.yaml documents the same service.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+runtime="${CONTAINER_RUNTIME:-podman}"
+name="lodestone-garage"
+config="$root/deploy/garage/garage.toml"
+
+set -a
+# shellcheck source=/dev/null
+source "$root/deploy/garage/garage.env"
+set +a
+
+if "$runtime" container exists "$name" >/dev/null 2>&1 && "$runtime" start "$name" >/dev/null 2>&1; then
+  echo "Restarted existing Garage container"
+else
+  "$runtime" rm --force "$name" >/dev/null 2>&1 || true
+  "$runtime" run --detach --name "$name" --restart unless-stopped \
+    --publish 3900:3900 --publish 3903:3903 \
+    --volume lodestone-garage-meta:/var/lib/garage/meta \
+    --volume lodestone-garage-data:/var/lib/garage/data \
+    --volume "$config:/etc/garage.toml:ro" \
+    --env GARAGE_DEFAULT_ACCESS_KEY \
+    --env GARAGE_DEFAULT_SECRET_KEY \
+    --env GARAGE_DEFAULT_BUCKET \
+    docker.io/dxflrs/garage:v2.6.0 \
+    /garage server --single-node --default-bucket >/dev/null
+fi
+
+for _ in $(seq 1 60); do
+  status="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3900/ || true)"
+  if [ "$status" = "200" ] || [ "$status" = "403" ]; then
+    echo "Garage S3 ready on http://127.0.0.1:3900 (bucket: lodestone)"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "Garage did not become ready in time. Check: $runtime logs $name" >&2
+exit 1

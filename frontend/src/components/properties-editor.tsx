@@ -604,28 +604,32 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
 
         <div className="mt-4 flex flex-wrap items-center gap-1.5">
           {Object.entries(colors).map(([code, color]) => (
-            <button
+            <Button
               key={code}
               type="button"
+              variant="outline"
+              size="icon"
               onClick={() => insertCode(code)}
               title={`&${code} ${colorNames[code]}`}
               aria-label={`Insert ${colorNames[code]} color code`}
-              className="size-7 rounded-md border transition-transform hover:scale-110 focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="size-7 rounded-md border transition-transform hover:scale-110"
               style={{ backgroundColor: color }}
             />
           ))}
           <span className="mx-1 h-5 w-px bg-border" />
           {Object.entries(formats).map(([code, label]) => (
-            <button
+            <Button
               key={code}
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => insertCode(code)}
               title={`&${code} ${label}`}
               aria-label={`Insert ${label} format code`}
-              className="h-7 rounded-md border px-2 font-mono text-xs text-muted-foreground hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="h-7 rounded-md border px-2 font-mono text-xs text-muted-foreground hover:bg-accent"
             >
               &{code}
-            </button>
+            </Button>
           ))}
         </div>
       </div>

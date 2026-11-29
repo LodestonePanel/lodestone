@@ -235,8 +235,9 @@ export function FileEditorWorkspace({
               {active && (
                 <span className="absolute inset-x-2 top-0 h-0.5 rounded-full bg-[var(--granite-clay)]" />
               )}
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 role="tab"
                 id={`editor-tab-${encodeURIComponent(tab)}`}
                 aria-controls={`editor-panel-${encodeURIComponent(tab)}`}
@@ -244,7 +245,7 @@ export function FileEditorWorkspace({
                 tabIndex={active ? 0 : -1}
                 title={tab}
                 onClick={() => switchTab(tab)}
-                className="flex h-full min-w-0 cursor-pointer items-center gap-2 py-1.5 pl-3 pr-1 text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
+                className="h-full min-w-0 cursor-pointer gap-2 rounded-none py-1.5 pl-3 pr-1 text-[13px] focus-visible:ring-inset"
               >
                 <FileCodeIcon
                   className={cn(
@@ -270,16 +271,18 @@ export function FileEditorWorkspace({
                     className="size-1.5 shrink-0 rounded-full bg-amber-500"
                   />
                 )}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 aria-label={`Close ${fileName(tab)}`}
                 tabIndex={active ? 0 : -1}
                 onClick={() => closeTab(tab)}
-                className="mr-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground/60 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
+                className="mr-1 size-6 shrink-0 cursor-pointer rounded text-muted-foreground/60 focus-visible:ring-inset"
               >
                 <XIcon className="size-3" />
-              </button>
+              </Button>
             </div>
           );
         })}

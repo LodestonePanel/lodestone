@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +17,9 @@ export function UserMenu({ user }: { user: User }) {
   const router = useRouter();
   const initial = Array.from(user.username.trim())[0]?.toUpperCase() ?? "?";
   const displayName = user.display_name || user.username;
+  const avatarSrc = user.avatar_key
+    ? `/v1/avatars/users/${user.id}`
+    : undefined;
 
   async function signOut() {
     await fetch("/v1/auth/logout", { method: "POST" });
@@ -34,9 +38,20 @@ export function UserMenu({ user }: { user: User }) {
           />
         }
       >
-        <span className="grid size-7 shrink-0 place-items-center rounded-[7px] bg-[var(--granite-clay)] font-mono text-xs font-bold text-[#2a1a12] shadow-xs ring-1 ring-black/5 dark:ring-white/10">
-          {initial}
-        </span>
+        {avatarSrc ? (
+          <Image
+            src={avatarSrc}
+            alt=""
+            width={28}
+            height={28}
+            unoptimized
+            className="size-7 shrink-0 rounded-[7px] object-cover shadow-xs ring-1 ring-black/5 dark:ring-white/10"
+          />
+        ) : (
+          <span className="grid size-7 shrink-0 place-items-center rounded-[7px] bg-[var(--granite-clay)] font-mono text-xs font-bold text-[#2a1a12] shadow-xs ring-1 ring-black/5 dark:ring-white/10">
+            {initial}
+          </span>
+        )}
         <span className="hidden max-w-[9rem] truncate text-sm sm:inline">
           {displayName}
         </span>
@@ -55,9 +70,20 @@ export function UserMenu({ user }: { user: User }) {
             className="absolute inset-y-3 left-0 w-0.5 rounded-r-full bg-[var(--granite-clay)]"
           />
           <div className="flex items-center gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--granite-clay)] font-mono text-base font-bold text-[#2a1a12] shadow-xs ring-1 ring-black/5 dark:ring-white/10">
-              {initial}
-            </span>
+            {avatarSrc ? (
+              <Image
+                src={avatarSrc}
+                alt=""
+                width={40}
+                height={40}
+                unoptimized
+                className="size-10 shrink-0 rounded-lg object-cover shadow-xs ring-1 ring-black/5 dark:ring-white/10"
+              />
+            ) : (
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--granite-clay)] font-mono text-base font-bold text-[#2a1a12] shadow-xs ring-1 ring-black/5 dark:ring-white/10">
+                {initial}
+              </span>
+            )}
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-foreground">
                 {displayName}

@@ -8,6 +8,7 @@ import { Brand } from "@/components/brand";
 import { RequiredMark } from "@/components/required-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { AuthResponse } from "@/lib/types";
@@ -196,20 +197,18 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               )}
             </div>
 
-            <label
+            <Label
               htmlFor="remember"
-              className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground"
+              className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-normal text-muted-foreground"
             >
-              <input
+              <Checkbox
                 id="remember"
                 name="remember"
-                type="checkbox"
                 checked={remember}
-                onChange={(event) => setRemember(event.target.checked)}
-                className="size-4 shrink-0 accent-[var(--granite-clay)]"
+                onCheckedChange={(checked) => setRemember(checked === true)}
               />
               Keep me signed in
-            </label>
+            </Label>
 
             <Button type="submit" disabled={pending} className="mt-1 h-11">
               {pending && (

@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CreateServerMenu } from "@/components/create-server-menu";
 import { ServerAvatar } from "@/components/server-avatar";
@@ -52,6 +53,7 @@ async function Dashboard() {
     apiGet<ServersResponse>("/v1/servers"),
     apiGet<UsersResponse>("/v1/users"),
   ]);
+  if (!user) redirect("/login");
   const servers = serverData?.servers ?? [];
   const users = userData?.users ?? [];
 
@@ -95,7 +97,15 @@ async function Dashboard() {
                 }
                 className="group flex items-center gap-3 rounded-xl border bg-card px-3 py-3 shadow-xs outline-none transition-colors hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/50 sm:gap-4 sm:px-4"
               >
-                <ServerAvatar name={server.name} icon={server.icon} />
+                <ServerAvatar
+                  name={server.name}
+                  icon={server.icon}
+                  src={
+                    server.avatar_key
+                      ? `/v1/avatars/servers/${server.id}`
+                      : undefined
+                  }
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                     <h2 className="truncate font-medium">{server.name}</h2>

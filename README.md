@@ -70,7 +70,9 @@ source "$HOME/.moon/bin/env"
 moon run root:all
 ```
 
-Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first start the API creates `backend/data/granite.db` and applies the migrations in `backend/migrations/` automatically. Register an account, then create a server from the dashboard.
+Frontend: `http://localhost:3000` — API: `http://localhost:3001` — Garage S3 API: `http://localhost:3900`. `root:all` starts Garage first, then the API and web app. On first start the API creates `backend/data/granite.db` and applies the migrations in `backend/migrations/` automatically. Register an account, then create a server from the dashboard.
+
+Garage is a local S3-compatible store used for uploaded profile pictures (users and services). Its development configuration lives in `deploy/garage/`; the bucket `lodestone` and a fixed development key are created automatically. Service data and worlds are never stored in S3 — they stay in per-service container volumes.
 
 > The database filename and session cookie still use the old `granite` names. They are internal identifiers kept for compatibility with existing installs; the product itself is Lodestone Panel.
 
@@ -86,7 +88,8 @@ Frontend: `http://localhost:3000` — API: `http://localhost:3001`. On first sta
 - `/dashboard/servers/[id]/activity` — audit trail of power actions, file changes, and sub-users, with the actor
 - `/dashboard/servers/[id]/subusers` — grant permissions by username, change them, or revoke access
 - `/dashboard/servers/[id]/settings` — edit name, description, port, owner, and server icon
-- `/settings` — change display name, username, email, and password
+- `/settings` — change display name, username, email, password, and profile picture
+- Service settings — name, description, port, owner, icon, and service picture
 
 The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Sessions are persistent and renew on use, so opening a new tab or restarting the browser keeps you signed in.
 
@@ -108,11 +111,17 @@ Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-mine
 | `MC_MEMORY`         | `2G`                                     | backend  | Java heap per service                                         |
 | `MC_PORT_BASE`      | `25565`                                  | backend  | First host port; services without a chosen port get the next free one |
 | `MC_FILE_USER`      | `1000:1000`                              | backend  | `UID:GID` used for file operations inside the container       |
+| `S3_ENDPOINT`       | `http://127.0.0.1:3900`                  | backend  | Garage/S3 endpoint for profile pictures                       |
+| `S3_REGION`         | `garage`                                 | backend  | S3 signing region                                             |
+| `S3_BUCKET`         | `lodestone`                              | backend  | Bucket for uploaded pictures                                  |
+| `S3_ACCESS_KEY`     | dev key from `deploy/garage/garage.env`  | backend  | S3 access key ID                                              |
+| `S3_SECRET_KEY`     | dev key from `deploy/garage/garage.env`  | backend  | S3 secret key                                                 |
 
 ## Common tasks
 
 ```bash
-moon run root:all            # start the full stack (API + web), stays running
+moon run root:all            # start Garage, API, and web, stays running
+moon run root:garage         # start only the local Garage S3 service
 moon run root:check          # run every check, test, and build
 moon run :build              # build both projects
 moon run :lint               # clippy + Biome

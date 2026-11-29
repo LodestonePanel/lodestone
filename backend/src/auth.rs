@@ -51,6 +51,7 @@ pub struct User {
     pub email: String,
     pub username: String,
     pub display_name: String,
+    pub avatar_key: String,
 }
 
 /// Public view of a user, safe to show to other signed-in users (no email).
@@ -265,7 +266,7 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
 
     let token_hash = hash_token(cookie.value());
     let user = sqlx::query_as::<_, User>(
-        "SELECT u.id, u.email, u.username, u.display_name
+        "SELECT u.id, u.email, u.username, u.display_name, u.avatar_key
            FROM sessions s
            JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > ?",
@@ -344,6 +345,7 @@ pub async fn register(
         email,
         display_name: username.clone(),
         username,
+        avatar_key: String::new(),
     };
     let jar = start_session(
         &state.db,
@@ -386,6 +388,7 @@ pub async fn login(
         email: record.email,
         username: record.username,
         display_name: record.display_name,
+        avatar_key: String::new(),
     };
     let ttl = if input.remember {
         REMEMBER_TTL
