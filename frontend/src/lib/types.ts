@@ -51,6 +51,23 @@ export type World = {
 
 export type WorldsResponse = { worlds: World[] };
 
+export type Player = {
+  name: string;
+  uuid: string;
+  last_seen: number | null;
+  op: boolean;
+  banned: boolean;
+  whitelisted: boolean;
+  online: boolean;
+};
+
+export type PlayersResponse = {
+  online: Player[];
+  known: Player[];
+};
+
+export type Gamemode = "survival" | "creative" | "adventure" | "spectator";
+
 export type Server = {
   id: number;
   name: string;

@@ -137,6 +137,10 @@ pub struct Server {
 }
 
 impl ServerRow {
+    pub(crate) fn container_name(&self) -> &str {
+        &self.container_name
+    }
+
     pub(crate) fn owner(&self) -> UserSummary {
         UserSummary {
             id: self.owner_id,

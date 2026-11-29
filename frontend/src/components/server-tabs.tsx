@@ -7,11 +7,12 @@ import {
   SettingsIcon,
   SlidersHorizontalIcon,
   SquareTerminalIcon,
+  UserRoundIcon,
   UsersIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -34,6 +35,11 @@ export function ServerTabs({
   collapsed?: boolean;
 }) {
   const pathname = usePathname();
+  // The sidebar lives in a cached App Shell, so its prerendered HTML can carry
+  // a different pathname than the page being hydrated. Decide active state
+  // after mount so the server and first client render agree.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const base = `/dashboard/servers/${serverId}`;
   const trailing: Tab[] = [
     { href: `${base}/activity`, label: "Activity", icon: ActivityIcon },
@@ -54,6 +60,11 @@ export function ServerTabs({
           ...(kind === "minecraft"
             ? [
                 { href: `${base}/worlds`, label: "Worlds", icon: CompassIcon },
+                {
+                  href: `${base}/players`,
+                  label: "Players",
+                  icon: UserRoundIcon,
+                },
                 {
                   href: `${base}/properties`,
                   label: "Properties",
@@ -77,10 +88,11 @@ export function ServerTabs({
       }
     >
       {tabs.map(({ href, label, icon: Icon }) => {
-        const active =
-          href === `${base}/files`
+        const active = mounted
+          ? href === `${base}/files`
             ? pathname === href || pathname.startsWith(`${href}/`)
-            : pathname === href;
+            : pathname === href
+          : false;
         const link = (
           <Link
             href={href}

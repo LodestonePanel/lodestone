@@ -5,6 +5,7 @@ mod containers;
 mod db;
 mod files;
 mod permissions;
+mod players;
 mod ratelimit;
 mod s3;
 mod servers;
@@ -93,6 +94,19 @@ async fn main() {
         )
         .route("/v1/servers/{id}/console", get(servers::console))
         .route("/v1/servers/{id}/activity", get(activity::list))
+        .route("/v1/servers/{id}/players", get(players::list))
+        .route("/v1/servers/{id}/players/{name}/op", post(players::op))
+        .route("/v1/servers/{id}/players/{name}/deop", post(players::deop))
+        .route("/v1/servers/{id}/players/{name}/ban", post(players::ban))
+        .route(
+            "/v1/servers/{id}/players/{name}/unban",
+            post(players::unban),
+        )
+        .route("/v1/servers/{id}/players/{name}/kick", post(players::kick))
+        .route(
+            "/v1/servers/{id}/players/{name}/gamemode",
+            post(players::gamemode),
+        )
         .route("/v1/servers/{id}/power", post(servers::power))
         .route(
             "/v1/servers/{id}/avatar",
