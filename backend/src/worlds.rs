@@ -22,13 +22,7 @@ use crate::{
 const MAX_NAME_LENGTH: usize = 64;
 const MAX_SEED_LENGTH: usize = 128;
 const DIMENSIONS: [&str; 3] = ["overworld", "nether", "end"];
-const WORLD_TYPES: [&str; 5] = [
-    "default",
-    "flat",
-    "amplified",
-    "plotsquared",
-    "singleplayer",
-];
+const WORLD_TYPES: [&str; 4] = ["default", "flat", "large_biomes", "amplified"];
 
 fn now() -> i64 {
     SystemTime::now()
@@ -158,11 +152,8 @@ async fn level_type(state: &AppState, container: &str) -> &'static str {
             if value.contains("amplified") {
                 return "amplified";
             }
-            if value.contains("plot") {
-                return "plotsquared";
-            }
-            if value.contains("singleplayer") {
-                return "singleplayer";
+            if value.contains("large_biomes") || value.contains("largebiomes") {
+                return "large_biomes";
             }
         }
     }

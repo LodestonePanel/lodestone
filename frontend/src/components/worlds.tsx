@@ -42,9 +42,8 @@ const dimensionOptions = [
 const typeOptions = [
   { value: "default", label: "Default" },
   { value: "flat", label: "Flat" },
+  { value: "large_biomes", label: "Large Biomes" },
   { value: "amplified", label: "Amplified" },
-  { value: "plotsquared", label: "PlotSquared" },
-  { value: "singleplayer", label: "Singleplayer" },
 ];
 
 const images: Record<string, string> = {
@@ -333,7 +332,7 @@ export function Worlds({ serverId }: { serverId: number }) {
                 variant="ghost"
                 aria-label={`View details for ${world.name}`}
                 onClick={() => setSelected(world)}
-                className="group/card h-auto w-full justify-start overflow-hidden rounded-xl border bg-card p-0 text-left shadow-xs transition-all duration-200 hover:-translate-y-1 hover:shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+                className="group/card flex h-auto w-full flex-col items-stretch gap-0 justify-start overflow-hidden rounded-xl border bg-card p-0 text-left shadow-xs transition-all duration-200 hover:-translate-y-1 hover:shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
               >
                 <div className="relative h-44 w-full overflow-hidden">
                   <Image
