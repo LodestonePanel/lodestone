@@ -30,6 +30,9 @@ pub struct RegisterInput {
     pub email: String,
     pub username: String,
     pub password: String,
+    /// Required only when the server sets REGISTRATION_INVITE_CODE.
+    #[serde(default)]
+    pub invite_code: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -178,7 +181,21 @@ fn verify_password(password: &str, stored: &str) -> Result<(), ApiError> {
 }
 
 fn validate_email(email: &str) -> Result<(), ApiError> {
-    if email.is_empty() || email.len() > 254 || !email.contains('@') {
+    let valid = email.len() <= 254
+        && !email.chars().any(char::is_control)
+        && !email.chars().any(char::is_whitespace)
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty()
+                && local.len() <= 64
+                && domain.len() >= 3
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && domain
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '-')
+        });
+    if !valid {
         return Err(bad_request("Enter a valid email address."));
     }
     Ok(())
@@ -223,6 +240,18 @@ fn validate_display_name(name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Explicit overrides let deployments behind a TLS terminator mark cookies
+/// Secure even when the API itself only sees plain HTTP.
+fn secure_cookie(uri: &Uri) -> bool {
+    match std::env::var("COOKIE_SECURE") {
+        Ok(value) => matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes"
+        ),
+        Err(_) => uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS),
+    }
+}
+
 async fn start_session(
     db: &SqlitePool,
     jar: CookieJar,
@@ -236,13 +265,20 @@ async fn start_session(
         rand::random::<u128>()
     );
 
-    sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-        .bind(hash_token(&token))
-        .bind(user_id)
-        .bind(now() + ttl.as_secs() as i64)
-        .execute(db)
-        .await
-        .map_err(|_| internal("Could not create session."))?;
+    let expires = now() + ttl.as_secs() as i64;
+    sqlx::query(
+        "INSERT INTO sessions
+            (token_hash, user_id, expires_at, max_expires_at, renewable)
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(hash_token(&token))
+    .bind(user_id)
+    .bind(expires)
+    .bind(expires)
+    .bind(i64::from(ttl >= SESSION_TTL))
+    .execute(db)
+    .await
+    .map_err(|_| internal("Could not create session."))?;
 
     let lifetime = CookieDuration::seconds(ttl.as_secs() as i64);
     let cookie = Cookie::build((SESSION_COOKIE, token))
@@ -278,18 +314,31 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
     .map_err(|_| internal("Could not look up the session."))?
     .ok_or_else(unauthorized)?;
 
-    // Sliding renewal: once a session has less than an hour left, give it a
-    // fresh 30 days. Activity therefore keeps the user signed in indefinitely.
-    let _ = sqlx::query(
-        "UPDATE sessions SET expires_at = ?
-          WHERE token_hash = ? AND expires_at BETWEEN ? AND ?",
+    // Sliding renewal only for sessions whose chosen lifetime allows it: a
+    // short "do not keep me signed in" session must stay short.
+    let session: Option<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT expires_at, renewable, max_expires_at FROM sessions WHERE token_hash = ?",
     )
-    .bind(now() + SESSION_TTL.as_secs() as i64)
     .bind(&token_hash)
-    .bind(now())
-    .bind(now() + 60 * 60)
-    .execute(db)
-    .await;
+    .fetch_optional(db)
+    .await
+    .unwrap_or(None);
+
+    if let Some((expires_at, renewable, max_expires_at)) = session {
+        let horizon = now() + 60 * 60;
+        if renewable != 0 && expires_at < horizon {
+            let renewed = (now() + SESSION_TTL.as_secs() as i64).min(max_expires_at);
+            let _ = sqlx::query(
+                "UPDATE sessions SET expires_at = ?
+                  WHERE token_hash = ? AND expires_at < ?",
+            )
+            .bind(renewed)
+            .bind(&token_hash)
+            .bind(horizon)
+            .execute(db)
+            .await;
+        }
+    }
 
     Ok(user)
 }
@@ -300,6 +349,16 @@ pub async fn register(
     jar: CookieJar,
     Json(input): Json<RegisterInput>,
 ) -> Result<(CookieJar, Json<AuthResponse>), ApiError> {
+    state.register_limit.check("register")?;
+
+    let invite_required = std::env::var("REGISTRATION_INVITE_CODE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .is_some_and(|expected| input.invite_code.trim() != expected.trim());
+    if invite_required {
+        return Err(bad_request("A valid invite code is required."));
+    }
+
     let email = input.email.trim().to_lowercase();
     let username = input.username.trim().to_string();
     validate_registration(&email, &username, &input.password)?;
@@ -347,14 +406,7 @@ pub async fn register(
         username,
         avatar_key: String::new(),
     };
-    let jar = start_session(
-        &state.db,
-        jar,
-        user_id,
-        SESSION_TTL,
-        uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS),
-    )
-    .await?;
+    let jar = start_session(&state.db, jar, user_id, SESSION_TTL, secure_cookie(&uri)).await?;
     Ok((jar, Json(AuthResponse { user })))
 }
 
@@ -368,6 +420,7 @@ pub async fn login(
     if email.is_empty() || input.password.is_empty() {
         return Err(bad_request("Email and password are required."));
     }
+    state.login_limit.check(&format!("login:{email}"))?;
 
     let record: Option<UserRecord> = sqlx::query_as(
         "SELECT id, email, username, display_name, password_hash FROM users WHERE email = ?",
@@ -395,14 +448,7 @@ pub async fn login(
     } else {
         SHORT_TTL
     };
-    let jar = start_session(
-        &state.db,
-        jar,
-        user.id,
-        ttl,
-        uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS),
-    )
-    .await?;
+    let jar = start_session(&state.db, jar, user.id, ttl, secure_cookie(&uri)).await?;
     Ok((jar, Json(AuthResponse { user })))
 }
 
@@ -504,6 +550,7 @@ pub async fn change_password(
     Json(input): Json<ChangePasswordInput>,
 ) -> Result<StatusCode, ApiError> {
     let user = current_user(&state.db, &jar).await?;
+    state.login_limit.check(&format!("password:{}", user.id))?;
     validate_password(&input.new_password)?;
     if input.current_password == input.new_password {
         return Err(bad_request("Choose a different password."));
@@ -524,6 +571,18 @@ pub async fn change_password(
         .execute(&state.db)
         .await
         .map_err(|_| internal("Could not save your new password."))?;
+
+    // A password reset should end every other session, including ones an
+    // attacker may have started with a stolen password.
+    let current_hash = jar
+        .get(SESSION_COOKIE)
+        .map(|cookie| hash_token(cookie.value()))
+        .unwrap_or_default();
+    let _ = sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?")
+        .bind(user.id)
+        .bind(current_hash)
+        .execute(&state.db)
+        .await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -550,11 +609,29 @@ pub async fn list_users(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<Json<UsersResponse>, ApiError> {
-    current_user(&state.db, &jar).await?;
+    let user = current_user(&state.db, &jar).await?;
 
+    // Only surface people the caller already shares a service with, plus
+    // themselves, so signups cannot enumerate the full user directory.
     let users = sqlx::query_as::<_, UserSummary>(
-        "SELECT id, username FROM users ORDER BY username COLLATE NOCASE",
+        "SELECT DISTINCT u.id, u.username FROM users u
+          WHERE u.id = ?
+             OR u.id IN (SELECT owner_id FROM servers
+                          WHERE owner_id = ? OR created_by = ?)
+             OR u.id IN (SELECT created_by FROM servers
+                          WHERE owner_id = ? OR created_by = ?)
+             OR u.id IN (SELECT su.user_id FROM server_subusers su
+                          WHERE su.server_id IN (SELECT id FROM servers
+                              WHERE owner_id = ? OR created_by = ?))
+          ORDER BY u.username COLLATE NOCASE",
     )
+    .bind(user.id)
+    .bind(user.id)
+    .bind(user.id)
+    .bind(user.id)
+    .bind(user.id)
+    .bind(user.id)
+    .bind(user.id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| internal("Could not list users."))?;

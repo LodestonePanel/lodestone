@@ -36,13 +36,18 @@ fn image_type(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
         Some(("webp", "image/webp"))
     } else if bytes.starts_with(b"GIF8") {
         Some(("gif", "image/gif"))
+    } else if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && matches!(&bytes[8..12], b"avif" | b"avis")
+    {
+        Some(("avif", "image/avif"))
     } else {
         None
     }
 }
 
 async fn read_image(mut multipart: Multipart) -> Result<Image, ApiError> {
-    while let Some(field) = multipart
+    while let Some(mut field) = multipart
         .next_field()
         .await
         .map_err(|_| bad_request("Could not read the uploaded image."))?
@@ -50,15 +55,23 @@ async fn read_image(mut multipart: Multipart) -> Result<Image, ApiError> {
         if field.name() != Some("file") {
             continue;
         }
-        let bytes = field
-            .bytes()
+        // Stream in bounded chunks instead of buffering an unbounded body.
+        let mut bytes = Vec::new();
+        while let Some(chunk) = field
+            .chunk()
             .await
-            .map_err(|_| bad_request("Could not read the uploaded image."))?;
-        if bytes.is_empty() || bytes.len() > MAX_AVATAR_BYTES {
-            return Err(bad_request("Choose an image smaller than 2 MiB."));
+            .map_err(|_| bad_request("Could not read the uploaded image."))?
+        {
+            bytes.extend_from_slice(&chunk);
+            if bytes.len() > MAX_AVATAR_BYTES {
+                return Err(bad_request("Choose an image smaller than 2 MiB."));
+            }
+        }
+        if bytes.is_empty() {
+            return Err(bad_request("Choose an image to upload."));
         }
         let Some((extension, content_type)) = image_type(&bytes) else {
-            return Err(bad_request("Use a PNG, JPEG, WebP, or GIF image."));
+            return Err(bad_request("Use an AVIF, WebP, PNG, JPEG, or GIF image."));
         };
         return Ok(Image {
             bytes: bytes.to_vec(),
@@ -71,11 +84,12 @@ async fn read_image(mut multipart: Multipart) -> Result<Image, ApiError> {
 
 fn object_key(scope: &str, id: i64, extension: &str) -> String {
     format!(
-        "avatars/{scope}/{id}/{}-{id:x}.{extension}",
+        "avatars/{scope}/{id}/{}-{:016x}.{extension}",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
-            .as_millis()
+            .as_millis(),
+        rand::random::<u64>()
     )
 }
 
@@ -86,6 +100,7 @@ pub async fn upload_me(
     multipart: Multipart,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
+    state.login_limit.check(&format!("avatar:{}", user.id))?;
     let image = read_image(multipart).await?;
     let key = object_key("users", user.id, image.extension);
     state
@@ -106,7 +121,10 @@ pub async fn upload_me(
         .await
         .map_err(|_| internal("Could not save your profile picture."))?;
     if let Some(previous) = previous.filter(|value| !value.is_empty() && value != &key) {
-        let _ = state.storage.delete(&previous).await;
+        match state.storage.delete(&previous).await {
+            Ok(()) => {}
+            Err(error) => eprintln!("Could not delete previous avatar {previous}: {error}"),
+        }
     }
 
     Ok(Json(AuthResponse {
@@ -138,6 +156,7 @@ pub async fn upload_server(
             "Only the owner can change this service's picture.",
         ));
     }
+    state.login_limit.check(&format!("avatar:{}", user.id))?;
     let image = read_image(multipart).await?;
     let key = object_key("servers", id, image.extension);
     state
@@ -159,7 +178,10 @@ pub async fn upload_server(
         .await
         .map_err(|_| internal("Could not save the service picture."))?;
     if let Some(previous) = previous.filter(|value| !value.is_empty() && value != &key) {
-        let _ = state.storage.delete(&previous).await;
+        match state.storage.delete(&previous).await {
+            Ok(()) => {}
+            Err(error) => eprintln!("Could not delete previous avatar {previous}: {error}"),
+        }
     }
 
     Ok(Json(json!({ "avatar_key": key })))
@@ -210,7 +232,10 @@ async fn clear_key(state: &AppState, is_user: bool, id: i64) -> Result<(), ApiEr
         return Err(internal("Could not remove the picture."));
     }
     if let Some(key) = key.filter(|value| !value.is_empty()) {
-        let _ = state.storage.delete(&key).await;
+        match state.storage.delete(&key).await {
+            Ok(()) => {}
+            Err(error) => eprintln!("Could not delete avatar {key}: {error}"),
+        }
     }
     Ok(())
 }

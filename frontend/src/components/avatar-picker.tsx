@@ -18,6 +18,23 @@ const SIZE = 256;
 
 type Point = { x: number; y: number };
 
+/** Encode the cropped square as AVIF, falling back where unsupported. */
+async function encodeAvatar(canvas: HTMLCanvasElement) {
+  for (const [type, quality, extension] of [
+    ["image/avif", 0.7, "avif"],
+    ["image/webp", 0.82, "webp"],
+    ["image/png", undefined, "png"],
+  ] as const) {
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, type, quality),
+    );
+    // Browsers silently fall back to PNG when a codec is unsupported; only
+    // accept a blob that actually has the requested type.
+    if (blob && blob.size > 0 && blob.type === type) return { blob, extension };
+  }
+  throw new Error("Could not encode the cropped image.");
+}
+
 /**
  * Uploads a square-cropped profile picture to the S3-backed avatar endpoint.
  * Servers and users use the same flow with different endpoints.
@@ -100,10 +117,7 @@ export function AvatarPicker({
         SIZE,
         SIZE,
       );
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png"),
-      );
-      if (!blob) throw new Error("Could not crop the image.");
+      const { blob, extension } = await encodeAvatar(canvas);
 
       const path =
         endpoint === "me"
@@ -113,7 +127,7 @@ export function AvatarPicker({
         method: "POST",
         body: (() => {
           const form = new FormData();
-          form.append("file", blob, "avatar.png");
+          form.append("file", blob, `avatar.${extension}`);
           return form;
         })(),
       });

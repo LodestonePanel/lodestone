@@ -286,6 +286,18 @@ fn validate_image(image: &str) -> Result<(), ApiError> {
     {
         return Err(bad_request("Enter a valid container image name."));
     }
+    let registry_blocked = std::env::var("ALLOWED_IMAGE_PREFIXES")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .is_some_and(|allowlist| {
+            !allowlist
+                .split(',')
+                .map(str::trim)
+                .any(|prefix| image.starts_with(prefix))
+        });
+    if registry_blocked {
+        return Err(bad_request("That image registry is not allowed."));
+    }
     Ok(())
 }
 
@@ -507,6 +519,11 @@ pub async fn update_server(
     if !access.can_manage() {
         return Err(forbidden("Only the owner can change server settings."));
     }
+    // A creator who is no longer the owner must not be able to reassign the
+    // service to themselves.
+    if input.owner_id != access.row.owner_id && access.row.owner_id != user.id {
+        return Err(forbidden("Only the owner can transfer this service."));
+    }
 
     let name = input.name.trim().to_string();
     let description = input.description.trim().to_string();
@@ -657,14 +674,11 @@ pub async fn power(
                 "Power action {:?} on {container} failed: {error}",
                 input.action
             );
-            return Err(internal(format!(
-                "The server could not be {}: {error}",
-                match input.action {
-                    PowerAction::Start => "started",
-                    PowerAction::Stop => "stopped",
-                    PowerAction::Restart => "restarted",
-                }
-            )));
+            return Err(internal(match input.action {
+                PowerAction::Start => "The server could not be started.",
+                PowerAction::Stop => "The server could not be stopped.",
+                PowerAction::Restart => "The server could not be restarted.",
+            }));
         }
     }
 
@@ -704,6 +718,11 @@ pub async fn create_server(
         validate_image(&image)?;
     }
 
+    // Services are always created for the caller. Assigning one to somebody
+    // else would let any signup fill another account with containers.
+    if input.owner_id.is_some_and(|owner| owner != user.id) {
+        return Err(forbidden("You can only create services you own."));
+    }
     let owner_id = input.owner_id.unwrap_or(user.id);
     let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = ?")
         .bind(owner_id)

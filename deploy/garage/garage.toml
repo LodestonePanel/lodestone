@@ -1,5 +1,5 @@
-# Development-only Garage configuration. Values are intentionally fixed so the
-# API can use the same credentials without a separate bootstrap step.
+# Template for the local Garage instance. `scripts/start-garage.sh` renders it
+# to generated.toml with random secrets; no usable secret is committed here.
 metadata_dir = "/var/lib/garage/meta"
 data_dir = "/var/lib/garage/data"
 db_engine = "sqlite"
@@ -7,7 +7,7 @@ replication_factor = 1
 
 rpc_bind_addr = "[::]:3901"
 rpc_public_addr = "127.0.0.1:3901"
-rpc_secret = "6c6f646573746f6e652d6465762d7270632d7365637265742d30303030303030"
+rpc_secret = "${GARAGE_RPC_SECRET}"
 
 [s3_api]
 s3_region = "garage"
@@ -21,5 +21,5 @@ index = "index.html"
 
 [admin]
 api_bind_addr = "[::]:3903"
-admin_token = "lodestone-dev-admin"
-metrics_token = "lodestone-dev-metrics"
+admin_token = "${GARAGE_ADMIN_TOKEN}"
+metrics_token = "${GARAGE_METRICS_TOKEN}"

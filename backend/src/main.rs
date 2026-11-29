@@ -5,6 +5,7 @@ mod containers;
 mod db;
 mod files;
 mod permissions;
+mod ratelimit;
 mod s3;
 mod servers;
 mod subusers;
@@ -12,6 +13,10 @@ mod worlds;
 
 use axum::{
     Json, Router,
+    extract::Request,
+    http::HeaderValue,
+    middleware::{self, Next},
+    response::Response,
     routing::{get, patch, post},
 };
 use serde::Serialize;
@@ -23,6 +28,8 @@ pub struct AppState {
     pub db: SqlitePool,
     pub runtime: Arc<containers::Runtime>,
     pub storage: Arc<s3::Storage>,
+    pub login_limit: Arc<ratelimit::RateLimiter>,
+    pub register_limit: Arc<ratelimit::RateLimiter>,
 }
 
 const DEFAULT_PORT: u16 = 3001;
@@ -38,7 +45,15 @@ async fn main() {
     let state = AppState {
         db,
         runtime: Arc::new(containers::Runtime::from_env()),
-        storage: Arc::new(s3::Storage::from_env()),
+        storage: Arc::new(s3::Storage::from_env().expect("failed to configure S3 credentials")),
+        login_limit: Arc::new(ratelimit::RateLimiter::new(
+            5,
+            std::time::Duration::from_secs(15 * 60),
+        )),
+        register_limit: Arc::new(ratelimit::RateLimiter::new(
+            20,
+            std::time::Duration::from_secs(10 * 60),
+        )),
     };
     servers::recover_interrupted(&state)
         .await
@@ -102,6 +117,7 @@ async fn main() {
         .route("/v1/servers/{id}/files/download", get(files::download))
         .route("/v1/servers/{id}/files/folders", post(files::create_folder))
         .route("/v1/servers/{id}/files/move", post(files::rename))
+        .layer(middleware::from_fn(security_headers))
         .with_state(state);
 
     let port = std::env::var("PORT")
@@ -119,6 +135,25 @@ async fn main() {
     );
 
     axum::serve(listener, app).await.expect("server failed");
+}
+
+/// Headers that apply to every response, including JSON errors.
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        axum::http::header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        axum::http::header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("DENY"),
+    );
+    response
 }
 
 async fn root() -> &'static str {

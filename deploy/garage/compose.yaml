@@ -5,12 +5,12 @@ services:
     restart: unless-stopped
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     env_file:
-      - ./garage.env
+      - ./generated.env
     ports:
       - "3900:3900"
       - "3903:3903"
     volumes:
-      - ./garage.toml:/etc/garage.toml:ro
+      - ./generated.toml:/etc/garage.toml:ro
       - garage-meta:/var/lib/garage/meta
       - garage-data:/var/lib/garage/data
 

@@ -124,7 +124,8 @@ fn exec_error(stderr: &str) -> ApiError {
     } else if message.is_empty() {
         internal("The file operation failed.")
     } else {
-        internal(format!("The file operation failed: {message}"))
+        eprintln!("File operation failed: {message}");
+        internal("The file operation failed.")
     }
 }
 

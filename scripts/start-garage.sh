@@ -7,12 +7,39 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 runtime="${CONTAINER_RUNTIME:-podman}"
 name="lodestone-garage"
-config="$root/deploy/garage/garage.toml"
+dir="$root/deploy/garage"
+env_file="$dir/generated.env"
+config="$dir/generated.toml"
+
+if [ ! -f "$env_file" ]; then
+  if "$runtime" container exists "$name" >/dev/null 2>&1; then
+    echo "Garage is running but $env_file is missing. Recover the key with" >&2
+    echo "  $runtime exec $name /garage key info" >&2
+    echo "or remove the Garage volumes and start again." >&2
+    exit 1
+  fi
+  umask 077
+  {
+    echo "GARAGE_DEFAULT_ACCESS_KEY=GK$(openssl rand -hex 16)"
+    echo "GARAGE_DEFAULT_SECRET_KEY=$(openssl rand -hex 32)"
+    echo "GARAGE_DEFAULT_BUCKET=lodestone"
+    echo "GARAGE_RPC_SECRET=$(openssl rand -hex 32)"
+    echo "GARAGE_ADMIN_TOKEN=$(openssl rand -hex 32)"
+    echo "GARAGE_METRICS_TOKEN=$(openssl rand -hex 32)"
+  } > "$env_file"
+  echo "Generated local Garage credentials in $env_file"
+fi
 
 set -a
 # shellcheck source=/dev/null
-source "$root/deploy/garage/garage.env"
+source "$env_file"
 set +a
+
+sed -e "s|\${GARAGE_RPC_SECRET}|$GARAGE_RPC_SECRET|g" \
+    -e "s|\${GARAGE_ADMIN_TOKEN}|$GARAGE_ADMIN_TOKEN|g" \
+    -e "s|\${GARAGE_METRICS_TOKEN}|$GARAGE_METRICS_TOKEN|g" \
+    "$dir/garage.toml" > "$config"
+chmod 600 "$config"
 
 if "$runtime" container exists "$name" >/dev/null 2>&1 && "$runtime" start "$name" >/dev/null 2>&1; then
   echo "Restarted existing Garage container"

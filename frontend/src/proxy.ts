@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 const SESSION_COOKIE = "granite_session";
+const API_ORIGIN = process.env.API_URL ?? "http://localhost:3001";
 
 /**
  * Auth gate before rendering. A missing or expired session is redirected to
@@ -17,7 +18,7 @@ export async function proxy(request: NextRequest) {
   }
 
   try {
-    const response = await fetch(new URL("/v1/auth/me", request.url), {
+    const response = await fetch(`${API_ORIGIN}/v1/auth/me`, {
       headers: { Cookie: `${SESSION_COOKIE}=${token}` },
       cache: "no-store",
     });

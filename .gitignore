@@ -22,6 +22,10 @@
 .env.local
 .env.*.local
 
+# Locally generated Garage secrets and rendered config
+/deploy/garage/generated.env
+/deploy/garage/generated.toml
+
 # Editors and OS
 .DS_Store
 .idea/

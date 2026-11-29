@@ -72,7 +72,7 @@ moon run root:all
 
 Frontend: `http://localhost:3000` — API: `http://localhost:3001` — Garage S3 API: `http://localhost:3900`. `root:all` starts Garage first, then the API and web app. On first start the API creates `backend/data/granite.db` and applies the migrations in `backend/migrations/` automatically. Register an account, then create a server from the dashboard.
 
-Garage is a local S3-compatible store used for uploaded profile pictures (users and services). Its development configuration lives in `deploy/garage/`; the bucket `lodestone` and a fixed development key are created automatically. Service data and worlds are never stored in S3 — they stay in per-service container volumes.
+Garage is a local S3-compatible store used for uploaded profile pictures (users and services). Its development configuration lives in `deploy/garage/`; a `.gitignore`d `generated.env` with random credentials and a rendered config are created on first start, along with the `lodestone` bucket. Service data and worlds are never stored in S3 — they stay in per-service container volumes.
 
 > The database filename and session cookie still use the old `granite` names. They are internal identifiers kept for compatibility with existing installs; the product itself is Lodestone Panel.
 
@@ -114,8 +114,11 @@ Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-mine
 | `S3_ENDPOINT`       | `http://127.0.0.1:3900`                  | backend  | Garage/S3 endpoint for profile pictures                       |
 | `S3_REGION`         | `garage`                                 | backend  | S3 signing region                                             |
 | `S3_BUCKET`         | `lodestone`                              | backend  | Bucket for uploaded pictures                                  |
-| `S3_ACCESS_KEY`     | dev key from `deploy/garage/garage.env`  | backend  | S3 access key ID                                              |
-| `S3_SECRET_KEY`     | dev key from `deploy/garage/garage.env`  | backend  | S3 secret key                                                 |
+| `S3_ACCESS_KEY`     | dev key from `deploy/garage/generated.env`  | backend  | S3 access key ID                                              |
+| `S3_SECRET_KEY`     | dev key from `deploy/garage/generated.env`  | backend  | S3 secret key                                                 |
+| `COOKIE_SECURE`     | request scheme                             | backend  | Force/override the `Secure` flag on the session cookie         |
+| `REGISTRATION_INVITE_CODE` | unset (open signup)                 | backend  | Require this code when registering                            |
+| `ALLOWED_IMAGE_PREFIXES`   | unset (any image)                   | backend  | Comma-separated registry prefixes allowed for Docker services |
 
 ## Common tasks
 
