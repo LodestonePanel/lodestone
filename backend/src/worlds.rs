@@ -93,6 +93,130 @@ fn slugify(name: &str) -> String {
     }
 }
 
+/// A world directory found in the server's `/data` volume.
+struct DiscoveredWorld {
+    name: String,
+    slug: String,
+    dimension: &'static str,
+}
+
+/// Map a `level.dat` path to a world. Vanilla dimensions are directories like
+/// `world_nether` and `world_the_end`; each is shown with its own dimension.
+fn world_from_level_dat(path: &str) -> Option<DiscoveredWorld> {
+    let directory = path.strip_suffix("/level.dat")?;
+    let (parent, folder) = directory.rsplit_once('/')?;
+    if parent != "/data" || folder.is_empty() {
+        return None;
+    }
+    let (base, dimension) = if let Some(base) = folder.strip_suffix("_the_end") {
+        (base, "end")
+    } else if let Some(base) = folder.strip_suffix("_nether") {
+        (base, "nether")
+    } else {
+        (folder, "overworld")
+    };
+    if base.is_empty() {
+        return None;
+    }
+    let slug = if dimension == "overworld" {
+        slugify(base)
+    } else {
+        format!("{}-{dimension}", slugify(base))
+    };
+    Some(DiscoveredWorld {
+        name: base.to_string(),
+        slug,
+        dimension,
+    })
+}
+
+/// Read `level-type` from server.properties so discovered worlds get the
+/// right type badge. Falls back to `default` when the file is missing.
+async fn level_type(state: &AppState, container: &str) -> &'static str {
+    let output = state
+        .runtime
+        .file_command(container, false)
+        .args(["cat", "--", "/data/server.properties"])
+        .output()
+        .await;
+    let Ok(output) = output else { return "default" };
+    if !output.status.success() {
+        return "default";
+    }
+    let properties = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    for line in properties.lines() {
+        if let Some((key, value)) = line.split_once('=') {
+            if key.trim() != "level-type" {
+                continue;
+            }
+            let value = value.trim();
+            if value.contains("flat") {
+                return "flat";
+            }
+            if value.contains("amplified") {
+                return "amplified";
+            }
+            if value.contains("plot") {
+                return "plotsquared";
+            }
+            if value.contains("singleplayer") {
+                return "singleplayer";
+            }
+        }
+    }
+    "default"
+}
+
+/// Register worlds that Minecraft created on first start so the panel shows
+/// them without requiring the user to create them manually first.
+async fn discover_worlds(state: &AppState, id: i64, container: &str) {
+    let output = state
+        .runtime
+        .file_command(container, false)
+        .args([
+            "find",
+            "/data",
+            "-maxdepth",
+            "2",
+            "-name",
+            "level.dat",
+            "-print",
+        ])
+        .output()
+        .await;
+    let Ok(output) = output else { return };
+    if !output.status.success() {
+        return;
+    }
+
+    let world_type = level_type(state, container).await;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Some(world) = world_from_level_dat(line.trim()) else {
+            continue;
+        };
+        let created_at = now();
+        let result = sqlx::query(
+            "INSERT OR IGNORE INTO worlds
+                (server_id, name, slug, seed, dimension, world_type, created_at)
+             VALUES (?, ?, ?, '', ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(&world.name)
+        .bind(&world.slug)
+        .bind(world.dimension)
+        .bind(world_type)
+        .bind(created_at)
+        .execute(&state.db)
+        .await;
+        if let Err(error) = result {
+            eprintln!(
+                "Could not register discovered world {}: {error}",
+                world.slug
+            );
+        }
+    }
+}
+
 #[derive(Debug, FromRow)]
 struct WorldRow {
     id: i64,
@@ -139,6 +263,16 @@ pub async fn list(
     let user = current_user(&state.db, &jar).await?;
     let access = server_access(&state, id, &user).await?;
     require_permission(&access, Permission::FileRead)?;
+
+    let runtime: Option<(String, String)> =
+        sqlx::query_as("SELECT kind, container_name FROM servers WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|_| internal("Could not look up the service."))?;
+    if let Some((_, container)) = runtime.filter(|(kind, _)| kind == "minecraft") {
+        discover_worlds(&state, id, &container).await;
+    }
 
     let rows = sqlx::query_as::<_, WorldRow>(
         "SELECT id, name, seed, dimension, world_type, created_at
@@ -219,4 +353,32 @@ pub async fn create(
             created_at,
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_vanilla_world_directories() {
+        let overworld = world_from_level_dat("/data/world/level.dat").unwrap();
+        assert_eq!(overworld.name, "world");
+        assert_eq!(overworld.slug, "world");
+        assert_eq!(overworld.dimension, "overworld");
+
+        let nether = world_from_level_dat("/data/world_nether/level.dat").unwrap();
+        assert_eq!(nether.name, "world");
+        assert_eq!(nether.slug, "world-nether");
+        assert_eq!(nether.dimension, "nether");
+
+        let end = world_from_level_dat("/data/world_the_end/level.dat").unwrap();
+        assert_eq!(end.slug, "world-end");
+        assert_eq!(end.dimension, "end");
+    }
+
+    #[test]
+    fn ignores_unrelated_level_files() {
+        assert!(world_from_level_dat("/data/worlds/custom/level.dat").is_none());
+        assert!(world_from_level_dat("/data/level.dat").is_none());
+    }
 }

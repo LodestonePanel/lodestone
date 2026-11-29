@@ -162,7 +162,8 @@ export function Worlds({ serverId }: { serverId: number }) {
             Worlds
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Every world registered on this server, in one place.
+            Worlds on this server, including ones Minecraft created on first
+            start.
           </p>
         </div>
         <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -307,8 +308,8 @@ export function Worlds({ serverId }: { serverId: number }) {
           </span>
           <h3 className="mt-4 font-medium">No worlds yet</h3>
           <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
-            Create a world to register it here and prepare its directory on the
-            server.
+            Start the server and join once, or create a world, and it will show
+            up here.
           </p>
         </div>
       ) : (
