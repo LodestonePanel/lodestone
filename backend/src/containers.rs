@@ -27,13 +27,14 @@ const RCON_TIMEOUT: Duration = Duration::from_secs(10);
 /// The runtime default of 10 s can cut off saving large worlds.
 const STOP_TIMEOUT_SECS: &str = "60";
 const MAX_ERROR_LENGTH: usize = 1000;
-/// Tells the itzg image to leave an existing server.properties alone. Without
-/// it, every start rewrites settings such as the MOTD from the container's
-/// environment and undoes edits made in the panel.
-const MANUAL_PROPERTIES: &str = "OVERRIDE_SERVER_PROPERTIES=false";
 /// Environment the panel sets on Minecraft containers; kept when one is
-/// re-created.
-const PANEL_ENV: [&str; 4] = ["EULA=", "MEMORY=", "MOTD=", "TYPE="];
+/// re-created. The itzg image writes every set property variable (such as
+/// `MOTD`) into server.properties on each start, so none are set here: the
+/// first MOTD is seeded into server.properties instead and edits in the
+/// panel are kept.
+const PANEL_ENV: [&str; 3] = ["EULA=", "MEMORY=", "TYPE="];
+/// Older containers carry these; they are re-created without them.
+const OUTDATED_ENV: [&str; 2] = ["MOTD=", "OVERRIDE_SERVER_PROPERTIES="];
 
 #[derive(Debug)]
 pub struct Runtime {
@@ -235,13 +236,19 @@ impl Runtime {
         software: Software,
         server_id: i64,
     ) -> Result<(), String> {
+        // Written before the first start, so the image keeps it and only adds
+        // its own settings (such as RCON) around it.
+        self.seed_file(
+            container,
+            "server.properties",
+            &format!("motd={}\n", properties_value(motd)),
+        )
+        .await?;
         let publish = format!("{host_port}:25565");
         let env = [
             "EULA=TRUE".to_string(),
             format!("MEMORY={}", self.memory),
-            format!("MOTD={motd}"),
             format!("TYPE={}", software.image_type()),
-            MANUAL_PROPERTIES.to_string(),
         ];
         self.run_minecraft(container, &publish, &env, server_id)
             .await
@@ -278,12 +285,14 @@ impl Runtime {
         self.run_checked(&args).await.map(|_| ())
     }
 
-    /// Minecraft containers created before `MANUAL_PROPERTIES` existed reset
-    /// server.properties on every start. Re-create such a container with the
-    /// same port, label and environment plus `MANUAL_PROPERTIES`; the world
-    /// and all files live in the volume and are kept. Returns `true` if the
-    /// container was re-created, which also starts it.
-    async fn ensure_manual_properties(&self, container: &str) -> Result<bool, String> {
+    /// Older Minecraft containers carry `OUTDATED_ENV`: `MOTD` reset the
+    /// MOTD on every start, and `OVERRIDE_SERVER_PROPERTIES=false` left a new
+    /// RCON password out of server.properties, which broke RCON and with it
+    /// a clean shutdown. Re-create such a container with the same port, label
+    /// and remaining environment; the world and all files live in the volume
+    /// and are kept. Returns `true` if the container was re-created, which
+    /// also starts it.
+    async fn migrate_environment(&self, container: &str) -> Result<bool, String> {
         let raw = self.run_checked(&["inspect", container]).await?;
         let info: serde_json::Value =
             serde_json::from_str(&raw).map_err(|error| error.to_string())?;
@@ -295,9 +304,9 @@ impl Runtime {
             .as_array()
             .map(|values| values.iter().filter_map(|value| value.as_str()).collect())
             .unwrap_or_default();
-        if env
+        if !env
             .iter()
-            .any(|value| value.starts_with("OVERRIDE_SERVER_PROPERTIES="))
+            .any(|value| OUTDATED_ENV.iter().any(|key| value.starts_with(key)))
         {
             return Ok(false);
         }
@@ -314,16 +323,27 @@ impl Runtime {
             return Ok(false);
         };
         let publish = format!("{host_port}:25565");
-        let mut kept: Vec<String> = env
+        let kept: Vec<String> = env
             .iter()
             .filter(|value| PANEL_ENV.iter().any(|key| value.starts_with(key)))
             .map(|value| (*value).to_string())
             .collect();
-        kept.push(MANUAL_PROPERTIES.to_string());
 
         // Keep the old container until the new one runs, so a failure can be
         // rolled back instead of leaving the server without a container.
         let backup = format!("{container}-old");
+        // RCON may be broken in such a container, and the image stops the
+        // server through RCON. Ask the server to save and stop with the
+        // password it actually uses, so it is not killed after the timeout.
+        let _ = self
+            .run_checked(&[
+                "exec",
+                container,
+                "sh",
+                "-c",
+                "rcon-cli --password \"$(sed -n 's/^rcon\\.password=//p' /data/server.properties)\" stop",
+            ])
+            .await;
         self.run_checked(&["stop", "--time", STOP_TIMEOUT_SECS, container])
             .await?;
         self.run_checked(&["rename", container, &backup]).await?;
@@ -507,7 +527,7 @@ impl Runtime {
         };
 
         if action != PowerAction::Stop {
-            match self.ensure_manual_properties(container).await {
+            match self.migrate_environment(container).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => {}
                 Err(error) => {
@@ -563,6 +583,26 @@ impl Runtime {
             Err(_) => Err("The server did not answer in time.".to_string()),
         }
     }
+}
+
+/// `value` escaped for a .properties file: backslashes and line breaks are
+/// escaped, and anything outside printable ASCII becomes `\uXXXX`.
+fn properties_value(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for char in value.chars() {
+        match char {
+            '\\' => escaped.push_str("\\\\"),
+            '\n' => escaped.push_str("\\n"),
+            ' '..='~' => escaped.push(char),
+            _ => {
+                let mut units = [0; 2];
+                for unit in char.encode_utf16(&mut units) {
+                    escaped.push_str(&format!("\\u{unit:04X}"));
+                }
+            }
+        }
+    }
+    escaped
 }
 
 fn truncate(message: &str) -> String {
@@ -662,5 +702,15 @@ mod tests {
     fn truncates_long_errors() {
         let long = "x".repeat(MAX_ERROR_LENGTH + 10);
         assert_eq!(truncate(&long).chars().count(), MAX_ERROR_LENGTH + 1);
+    }
+
+    #[test]
+    fn escapes_properties_values() {
+        assert_eq!(properties_value("A Server"), "A Server");
+        assert_eq!(
+            properties_value("§6Gold\nZwei Zeilen ä \\"),
+            "\\u00A76Gold\\nZwei Zeilen \\u00E4 \\\\"
+        );
+        assert_eq!(properties_value("tab\there"), "tab\\u0009here");
     }
 }
