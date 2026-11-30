@@ -15,10 +15,10 @@ This is a moonrepo monorepo. The frontend lives in `frontend/`, which is where i
 Exact versions are pinned in `frontend/package.json` — check it before making assumptions:
 
 - Next.js 16.4.6
-- React / React DOM 19.3.0
-- Tailwind CSS 4.3.3 (`@tailwindcss/turbopack` 4.3.3)
+- React / React DOM 19.3.1
+- Tailwind CSS 4.3.5 (`@tailwindcss/turbopack` 4.3.5)
 - shadcn/ui CLI 4.23.1 with `@base-ui/react` 1.9.0
-- Biome 2.4.2, TypeScript 5
+- Biome 2.6.9, TypeScript 7
 
 ## These are NOT the Tailwind and shadcn/ui you know
 

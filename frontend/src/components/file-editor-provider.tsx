@@ -131,7 +131,7 @@ export function FileEditorProvider({
   const save = useCallback(
     async (path: string, force = false): Promise<boolean> => {
       const file = filesRef.current[path];
-      if (!file || !file.dirty || file.status === "saving" || !canWrite) {
+      if (!file?.dirty || file.status === "saving" || !canWrite) {
         return false;
       }
 

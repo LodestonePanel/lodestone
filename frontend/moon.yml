@@ -1,50 +1,50 @@
-$schema: 'https://moonrepo.dev/schemas/project.json'
+$schema: "https://moonrepo.dev/schemas/project.json"
 
-language: 'typescript'
-layer: 'application'
-stack: 'frontend'
+language: "typescript"
+layer: "application"
+stack: "frontend"
 
 project:
-  title: 'Lodestone web'
-  description: 'The Next.js frontend for the Lodestone monorepo.'
+  title: "Lodestone web"
+  description: "The Next.js frontend for the Lodestone monorepo."
 
 tasks:
   dev:
-    description: 'Run the Next.js dev server (also starts the API)'
-    command: 'pnpm run dev'
+    description: "Run the Next.js dev server (also starts the API)"
+    command: "pnpm run dev"
     deps:
-      - target: 'backend:dev'
-        type: 'wait'
+      - target: "backend:dev"
+        type: "wait"
     inputs:
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'next.config.ts'
-      - 'tsconfig.json'
-      - 'src/**/*'
-      - 'public/**/*'
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "next.config.ts"
+      - "tsconfig.json"
+      - "src/**/*"
+      - "public/**/*"
 
   build:
-    description: 'Build the Next.js app'
-    command: 'pnpm run build'
+    description: "Build the Next.js app"
+    command: "pnpm run build"
     inputs:
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'next.config.ts'
-      - 'tsconfig.json'
-      - 'src/**/*'
-      - 'public/**/*'
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "next.config.ts"
+      - "tsconfig.json"
+      - "src/**/*"
+      - "public/**/*"
     outputs:
-      - '.next/**/*'
-      - '!.next/cache/**/*'
+      - ".next/**/*"
+      - "!.next/cache/**/*"
 
   lint:
-    description: 'Check sources with Biome'
-    command: 'pnpm run lint'
+    description: "Check sources with Biome"
+    command: "pnpm run lint"
 
   format:
-    description: 'Format sources with Biome'
-    command: 'pnpm run format'
+    description: "Format sources with Biome"
+    command: "pnpm run format"
 
   typecheck:
-    description: 'Type-check with TypeScript'
-    command: 'pnpm exec tsc --noEmit'
+    description: "Type-check with TypeScript"
+    command: "pnpm exec tsc --noEmit"

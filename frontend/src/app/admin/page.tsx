@@ -36,7 +36,7 @@ function AdminSkeleton() {
 
 async function Admin() {
   const user = await getCurrentUser();
-  if (!user || user.role !== "admin") redirect("/dashboard");
+  if (user?.role !== "admin") redirect("/dashboard");
 
   const [userData, serverData] = await Promise.all([
     apiGet<UsersResponse>("/v0/users"),

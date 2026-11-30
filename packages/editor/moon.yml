@@ -1,18 +1,18 @@
-$schema: 'https://moonrepo.dev/schemas/project.json'
+$schema: "https://moonrepo.dev/schemas/project.json"
 
-language: 'typescript'
-layer: 'library'
-stack: 'frontend'
+language: "typescript"
+layer: "library"
+stack: "frontend"
 
 project:
-  title: 'Lodestone editor'
-  description: 'In-house editor utilities and language support for Lodestone.'
+  title: "Lodestone editor"
+  description: "In-house editor utilities and language support for Lodestone."
 
 tasks:
   lint:
-    description: 'Check editor sources with Biome'
-    command: 'pnpm exec biome check'
+    description: "Check editor sources with Biome"
+    command: "pnpm exec biome check"
 
   typecheck:
-    description: 'Type-check with TypeScript'
-    command: 'pnpm exec tsc --noEmit'
+    description: "Type-check with TypeScript"
+    command: "pnpm exec tsc --noEmit"

@@ -240,18 +240,19 @@ export function Calendar({
             </button>
           );
         })}
-        {Array.from({ length: 42 - firstDayOfMonth - daysInMonth }).map(
-          (_, i) => (
-            <button
-              key={`next-${i + 1}`}
-              type="button"
-              disabled
-              className="h-9 w-full text-xs text-muted-foreground/50 hover:bg-transparent"
-            >
-              {i + 1}
-            </button>
-          ),
-        )}
+        {Array.from(
+          { length: 42 - firstDayOfMonth - daysInMonth },
+          (_, i) => i + 1,
+        ).map((day) => (
+          <button
+            key={`next-${day}`}
+            type="button"
+            disabled
+            className="h-9 w-full text-xs text-muted-foreground/50 hover:bg-transparent"
+          >
+            {day}
+          </button>
+        ))}
       </div>
     </div>
   );
