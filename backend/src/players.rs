@@ -7,22 +7,38 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
-    http::StatusCode,
+    extract::{
+        Path, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode},
+    response::Response,
 };
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    time::{Instant, sleep, sleep_until},
+};
 
 use crate::{
     AppState,
-    auth::{ApiError, bad_request, current_user, internal},
+    auth::{ApiError, bad_request, current_user, forbidden, internal},
     permissions::Permission,
-    servers::{ready_container_access, require_permission, server_access},
+    servers::{origin_allowed, ready_container_access, require_permission, server_access},
 };
 
-#[derive(Debug, Clone, Serialize)]
+/// Wait this long after a relevant log line so a burst (e.g. a mass kick) only
+/// triggers one reload.
+const LIVE_DEBOUNCE: Duration = Duration::from_millis(400);
+/// Resend the list this often even without log activity, as a safety net.
+const LIVE_REFRESH: Duration = Duration::from_secs(30);
+/// Wait before following the log again after the server stopped.
+const LIVE_RETRY: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Player {
     name: String,
     uuid: String,
@@ -33,7 +49,7 @@ pub struct Player {
     online: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq)]
 pub struct PlayersResponse {
     /// Players currently connected to the server.
     online: Vec<Player>,
@@ -190,6 +206,145 @@ pub async fn list(
     Ok(Json(list_players(&state, container).await?))
 }
 
+/// Live player list over a WebSocket. Sends the full list right away and again
+/// whenever the server log mentions a join, leave, kick, ban, OP or whitelist
+/// change, so the page stays in sync with the game and with other admins.
+pub async fn live(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    if !origin_allowed(&headers) {
+        return Err(forbidden("Cross-origin access is not allowed."));
+    }
+    let user = current_user(&state.db, &jar).await?;
+    let access = server_access(&state, id, &user).await?;
+    require_permission(&access, Permission::FileRead)?;
+    let container = access.row.container_name().to_string();
+    Ok(ws.on_upgrade(move |socket| run_live(state, container, socket)))
+}
+
+/// Whether a log line can change the player list.
+fn affects_players(line: &str) -> bool {
+    const MARKERS: [&str; 12] = [
+        "joined the game",
+        "left the game",
+        "lost connection",
+        "a server operator",
+        "Banned ",
+        "Unbanned ",
+        "Kicked ",
+        "to the whitelist",
+        "from the whitelist",
+        "Done (",
+        "Stopping the server",
+        "logged in with entity id",
+    ];
+    MARKERS.iter().any(|marker| line.contains(marker))
+}
+
+/// Send the current list unless it equals the last one sent. Returns `false`
+/// when the client is gone.
+async fn push(
+    state: &AppState,
+    container: &str,
+    socket: &mut WebSocket,
+    last: &mut Option<PlayersResponse>,
+) -> bool {
+    let Ok(players) = list_players(state, container).await else {
+        return true;
+    };
+    if last.as_ref() == Some(&players) {
+        return true;
+    }
+    let Ok(text) = serde_json::to_string(&players) else {
+        return true;
+    };
+    *last = Some(players);
+    socket.send(Message::Text(text.into())).await.is_ok()
+}
+
+/// Wait for `duration`, returning `false` if the client disconnects first.
+async fn idle(socket: &mut WebSocket, duration: Duration) -> bool {
+    let deadline = sleep(duration);
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            () = &mut deadline => return true,
+            message = socket.recv() => match message {
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return false,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
+async fn run_live(state: AppState, container: String, mut socket: WebSocket) {
+    let mut last = None;
+    loop {
+        if !push(&state, &container, &mut socket, &mut last).await {
+            return;
+        }
+
+        // Follow only new log lines; the snapshot above covers the past.
+        let Ok(mut child) = state.runtime.follow_logs(&container, 0) else {
+            if !idle(&mut socket, LIVE_RETRY).await {
+                return;
+            }
+            continue;
+        };
+        let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+            return;
+        };
+        let mut stdout = BufReader::new(stdout).lines();
+        let mut stderr = BufReader::new(stderr).lines();
+        let (mut stdout_open, mut stderr_open) = (true, true);
+        let mut reload_at: Option<Instant> = None;
+        let mut refresh_at = Instant::now() + LIVE_REFRESH;
+
+        while stdout_open || stderr_open {
+            let line = tokio::select! {
+                line = stdout.next_line(), if stdout_open => match line {
+                    Ok(Some(line)) => Some(line),
+                    _ => { stdout_open = false; None }
+                },
+                line = stderr.next_line(), if stderr_open => match line {
+                    Ok(Some(line)) => Some(line),
+                    _ => { stderr_open = false; None }
+                },
+                () = sleep_until(reload_at.unwrap_or(refresh_at)) => {
+                    reload_at = None;
+                    refresh_at = Instant::now() + LIVE_REFRESH;
+                    if !push(&state, &container, &mut socket, &mut last).await {
+                        return;
+                    }
+                    None
+                },
+                message = socket.recv() => match message {
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                    Some(Ok(_)) => None,
+                },
+            };
+            if let Some(line) = line
+                && reload_at.is_none()
+                && affects_players(&line)
+            {
+                reload_at = Some(Instant::now() + LIVE_DEBOUNCE);
+            }
+        }
+
+        // The log ended: the server stopped or restarts. Show it as empty
+        // and follow the log again once it is back.
+        if !push(&state, &container, &mut socket, &mut last).await
+            || !idle(&mut socket, LIVE_RETRY).await
+        {
+            return;
+        }
+    }
+}
+
 async fn run_command(
     state: &AppState,
     jar: &CookieJar,
@@ -251,4 +406,36 @@ pub async fn gamemode(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_online_names() {
+        assert_eq!(
+            online_names("There are 2 of a max of 20 players online: Steve, Alex"),
+            vec!["Steve", "Alex"]
+        );
+        assert!(online_names("There are 0 of a max of 20 players online:").is_empty());
+    }
+
+    #[test]
+    fn detects_player_log_lines() {
+        for line in [
+            "[12:00:00] [Server thread/INFO]: Steve joined the game",
+            "[12:00:00] [Server thread/INFO]: Steve left the game",
+            "[12:00:00] [Server thread/INFO]: [Rcon: Made Steve a server operator]",
+            "[12:00:00] [Server thread/INFO]: [Rcon: Made Steve no longer a server operator]",
+            "[12:00:00] [Server thread/INFO]: [Rcon: Banned Steve: Banned by an operator.]",
+            "[12:00:00] [Server thread/INFO]: [Rcon: Unbanned Steve]",
+            "[12:00:00] [Server thread/INFO]: Added Steve to the whitelist",
+        ] {
+            assert!(affects_players(line), "{line}");
+        }
+        assert!(!affects_players(
+            "[12:00:00] [Server thread/INFO]: <Steve> hello"
+        ));
+    }
 }

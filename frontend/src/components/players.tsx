@@ -1,15 +1,17 @@
 "use client";
 
 import {
-  CircleIcon,
+  ChevronRightIcon,
+  CrownIcon,
   Loader2Icon,
+  SearchIcon,
   ShieldBanIcon,
   ShieldCheckIcon,
-  UserRoundIcon,
   UsersIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -38,51 +41,171 @@ const gamemodes: Gamemode[] = [
   "spectator",
 ];
 
-function Flag({ children }: { children: React.ReactNode }) {
+type Filter = "all" | "online" | "op" | "banned" | "whitelisted";
+
+type LiveState = "connecting" | "live" | "offline";
+
+const filters: Array<{ value: Filter; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "online", label: "Online" },
+  { value: "op", label: "Operators" },
+  { value: "banned", label: "Banned" },
+  { value: "whitelisted", label: "Whitelisted" },
+];
+
+function matches(player: Player, filter: Filter) {
+  switch (filter) {
+    case "all":
+      return true;
+    case "online":
+      return player.online;
+    case "op":
+      return player.op;
+    case "banned":
+      return player.banned;
+    case "whitelisted":
+      return player.whitelisted;
+  }
+}
+
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+/** "5 minutes ago", "yesterday", … for a unix timestamp in seconds. */
+function timeAgo(seconds: number, now: number) {
+  const diff = seconds - now / 1000;
+  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+    ["year", 31_536_000],
+    ["month", 2_592_000],
+    ["week", 604_800],
+    ["day", 86_400],
+    ["hour", 3_600],
+    ["minute", 60],
+  ];
+  for (const [unit, size] of units) {
+    if (Math.abs(diff) >= size) {
+      return relative.format(Math.round(diff / size), unit);
+    }
+  }
+  return "just now";
+}
+
+/** Stable hue per name so players are easy to tell apart at a glance. */
+function hue(name: string) {
+  let hash = 0;
+  for (const char of name.toLowerCase()) {
+    hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  }
+  return hash;
+}
+
+function Avatar({ player }: { player: Player }) {
   return (
-    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-      {children}
+    <span
+      className="relative grid size-9 shrink-0 place-items-center rounded-lg font-mono text-sm font-bold text-white"
+      style={{ backgroundColor: `hsl(${hue(player.name)} 45% 45%)` }}
+    >
+      {player.name[0]?.toUpperCase() ?? "?"}
+      <span
+        className={cn(
+          "absolute -right-1 -bottom-1 size-3 rounded-full border-2 border-card",
+          player.online ? "bg-emerald-500" : "bg-muted-foreground/40",
+        )}
+      />
     </span>
   );
 }
 
-function PlayerCard({
+function PlayerRow({
   player,
+  now,
   onSelect,
 }: {
   player: Player;
+  now: number;
   onSelect: (player: Player) => void;
 }) {
-  const initial = player.name[0]?.toUpperCase() ?? "?";
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      aria-label={`View ${player.name}`}
-      onClick={() => onSelect(player)}
-      className="flex h-auto w-full items-center gap-3 rounded-xl border bg-card p-3 text-left shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-3 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-    >
-      <span className="relative grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--granite-clay)] font-mono text-sm font-bold text-[#2a1a12]">
-        {initial}
-        <CircleIcon
+    <li>
+      <button
+        type="button"
+        aria-label={`View ${player.name}`}
+        onClick={() => onSelect(player)}
+        className="group flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60"
+      >
+        <Avatar player={player} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="truncate font-medium">{player.name}</span>
+            {player.op && (
+              <Badge variant="secondary">
+                <CrownIcon data-icon="inline-start" />
+                OP
+              </Badge>
+            )}
+            {player.banned && (
+              <Badge variant="destructive">
+                <ShieldBanIcon data-icon="inline-start" />
+                Banned
+              </Badge>
+            )}
+            {player.whitelisted && (
+              <Badge variant="outline" className="hidden sm:inline-flex">
+                Whitelisted
+              </Badge>
+            )}
+          </span>
+          <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+            {player.uuid || "No UUID yet"}
+          </span>
+        </span>
+        <span
           className={cn(
-            "absolute -right-0.5 -bottom-0.5 size-3 fill-background",
-            player.online ? "text-emerald-500" : "text-muted-foreground/40",
+            "shrink-0 text-right text-xs",
+            player.online
+              ? "font-medium text-emerald-600 dark:text-emerald-400"
+              : "text-muted-foreground",
+          )}
+        >
+          {player.online
+            ? "Online"
+            : player.last_seen
+              ? timeAgo(player.last_seen, now)
+              : "Never seen"}
+        </span>
+        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" />
+      </button>
+    </li>
+  );
+}
+
+function LiveIndicator({ state }: { state: LiveState }) {
+  const label = {
+    live: "Live",
+    connecting: "Connecting…",
+    offline: "Reconnecting…",
+  }[state];
+  return (
+    <span
+      className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium"
+      title={
+        state === "live"
+          ? "Updates as soon as players join, leave or change roles."
+          : "Trying to reach the live player feed."
+      }
+    >
+      <span className="relative flex size-2">
+        {state === "live" && (
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60 motion-reduce:hidden" />
+        )}
+        <span
+          className={cn(
+            "relative inline-flex size-2 rounded-full",
+            state === "live" ? "bg-emerald-500" : "bg-amber-500",
           )}
         />
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{player.name}</span>
-        <span className="mt-1 flex flex-wrap gap-1">
-          {player.op && <Flag>OP</Flag>}
-          {player.banned && <Flag>Banned</Flag>}
-          {player.whitelisted && <Flag>Whitelisted</Flag>}
-          {!player.op && !player.banned && !player.whitelisted && (
-            <span className="text-xs text-muted-foreground">Player</span>
-          )}
-        </span>
-      </span>
-    </Button>
+      {label}
+    </span>
   );
 }
 
@@ -113,19 +236,92 @@ export function Players({
   const [selected, setSelected] = useState<Player | null>(null);
   const [gamemode, setGamemode] = useState<Gamemode>("survival");
   const [pending, setPending] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [live, setLive] = useState<LiveState>("connecting");
+  const [now, setNow] = useState(() => Date.now());
 
   const refresh = useCallback(async () => {
     try {
       const response = await fetch(`/v0/servers/${serverId}/players`);
       if (response.ok) setData((await response.json()) as PlayersResponse);
     } catch {
-      // Keep the last known list; the next action reload will retry.
+      // Keep the last known list; the live feed will catch up.
     }
   }, [serverId]);
 
+  // Live feed: the backend pushes the full list whenever the server log
+  // mentions a join, leave, kick, ban, OP or whitelist change.
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let socket: WebSocket | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    let stopped = false;
+
+    const connect = () => {
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(
+        `${protocol}//${window.location.host}/v0/servers/${serverId}/players/live`,
+      );
+      socket.onopen = () => {
+        attempts = 0;
+        setLive("live");
+      };
+      socket.onmessage = (message) => {
+        setData(JSON.parse(String(message.data)) as PlayersResponse);
+      };
+      socket.onclose = () => {
+        if (stopped) return;
+        setLive("offline");
+        attempts += 1;
+        retry = setTimeout(connect, Math.min(1000 * 2 ** attempts, 15_000));
+      };
+    };
+    connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      socket?.close();
+    };
+  }, [serverId]);
+
+  // Keep "5 minutes ago" labels current.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const players = useMemo(
+    () =>
+      [...data.online, ...data.known].sort(
+        (a, b) =>
+          Number(b.online) - Number(a.online) ||
+          (b.last_seen ?? 0) - (a.last_seen ?? 0) ||
+          a.name.localeCompare(b.name),
+      ),
+    [data],
+  );
+
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(
+        filters.map(({ value }) => [
+          value,
+          players.filter((player) => matches(player, value)).length,
+        ]),
+      ) as Record<Filter, number>,
+    [players],
+  );
+
+  const search = query.trim().toLowerCase();
+  const visible = players.filter(
+    (player) =>
+      matches(player, filter) &&
+      (!search ||
+        player.name.toLowerCase().includes(search) ||
+        player.uuid.toLowerCase().includes(search)),
+  );
 
   async function act(path: string, body?: unknown) {
     setPending(true);
@@ -172,59 +368,80 @@ export function Players({
             Players
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Everyone who has played on {serverName}, and who is connected now.
+            Everyone who has played on {serverName}. Click a player to manage
+            them.
           </p>
         </div>
-        <span className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium">
-          <CircleIcon className="size-2 fill-emerald-500 text-emerald-500" />
-          {data.online.length} online
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium">
+            <UsersIcon className="size-3.5 text-emerald-500" />
+            {data.online.length} online · {players.length} total
+          </span>
+          <LiveIndicator state={live} />
+        </div>
       </div>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-2">
-        <div>
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <UsersIcon className="size-4 text-emerald-500" />
-            Online now
-          </h3>
-          {data.online.length === 0 ? (
-            <p className="mt-3 rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-              Nobody is connected right now.
-            </p>
-          ) : (
-            <div className="mt-3 grid gap-3">
-              {data.online.map((player) => (
-                <PlayerCard
-                  key={player.name}
-                  player={player}
-                  onSelect={setSelected}
-                />
-              ))}
-            </div>
-          )}
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className="relative w-full sm:w-64">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search name or UUID"
+            aria-label="Search players"
+            className="pl-8"
+          />
         </div>
+        <div
+          role="tablist"
+          aria-label="Filter players"
+          className="flex flex-wrap gap-1 rounded-lg border bg-card p-0.5"
+        >
+          {filters.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={filter === value}
+              onClick={() => setFilter(value)}
+              className={cn(
+                "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                filter === value
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+              <span className="tabular-nums text-muted-foreground">
+                {counts[value]}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
 
-        <div>
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <UserRoundIcon className="size-4 text-muted-foreground" />
-            Offline players
-          </h3>
-          {data.known.length === 0 ? (
-            <p className="mt-3 rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-              No players have joined yet.
-            </p>
-          ) : (
-            <div className="mt-3 grid max-h-[32rem] gap-3 overflow-auto pr-1">
-              {data.known.map((player) => (
-                <PlayerCard
-                  key={player.name}
-                  player={player}
-                  onSelect={setSelected}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+      <div className="mt-4 overflow-hidden rounded-xl border bg-card shadow-xs">
+        {visible.length === 0 ? (
+          <p className="px-4 py-12 text-center text-sm text-muted-foreground">
+            {players.length === 0
+              ? "No players have joined yet."
+              : search
+                ? `No players match "${query.trim()}".`
+                : "No players in this list."}
+          </p>
+        ) : (
+          <ul className="divide-y">
+            {visible.map((player) => (
+              <PlayerRow
+                key={player.name}
+                player={player}
+                now={now}
+                onSelect={setSelected}
+              />
+            ))}
+          </ul>
+        )}
       </div>
 
       <Dialog
@@ -258,9 +475,11 @@ export function Players({
               <Detail
                 label="Last seen"
                 value={
-                  current.last_seen
-                    ? new Date(current.last_seen * 1000).toLocaleString()
-                    : "Unknown"
+                  current.online
+                    ? "Now"
+                    : current.last_seen
+                      ? `${new Date(current.last_seen * 1000).toLocaleString()} (${timeAgo(current.last_seen, now)})`
+                      : "Unknown"
                 }
               />
             </dl>

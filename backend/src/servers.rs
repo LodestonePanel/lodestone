@@ -1005,7 +1005,7 @@ enum ConsoleRequest {
 /// Reject WebSocket handshakes started by other sites. Browsers always send
 /// `Origin`; it must match the host the page was served from (the Next.js
 /// rewrite forwards that as `X-Forwarded-Host`).
-fn origin_allowed(headers: &HeaderMap) -> bool {
+pub(crate) fn origin_allowed(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
         // Non-browser clients; they still need a valid session cookie.
         return true;
