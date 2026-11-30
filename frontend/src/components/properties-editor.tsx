@@ -5,6 +5,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SaveIcon,
+  SearchIcon,
   Trash2Icon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -312,6 +313,7 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
   const [dirty, setDirty] = useState(false);
   // Saving before the file was read would replace it with defaults only.
   const [loaded, setLoaded] = useState(false);
+  const [query, setQuery] = useState("");
   const nextId = useRef(0);
   const savedSnapshot = useRef("");
   const motdInput = useRef<HTMLInputElement>(null);
@@ -467,6 +469,25 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
   const knownKeys = knownFields.map((field) => field.key).concat("motd");
   const customRows = rows.filter((row) => !knownKeys.includes(row.key));
 
+  const needle = query.trim().toLowerCase();
+  const matches = (...texts: string[]) =>
+    !needle || texts.some((text) => text.toLowerCase().includes(needle));
+  const showMotd = matches("motd", "message of the day", motd);
+  const visibleFields = knownFields.filter((field) =>
+    matches(
+      field.key,
+      field.label,
+      rows.find((row) => row.key === field.key)?.value ?? "",
+    ),
+  );
+  // Rows without a key were just added; keep them visible while searching.
+  const visibleCustom = customRows.filter(
+    (row) => !row.key.trim() || matches(row.key, row.value),
+  );
+  const total = knownFields.length + 1 + customRows.length;
+  const found =
+    (showMotd ? 1 : 0) + visibleFields.length + visibleCustom.length;
+
   return (
     <section aria-labelledby="properties-heading" className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -542,221 +563,274 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
         </p>
       )}
 
-      <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
-        <h3 className="font-medium">Message of the day</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Insert a color code, then watch the preview update as you type.
-        </p>
-
-        <div className="mt-5 grid gap-2">
-          <Label htmlFor="motd-input">MOTD</Label>
-          <div className="relative">
-            {/* The colored layer sits under a transparent input so the preview
-                is inside the field itself and the caret stays usable. */}
-            <div
-              aria-hidden
-              ref={previewLayer}
-              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden px-2.5 font-mono text-sm"
-            >
-              <span className="flex-none whitespace-pre">
-                {parseMotd(motd).map((segment) => (
-                  <span
-                    key={segment.id}
-                    style={{ color: segment.color } as CSSProperties}
-                    className={[
-                      segment.bold ? "font-bold" : "",
-                      segment.italic ? "italic" : "",
-                      segment.strike ? "line-through" : "",
-                      segment.underline ? "underline" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                  >
-                    {segment.text}
-                  </span>
-                ))}
-              </span>
-            </div>
-            <Input
-              id="motd-input"
-              name="motd"
-              ref={motdInput}
-              value={motd}
-              maxLength={256}
-              spellCheck={false}
-              placeholder="A Minecraft Server"
-              onChange={(event) => updateField("motd", event.target.value)}
-              onScroll={(event) => {
-                if (previewLayer.current) {
-                  previewLayer.current.scrollLeft =
-                    event.currentTarget.scrollLeft;
-                }
-              }}
-              className="relative z-10 font-mono text-sm text-transparent caret-foreground"
-            />
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground">
-            The preview is drawn inside the field. Codes: 0–f set color, l bold,
-            o italic, m strikethrough, n underline, r resets. Restart the server
-            to show the new MOTD to players.
-          </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full sm:w-80">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setQuery("");
+              }
+            }}
+            placeholder="Search properties, e.g. spawn or pvp"
+            aria-label="Search properties"
+            className="pl-8"
+          />
         </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-1.5">
-          {Object.entries(colors).map(([code, color]) => (
-            <Button
-              key={code}
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => insertCode(code)}
-              title={`&${code} ${colorNames[code]}`}
-              aria-label={`Insert ${colorNames[code]} color code`}
-              className="size-7 rounded-md border transition-transform hover:scale-110"
-              style={{ backgroundColor: color }}
-            />
-          ))}
-          <span className="mx-1 h-5 w-px bg-border" />
-          {Object.entries(formats).map(([code, label]) => (
-            <Button
-              key={code}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => insertCode(code)}
-              title={`&${code} ${label}`}
-              aria-label={`Insert ${label} format code`}
-              className="h-7 rounded-md border px-2 font-mono text-xs text-muted-foreground hover:bg-accent"
-            >
-              &{code}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
-        <h3 className="font-medium">Server settings</h3>
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          {knownFields.map((field) => {
-            const row = rows.find((item) => item.key === field.key);
-            const value = row?.value ?? "";
-            return (
-              <div key={field.key} className="grid gap-2">
-                <Label htmlFor={`prop-${field.key}`}>{field.label}</Label>
-                {field.kind === "select" && field.options ? (
-                  <Select
-                    items={field.options.map((option) => ({
-                      value: option,
-                      label: option,
-                    }))}
-                    value={field.options.includes(value) ? value : null}
-                    onValueChange={(next) => {
-                      if (next !== null) {
-                        updateField(field.key, next);
-                      }
-                    }}
-                  >
-                    <SelectTrigger id={`prop-${field.key}`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {field.options.map((option) => (
-                        <SelectItem key={option} value={option}>
-                          {option}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    id={`prop-${field.key}`}
-                    name={field.key}
-                    type={field.kind === "number" ? "number" : "text"}
-                    min={field.kind === "number" ? 0 : undefined}
-                    value={value}
-                    onChange={(event) =>
-                      updateField(field.key, event.target.value)
-                    }
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h3 className="font-medium">Other properties</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Every setting that is not shown above, kept exactly as written.
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            onClick={() =>
-              setRows((previous) => [
-                ...previous,
-                { id: nextId.current++, key: "", value: "" },
-              ])
-            }
-          >
-            <PlusIcon data-icon="inline-start" />
-            Add property
-          </Button>
-        </div>
-
-        {customRows.length === 0 ? (
-          <p className="mt-5 rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            No extra properties. Add one if your server needs a setting that is
-            not listed above.
-          </p>
-        ) : (
-          <ul className="mt-5 grid gap-3">
-            {customRows.map((row) => (
-              <li key={row.id} className="flex items-end gap-2">
-                <div className="grid flex-1 gap-2">
-                  <Label htmlFor={`custom-key-${row.id}`}>Property</Label>
-                  <Input
-                    id={`custom-key-${row.id}`}
-                    name={`key-${row.id}`}
-                    value={row.key}
-                    placeholder="key"
-                    onChange={(event) =>
-                      updateRow(row.id, { key: event.target.value })
-                    }
-                  />
-                </div>
-                <div className="grid flex-1 gap-2">
-                  <Label htmlFor={`custom-value-${row.id}`}>Value</Label>
-                  <Input
-                    id={`custom-value-${row.id}`}
-                    name={`value-${row.id}`}
-                    value={row.value}
-                    placeholder="value"
-                    onChange={(event) =>
-                      updateRow(row.id, { value: event.target.value })
-                    }
-                  />
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${row.key || "property"}`}
-                  onClick={() =>
-                    setRows((previous) =>
-                      previous.filter((item) => item.id !== row.id),
-                    )
-                  }
-                >
-                  <Trash2Icon />
-                </Button>
-              </li>
-            ))}
-          </ul>
+        {needle && (
+          <output className="text-xs text-muted-foreground">
+            {found} of {total} properties
+          </output>
         )}
       </div>
+
+      {needle && found === 0 && (
+        <div className="flex flex-col items-center rounded-xl border border-dashed px-6 py-12 text-center">
+          <SearchIcon className="size-5 text-muted-foreground" />
+          <p className="mt-3 font-medium">
+            No property matches “{query.trim()}”
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Check the spelling, or add it under Other properties.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={() => setQuery("")}
+          >
+            Clear search
+          </Button>
+        </div>
+      )}
+
+      {showMotd && (
+        <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+          <h3 className="font-medium">Message of the day</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Insert a color code, then watch the preview update as you type.
+          </p>
+
+          <div className="mt-5 grid gap-2">
+            <Label htmlFor="motd-input">MOTD</Label>
+            <div className="relative">
+              {/* The colored layer sits under a transparent input so the preview
+                is inside the field itself and the caret stays usable. */}
+              <div
+                aria-hidden
+                ref={previewLayer}
+                className="pointer-events-none absolute inset-0 flex items-center overflow-hidden px-2.5 font-mono text-sm"
+              >
+                <span className="flex-none whitespace-pre">
+                  {parseMotd(motd).map((segment) => (
+                    <span
+                      key={segment.id}
+                      style={{ color: segment.color } as CSSProperties}
+                      className={[
+                        segment.bold ? "font-bold" : "",
+                        segment.italic ? "italic" : "",
+                        segment.strike ? "line-through" : "",
+                        segment.underline ? "underline" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      {segment.text}
+                    </span>
+                  ))}
+                </span>
+              </div>
+              <Input
+                id="motd-input"
+                name="motd"
+                ref={motdInput}
+                value={motd}
+                maxLength={256}
+                spellCheck={false}
+                placeholder="A Minecraft Server"
+                onChange={(event) => updateField("motd", event.target.value)}
+                onScroll={(event) => {
+                  if (previewLayer.current) {
+                    previewLayer.current.scrollLeft =
+                      event.currentTarget.scrollLeft;
+                  }
+                }}
+                className="relative z-10 font-mono text-sm text-transparent caret-foreground"
+              />
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              The preview is drawn inside the field. Codes: 0–f set color, l
+              bold, o italic, m strikethrough, n underline, r resets. Restart
+              the server to show the new MOTD to players.
+            </p>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            {Object.entries(colors).map(([code, color]) => (
+              <Button
+                key={code}
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => insertCode(code)}
+                title={`&${code} ${colorNames[code]}`}
+                aria-label={`Insert ${colorNames[code]} color code`}
+                className="size-7 rounded-md border transition-transform hover:scale-110"
+                style={{ backgroundColor: color }}
+              />
+            ))}
+            <span className="mx-1 h-5 w-px bg-border" />
+            {Object.entries(formats).map(([code, label]) => (
+              <Button
+                key={code}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => insertCode(code)}
+                title={`&${code} ${label}`}
+                aria-label={`Insert ${label} format code`}
+                className="h-7 rounded-md border px-2 font-mono text-xs text-muted-foreground hover:bg-accent"
+              >
+                &{code}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {visibleFields.length > 0 && (
+        <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+          <h3 className="font-medium">Server settings</h3>
+          <div className="mt-5 grid gap-5 sm:grid-cols-2">
+            {visibleFields.map((field) => {
+              const row = rows.find((item) => item.key === field.key);
+              const value = row?.value ?? "";
+              return (
+                <div key={field.key} className="grid gap-2">
+                  <Label htmlFor={`prop-${field.key}`}>{field.label}</Label>
+                  {field.kind === "select" && field.options ? (
+                    <Select
+                      items={field.options.map((option) => ({
+                        value: option,
+                        label: option,
+                      }))}
+                      value={field.options.includes(value) ? value : null}
+                      onValueChange={(next) => {
+                        if (next !== null) {
+                          updateField(field.key, next);
+                        }
+                      }}
+                    >
+                      <SelectTrigger
+                        id={`prop-${field.key}`}
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {field.options.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      id={`prop-${field.key}`}
+                      name={field.key}
+                      type={field.kind === "number" ? "number" : "text"}
+                      min={field.kind === "number" ? 0 : undefined}
+                      value={value}
+                      onChange={(event) =>
+                        updateField(field.key, event.target.value)
+                      }
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {(!needle || visibleCustom.length > 0) && (
+        <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h3 className="font-medium">Other properties</h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Every setting that is not shown above, kept exactly as written.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() =>
+                setRows((previous) => [
+                  ...previous,
+                  { id: nextId.current++, key: "", value: "" },
+                ])
+              }
+            >
+              <PlusIcon data-icon="inline-start" />
+              Add property
+            </Button>
+          </div>
+
+          {customRows.length === 0 ? (
+            <p className="mt-5 rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+              No extra properties. Add one if your server needs a setting that
+              is not listed above.
+            </p>
+          ) : (
+            <ul className="mt-5 grid gap-3">
+              {visibleCustom.map((row) => (
+                <li key={row.id} className="flex items-end gap-2">
+                  <div className="grid flex-1 gap-2">
+                    <Label htmlFor={`custom-key-${row.id}`}>Property</Label>
+                    <Input
+                      id={`custom-key-${row.id}`}
+                      name={`key-${row.id}`}
+                      value={row.key}
+                      placeholder="key"
+                      onChange={(event) =>
+                        updateRow(row.id, { key: event.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="grid flex-1 gap-2">
+                    <Label htmlFor={`custom-value-${row.id}`}>Value</Label>
+                    <Input
+                      id={`custom-value-${row.id}`}
+                      name={`value-${row.id}`}
+                      value={row.value}
+                      placeholder="value"
+                      onChange={(event) =>
+                        updateRow(row.id, { value: event.target.value })
+                      }
+                    />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${row.key || "property"}`}
+                    onClick={() =>
+                      setRows((previous) =>
+                        previous.filter((item) => item.id !== row.id),
+                      )
+                    }
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }

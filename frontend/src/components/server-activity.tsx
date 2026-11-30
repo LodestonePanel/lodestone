@@ -186,20 +186,31 @@ export function ServerActivity({ serverId }: { serverId: number }) {
           </p>
         </div>
       ) : (
-        <ol className="mt-6 border-l pl-6">
+        <ol className="mt-6">
           {events.map((event) => {
             const { icon: Icon, label, tone } = describe(event);
             return (
-              <li key={event.id} className="relative pb-4 last:pb-0">
+              <li
+                key={event.id}
+                className="group relative flex gap-4 pb-4 last:pb-0"
+              >
+                {/* The line runs from below this icon to the next one, so it
+                    never crosses an icon. */}
                 <span
-                  className={cn(
-                    "absolute -left-[2.1rem] grid size-7 place-items-center rounded-full border bg-card",
-                    tone,
-                  )}
-                >
-                  <Icon className="size-3.5" />
+                  aria-hidden
+                  className="absolute top-[2.625rem] -bottom-3.5 left-3.5 w-px -translate-x-1/2 bg-border group-last:hidden"
+                />
+                <span className="mt-3.5 size-7 shrink-0 rounded-full bg-card">
+                  <span
+                    className={cn(
+                      "grid size-full place-items-center rounded-full border",
+                      tone,
+                    )}
+                  >
+                    <Icon className="size-3.5" />
+                  </span>
                 </span>
-                <div className="rounded-xl border bg-card p-4 shadow-xs">
+                <div className="min-w-0 flex-1 rounded-xl border bg-card p-4 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-medium">{label}</p>
                     <time
