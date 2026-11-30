@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  Loader2Icon,
-  type LucideIcon,
+  LoaderCircleIcon,
   PlayIcon,
   RotateCwIcon,
   SquareIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   createContext,
   type ReactNode,
@@ -173,7 +173,7 @@ export function LiveStatusBadge() {
 const actions: {
   action: PowerAction;
   label: string;
-  icon: LucideIcon;
+  icon: IconSvgElement;
 }[] = [
   { action: "start", label: "Start", icon: PlayIcon },
   { action: "restart", label: "Restart", icon: RotateCwIcon },
@@ -211,9 +211,13 @@ export function ServerPowerControls() {
           className="flex-1 sm:flex-none"
         >
           {pending === action ? (
-            <Loader2Icon className="animate-spin" data-icon="inline-start" />
+            <HugeiconsIcon
+              icon={LoaderCircleIcon}
+              className="animate-spin"
+              data-icon="inline-start"
+            />
           ) : (
-            <Icon data-icon="inline-start" />
+            <HugeiconsIcon icon={Icon} data-icon="inline-start" />
           )}
           {label}
         </Button>

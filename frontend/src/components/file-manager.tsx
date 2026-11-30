@@ -1,25 +1,26 @@
 "use client";
 
 import {
-  ArrowUpIcon,
+  ArrowUp01Icon,
   CheckIcon,
   ChevronRightIcon,
-  DownloadIcon,
+  Download01Icon,
   EllipsisIcon,
   FilePlusIcon,
   FolderOpenIcon,
   FolderPlusIcon,
   HardDriveIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
   SquarePenIcon,
-  Trash2Icon,
+  TrashIcon,
   TriangleAlertIcon,
-  UploadIcon,
+  Upload01Icon,
   XIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type DragEvent,
@@ -59,6 +60,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  cachedListing,
+  clearFileCache,
+  setCachedListing,
+} from "@/lib/file-cache";
 import {
   errorMessage,
   filesUrl,
@@ -149,13 +155,20 @@ export function FileManager({ serverId }: { serverId: number }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     const controller = new AbortController();
-    // Keep showing the previous folder while refreshing it; only show the
-    // skeleton when changing folders.
-    setListing((previous) =>
-      previous.state === "ready" && previous.path === path
-        ? previous
-        : { state: "loading" },
-    );
+    const cached = cachedListing(serverId, path);
+    if (cached) {
+      // Render instantly from the in-memory cache, then revalidate if stale.
+      setListing({ state: "ready", path, entries: cached.entries });
+      if (!cached.stale) return;
+    } else {
+      // Keep showing the previous folder while refreshing it; only show the
+      // skeleton when changing folders.
+      setListing((previous) =>
+        previous.state === "ready" && previous.path === path
+          ? previous
+          : { state: "loading" },
+      );
+    }
 
     (async () => {
       try {
@@ -171,6 +184,7 @@ export function FileManager({ serverId }: { serverId: number }) {
           return;
         }
         const data = (await response.json()) as FileListResponse;
+        setCachedListing(serverId, data.path, data.entries);
         setListing({ state: "ready", path: data.path, entries: data.entries });
       } catch {
         if (!controller.signal.aborted) {
@@ -190,7 +204,10 @@ export function FileManager({ serverId }: { serverId: number }) {
     setActivePath(null);
   }, [setActivePath]);
 
-  const refresh = () => setReload((value) => value + 1);
+  const refresh = () => {
+    clearFileCache(serverId);
+    setReload((value) => value + 1);
+  };
   const entries = listing.state === "ready" ? listing.entries : [];
 
   function navigate(target: string) {
@@ -402,7 +419,7 @@ export function FileManager({ serverId }: { serverId: number }) {
             )}
             aria-current={segments.length === 0 ? "page" : undefined}
           >
-            <HardDriveIcon className="size-4" />
+            <HugeiconsIcon icon={HardDriveIcon} className="size-4" />
             Server
           </Button>
           {segments.map((segment, index) => {
@@ -410,7 +427,10 @@ export function FileManager({ serverId }: { serverId: number }) {
             const current = index === segments.length - 1;
             return (
               <Fragment key={target}>
-                <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+                <HugeiconsIcon
+                  icon={ChevronRightIcon}
+                  className="size-3.5 shrink-0 text-muted-foreground/70"
+                />
                 <Button
                   type="button"
                   variant="ghost"
@@ -444,7 +464,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                 />
               }
             >
-              <ArrowUpIcon />
+              <HugeiconsIcon icon={ArrowUp01Icon} />
             </TooltipTrigger>
             <TooltipContent>Up one folder</TooltipContent>
           </Tooltip>
@@ -459,7 +479,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                 />
               }
             >
-              <RefreshCwIcon />
+              <HugeiconsIcon icon={RefreshCwIcon} />
             </TooltipTrigger>
             <TooltipContent>Refresh</TooltipContent>
           </Tooltip>
@@ -470,20 +490,20 @@ export function FileManager({ serverId }: { serverId: number }) {
                 disabled={!ready}
                 render={<Button variant="outline" />}
               >
-                <PlusIcon data-icon="inline-start" />
+                <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
                 New
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-40">
                 <DropdownMenuItem
                   onClick={() => setNameDialog({ kind: "folder" })}
                 >
-                  <FolderPlusIcon />
+                  <HugeiconsIcon icon={FolderPlusIcon} />
                   Folder
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => setNameDialog({ kind: "file" })}
                 >
-                  <FilePlusIcon />
+                  <HugeiconsIcon icon={FilePlusIcon} />
                   Text file
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -492,7 +512,7 @@ export function FileManager({ serverId }: { serverId: number }) {
               disabled={!ready}
               onClick={() => fileInput.current?.click()}
             >
-              <UploadIcon data-icon="inline-start" />
+              <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
               Upload
             </Button>
             <Input
@@ -517,11 +537,20 @@ export function FileManager({ serverId }: { serverId: number }) {
               className="flex items-center gap-3 px-4 py-2 text-sm"
             >
               {upload.state === "done" ? (
-                <CheckIcon className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <HugeiconsIcon
+                  icon={CheckIcon}
+                  className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                />
               ) : upload.state === "error" ? (
-                <TriangleAlertIcon className="size-4 shrink-0 text-destructive" />
+                <HugeiconsIcon
+                  icon={TriangleAlertIcon}
+                  className="size-4 shrink-0 text-destructive"
+                />
               ) : (
-                <Loader2Icon className="size-4 shrink-0 animate-spin text-muted-foreground" />
+                <HugeiconsIcon
+                  icon={LoaderCircleIcon}
+                  className="size-4 shrink-0 animate-spin text-muted-foreground"
+                />
               )}
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{upload.name}</p>
@@ -546,7 +575,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                     )
                   }
                 >
-                  <XIcon />
+                  <HugeiconsIcon icon={XIcon} />
                 </Button>
               )}
             </li>
@@ -577,12 +606,18 @@ export function FileManager({ serverId }: { serverId: number }) {
             action={
               listing.status === 409 || listing.status === 0 ? (
                 <Button variant="outline" onClick={refresh}>
-                  <RefreshCwIcon data-icon="inline-start" />
+                  <HugeiconsIcon
+                    icon={RefreshCwIcon}
+                    data-icon="inline-start"
+                  />
                   Try again
                 </Button>
               ) : path ? (
                 <Button variant="outline" onClick={() => navigate("")}>
-                  <HardDriveIcon data-icon="inline-start" />
+                  <HugeiconsIcon
+                    icon={HardDriveIcon}
+                    data-icon="inline-start"
+                  />
                   Go to the top folder
                 </Button>
               ) : null
@@ -626,7 +661,8 @@ export function FileManager({ serverId }: { serverId: number }) {
                         disabled={entry.kind === "other"}
                         className="h-auto w-full min-w-0 justify-start gap-3 rounded-md px-2 py-2.5 text-left disabled:cursor-default md:px-0"
                       >
-                        <Icon
+                        <HugeiconsIcon
+                          icon={Icon}
                           className={cn(
                             "size-5 shrink-0",
                             isFolder
@@ -670,12 +706,12 @@ export function FileManager({ serverId }: { serverId: number }) {
                             />
                           }
                         >
-                          <EllipsisIcon />
+                          <HugeiconsIcon icon={EllipsisIcon} />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-44">
                           {isFolder ? (
                             <DropdownMenuItem onClick={() => navigate(target)}>
-                              <FolderOpenIcon />
+                              <HugeiconsIcon icon={FolderOpenIcon} />
                               Open
                             </DropdownMenuItem>
                           ) : (
@@ -683,13 +719,13 @@ export function FileManager({ serverId }: { serverId: number }) {
                               <DropdownMenuItem
                                 onClick={() => openFile(target)}
                               >
-                                <SquarePenIcon />
+                                <HugeiconsIcon icon={SquarePenIcon} />
                                 Edit
                               </DropdownMenuItem>
                             )
                           )}
                           <DropdownMenuItem onClick={() => download(target)}>
-                            <DownloadIcon />
+                            <HugeiconsIcon icon={Download01Icon} />
                             {isFolder ? "Download as .tar.gz" : "Download"}
                           </DropdownMenuItem>
                           <DropdownMenuItem
@@ -697,7 +733,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                               setNameDialog({ kind: "rename", entry })
                             }
                           >
-                            <PencilIcon />
+                            <HugeiconsIcon icon={PencilIcon} />
                             Rename
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
@@ -705,7 +741,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                             variant="destructive"
                             onClick={() => setDeleting(entry)}
                           >
-                            <Trash2Icon />
+                            <HugeiconsIcon icon={TrashIcon} />
                             Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -721,7 +757,10 @@ export function FileManager({ serverId }: { serverId: number }) {
         {dragging && (
           <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-xl border-2 border-dashed border-foreground/30 bg-background/85 backdrop-blur-sm">
             <div className="text-center">
-              <UploadIcon className="mx-auto size-8 text-muted-foreground" />
+              <HugeiconsIcon
+                icon={Upload01Icon}
+                className="mx-auto size-8 text-muted-foreground"
+              />
               <p className="mt-2 font-medium">
                 Drop to upload to {segments.at(-1) ?? "the server folder"}
               </p>
@@ -844,7 +883,7 @@ function ListingMessage({
   description,
   action,
 }: {
-  icon: typeof HardDriveIcon;
+  icon: IconSvgElement;
   title: string;
   description: string;
   action?: ReactNode;
@@ -852,7 +891,7 @@ function ListingMessage({
   return (
     <div className="flex flex-col items-center px-6 py-16 text-center">
       <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="size-6" />
+        <HugeiconsIcon icon={Icon} className="size-6" />
       </span>
       <h3 className="mt-4 text-base font-semibold">{title}</h3>
       <p className="mt-1 max-w-sm text-sm text-muted-foreground">

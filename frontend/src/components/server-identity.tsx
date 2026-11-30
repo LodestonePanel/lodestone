@@ -1,10 +1,11 @@
 import {
-  ArrowLeftIcon,
+  ArrowLeft01Icon,
   BoxesIcon,
-  CalendarIcon,
+  Calendar01Icon,
   PlugIcon,
   UserIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ServerAddress } from "@/components/server-address";
@@ -19,13 +20,16 @@ function Fact({
   label,
   children,
 }: {
-  icon: typeof UserIcon;
+  icon: IconSvgElement;
   label: string;
   children: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 items-start gap-2">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <HugeiconsIcon
+        icon={Icon}
+        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+      />
       <div className="min-w-0">
         <dt className="text-xs text-muted-foreground">{label}</dt>
         <dd className="truncate font-mono text-xs font-medium">{children}</dd>
@@ -50,7 +54,7 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
         href="/dashboard"
         className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <ArrowLeftIcon className="size-4" />
+        <HugeiconsIcon icon={ArrowLeft01Icon} className="size-4" />
         All servers
       </Link>
       <section className="mt-3 overflow-hidden rounded-xl border bg-card shadow-xs">
@@ -98,7 +102,7 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
             <Fact icon={UserIcon} label="Owner">
               {server.owner.username}
             </Fact>
-            <Fact icon={CalendarIcon} label="Created">
+            <Fact icon={Calendar01Icon} label="Created">
               {created}
             </Fact>
           </dl>

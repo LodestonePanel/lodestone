@@ -1,6 +1,7 @@
 "use client";
 
-import { MoonIcon, SunIcon } from "lucide-react";
+import { MoonIcon, Sun01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,8 +29,16 @@ export function ThemeToggle() {
         }
       >
         {/* Shown via CSS so the icon matches the pre-hydration theme. */}
-        <SunIcon aria-hidden className="hidden dark:block" />
-        <MoonIcon aria-hidden className="block dark:hidden" />
+        <HugeiconsIcon
+          icon={Sun01Icon}
+          aria-hidden
+          className="hidden dark:block"
+        />
+        <HugeiconsIcon
+          icon={MoonIcon}
+          aria-hidden
+          className="block dark:hidden"
+        />
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

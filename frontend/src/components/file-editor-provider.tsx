@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { editorBase, fileHref, fileName } from "@/lib/editor";
+import { clearFileCache } from "@/lib/file-cache";
 import { errorMessage, filesUrl } from "@/lib/files";
 import type { FileContentResponse, Permission } from "@/lib/types";
 
@@ -184,6 +185,7 @@ export function FileEditorProvider({
             current.error = null;
           }
         });
+        clearFileCache(serverId);
         toast.success(`Saved ${fileName(path)}`);
         return true;
       } catch (cause) {

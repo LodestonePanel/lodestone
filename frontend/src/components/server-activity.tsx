@@ -3,17 +3,17 @@
 import {
   FilePenIcon,
   FolderPlusIcon,
-  type LucideIcon,
   PlayIcon,
   RotateCwIcon,
   ServerIcon,
   SquareIcon,
-  Trash2Icon,
+  TrashIcon,
   TriangleAlertIcon,
-  UserMinusIcon,
+  UserMinus01Icon,
   UserPenIcon,
   UserPlusIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import type { ActivityEvent, ActivityResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type EventStyle = {
-  icon: LucideIcon;
+  icon: IconSvgElement;
   label: string;
   tone: string;
 };
@@ -64,7 +64,7 @@ const eventStyles: Record<string, EventStyle> = {
     tone: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   },
   file_deleted: {
-    icon: Trash2Icon,
+    icon: TrashIcon,
     label: "Deleted a file",
     tone: "bg-destructive/10 text-destructive",
   },
@@ -79,7 +79,7 @@ const eventStyles: Record<string, EventStyle> = {
     tone: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
   },
   subuser_removed: {
-    icon: UserMinusIcon,
+    icon: UserMinus01Icon,
     label: "Removed a sub-user",
     tone: "bg-destructive/10 text-destructive",
   },
@@ -149,7 +149,7 @@ export function ServerActivity({ serverId }: { serverId: number }) {
             void load().finally(() => setLoading(false));
           }}
         >
-          <RotateCwIcon data-icon="inline-start" />
+          <HugeiconsIcon icon={RotateCwIcon} data-icon="inline-start" />
           Refresh
         </Button>
       </div>
@@ -160,7 +160,10 @@ export function ServerActivity({ serverId }: { serverId: number }) {
           aria-live="polite"
           className="mt-6 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
         >
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+          <HugeiconsIcon
+            icon={TriangleAlertIcon}
+            className="mt-0.5 size-4 shrink-0"
+          />
           <span>{error}</span>
         </p>
       )}
@@ -177,7 +180,7 @@ export function ServerActivity({ serverId }: { serverId: number }) {
       ) : events.length === 0 ? (
         <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
           <span className="grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-            <ServerIcon className="size-5" />
+            <HugeiconsIcon icon={ServerIcon} className="size-5" />
           </span>
           <h3 className="mt-4 font-medium">Nothing here yet</h3>
           <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
@@ -197,6 +200,7 @@ export function ServerActivity({ serverId }: { serverId: number }) {
                 {/* The line runs from below this icon to the next one, so it
                     never crosses an icon. */}
                 <span
+<<<<<<< HEAD
                   aria-hidden
                   className="absolute top-[2.625rem] -bottom-3.5 left-3.5 w-px -translate-x-1/2 bg-border group-last:hidden"
                 />
@@ -209,6 +213,21 @@ export function ServerActivity({ serverId }: { serverId: number }) {
                   >
                     <Icon className="size-3.5" />
                   </span>
+||||||| parent of ffa0c3c (wip stuff do not finish)
+                  className={cn(
+                    "absolute -left-[2.1rem] grid size-7 place-items-center rounded-full border bg-card",
+                    tone,
+                  )}
+                >
+                  <Icon className="size-3.5" />
+=======
+                  className={cn(
+                    "absolute -left-[2.1rem] grid size-7 place-items-center rounded-full border bg-card",
+                    tone,
+                  )}
+                >
+                  <HugeiconsIcon icon={Icon} className="size-3.5" />
+>>>>>>> ffa0c3c (wip stuff do not finish)
                 </span>
                 <div className="min-w-0 flex-1 rounded-xl border bg-card p-4 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">

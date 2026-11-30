@@ -1,17 +1,17 @@
 import {
   DatabaseIcon,
+  File01Icon,
   FileArchiveIcon,
   FileBoxIcon,
   FileBracesIcon,
   FileCogIcon,
-  FileIcon,
   FileImageIcon,
   FileTerminalIcon,
   FileTextIcon,
-  FolderIcon,
-  type LucideIcon,
+  Folder01Icon,
   MapIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import type { IconSvgElement } from "@hugeicons/react";
 import type { ApiErrorBody, FileEntry } from "@/lib/types";
 
 /** Join path segments below the server's data directory. */
@@ -72,9 +72,9 @@ const SCRIPTS = new Set(["sh", "bat", "cmd", "js", "ts", "py", "mcfunction"]);
 const ARCHIVES = new Set(["zip", "gz", "tgz", "tar", "xz", "7z", "rar"]);
 const IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "ico"]);
 
-export function iconFor(entry: FileEntry): LucideIcon {
+export function iconFor(entry: FileEntry): IconSvgElement {
   if (entry.kind === "directory") {
-    return FolderIcon;
+    return Folder01Icon;
   }
   const ext = extension(entry.name);
   if (CONFIG.has(ext)) return FileCogIcon;
@@ -86,7 +86,7 @@ export function iconFor(entry: FileEntry): LucideIcon {
   if (ext === "jar") return FileBoxIcon;
   if (ext === "mca" || ext === "mcr") return MapIcon;
   if (ext === "dat" || ext === "nbt" || ext === "dat_old") return DatabaseIcon;
-  return FileIcon;
+  return File01Icon;
 }
 
 /**

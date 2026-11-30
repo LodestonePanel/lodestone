@@ -1,6 +1,7 @@
 "use client";
 
-import { ShieldIcon } from "lucide-react";
+import { ServerIcon, Shield01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -18,12 +19,13 @@ export function MainNav({ isAdmin = false }: { isAdmin?: boolean }) {
         href="/dashboard"
         aria-current={serversActive ? "page" : undefined}
         className={cn(
-          "relative inline-flex h-14 items-center rounded-md px-1 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+          "relative inline-flex h-14 items-center gap-2 rounded-md px-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
           serversActive
             ? "text-foreground"
             : "text-muted-foreground hover:text-foreground",
         )}
       >
+        <HugeiconsIcon icon={ServerIcon} className="size-4 shrink-0" />
         Servers
         {serversActive && (
           <span
@@ -43,7 +45,7 @@ export function MainNav({ isAdmin = false }: { isAdmin?: boolean }) {
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          <ShieldIcon className="size-4" />
+          <HugeiconsIcon icon={Shield01Icon} className="size-4" />
           Admin
           {adminActive && (
             <span

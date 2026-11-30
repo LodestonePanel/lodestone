@@ -2,7 +2,6 @@ import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 import { Brand } from "@/components/brand";
 import { MainNav } from "@/components/main-nav";
-import { SiteFooter } from "@/components/site-footer";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserMenu } from "@/components/user-menu";
@@ -36,7 +35,6 @@ export function PanelShell({ children }: { children: ReactNode }) {
       <main id="main-content" className="w-full flex-1">
         {children}
       </main>
-      <SiteFooter />
     </div>
   );
 }

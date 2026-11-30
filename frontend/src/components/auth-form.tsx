@@ -1,6 +1,7 @@
 "use client";
 
-import { Loader2Icon } from "lucide-react";
+import { LoaderCircleIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -212,7 +213,8 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
 
             <Button type="submit" disabled={pending} className="mt-1 h-11">
               {pending && (
-                <Loader2Icon
+                <HugeiconsIcon
+                  icon={LoaderCircleIcon}
                   className="animate-spin"
                   data-icon="inline-start"
                 />

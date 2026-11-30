@@ -6,6 +6,7 @@ mod db;
 mod files;
 mod permissions;
 mod players;
+mod plugins;
 mod ratelimit;
 mod s3;
 mod servers;
@@ -18,7 +19,7 @@ use axum::{
     http::{HeaderValue, Method},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
 };
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -140,6 +141,10 @@ async fn main() {
         .route("/v0/servers/{id}/files/download", get(files::download))
         .route("/v0/servers/{id}/files/folders", post(files::create_folder))
         .route("/v0/servers/{id}/files/move", post(files::rename))
+        .route("/v0/servers/{id}/plugins", get(plugins::list))
+        .route("/v0/servers/{id}/plugins/search", get(plugins::search))
+        .route("/v0/servers/{id}/plugins/install", post(plugins::install))
+        .route("/v0/servers/{id}/plugins/{file}", delete(plugins::remove))
         .layer(middleware::from_fn(same_origin_writes))
         .layer(middleware::from_fn(security_headers))
         .with_state(state);

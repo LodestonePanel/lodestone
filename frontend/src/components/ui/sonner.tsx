@@ -3,10 +3,11 @@
 import {
   CircleCheckIcon,
   InfoIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   OctagonXIcon,
   TriangleAlertIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import type * as React from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { useTheme } from "@/components/theme-provider";
@@ -20,11 +21,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={theme}
       className="toaster group"
       icons={{
-        success: <CircleCheckIcon className="size-4" />,
-        info: <InfoIcon className="size-4" />,
-        warning: <TriangleAlertIcon className="size-4" />,
-        error: <OctagonXIcon className="size-4" />,
-        loading: <Loader2Icon className="size-4 animate-spin" />,
+        success: <HugeiconsIcon icon={CircleCheckIcon} className="size-4" />,
+        info: <HugeiconsIcon icon={InfoIcon} className="size-4" />,
+        warning: <HugeiconsIcon icon={TriangleAlertIcon} className="size-4" />,
+        error: <HugeiconsIcon icon={OctagonXIcon} className="size-4" />,
+        loading: (
+          <HugeiconsIcon
+            icon={LoaderCircleIcon}
+            className="size-4 animate-spin"
+          />
+        ),
       }}
       style={
         {

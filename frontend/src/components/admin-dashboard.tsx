@@ -1,6 +1,11 @@
 "use client";
 
-import { ServerIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import {
+  ServerIcon,
+  Shield01Icon,
+  UsersIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import Link from "next/link";
 import { useState } from "react";
 import { CreateServerMenu } from "@/components/create-server-menu";
@@ -27,7 +32,7 @@ export function AdminDashboard({
   const tabs: Array<{
     value: Tab;
     label: string;
-    icon: typeof UsersIcon;
+    icon: IconSvgElement;
     count: number;
   }> = [
     { value: "users", label: "Users", icon: UsersIcon, count: users.length },
@@ -44,7 +49,10 @@ export function AdminDashboard({
       <div className="flex items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <ShieldIcon className="size-6 text-[var(--granite-clay)]" />
+            <HugeiconsIcon
+              icon={Shield01Icon}
+              className="size-6 text-[var(--granite-clay)]"
+            />
             <h1 className="text-2xl font-semibold tracking-[-0.03em] sm:text-3xl">
               Admin
             </h1>
@@ -77,7 +85,7 @@ export function AdminDashboard({
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="size-4" />
+            <HugeiconsIcon icon={Icon} className="size-4" />
             {label}
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
               {count}
@@ -122,7 +130,10 @@ export function AdminDashboard({
                         variant={u.role === "admin" ? "default" : "secondary"}
                       >
                         {u.role === "admin" && (
-                          <ShieldIcon className="size-3" />
+                          <HugeiconsIcon
+                            icon={Shield01Icon}
+                            className="size-3"
+                          />
                         )}
                         {u.role}
                       </Badge>
@@ -135,7 +146,7 @@ export function AdminDashboard({
         ) : servers.length === 0 ? (
           <div className="flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
             <span className="grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-              <ServerIcon className="size-5" />
+              <HugeiconsIcon icon={ServerIcon} className="size-5" />
             </span>
             <h2 className="mt-4 font-medium">No servers yet</h2>
             <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">

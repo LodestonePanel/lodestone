@@ -1,13 +1,14 @@
 "use client";
 
 import {
-  Loader2Icon,
+  LoaderCircleIcon,
   PencilIcon,
   PlusIcon,
-  Trash2Icon,
+  TrashIcon,
   TriangleAlertIcon,
   UsersIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RequiredMark } from "@/components/required-mark";
@@ -258,7 +259,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
             }}
           >
             <DialogTrigger render={<Button />}>
-              <PlusIcon data-icon="inline-start" />
+              <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
               Add
             </DialogTrigger>
             <DialogContent className="sm:max-w-lg">
@@ -338,7 +339,10 @@ export function SubUsers({ serverId }: { serverId: number }) {
                     ref={focusError}
                     className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive outline-none"
                   >
-                    <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+                    <HugeiconsIcon
+                      icon={TriangleAlertIcon}
+                      className="mt-0.5 size-4 shrink-0"
+                    />
                     <span>{formError}</span>
                   </p>
                 )}
@@ -349,7 +353,8 @@ export function SubUsers({ serverId }: { serverId: number }) {
                   </DialogClose>
                   <Button type="submit" disabled={pending}>
                     {pending && (
-                      <Loader2Icon
+                      <HugeiconsIcon
+                        icon={LoaderCircleIcon}
                         className="animate-spin"
                         data-icon="inline-start"
                       />
@@ -365,7 +370,10 @@ export function SubUsers({ serverId }: { serverId: number }) {
 
       {error ? (
         <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed px-6 py-14 text-center">
-          <TriangleAlertIcon className="size-5 text-destructive" />
+          <HugeiconsIcon
+            icon={TriangleAlertIcon}
+            className="size-5 text-destructive"
+          />
           <p className="mt-3 text-sm text-muted-foreground">{error}</p>
           <Button
             variant="outline"
@@ -441,7 +449,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
                         aria-label={`Edit permissions for ${subuser.username}`}
                         onClick={() => openEdit(subuser)}
                       >
-                        <PencilIcon />
+                        <HugeiconsIcon icon={PencilIcon} />
                       </Button>
                       <Button
                         variant="ghost"
@@ -449,7 +457,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
                         aria-label={`Remove ${subuser.username}`}
                         onClick={() => setConfirmRemove(subuser)}
                       >
-                        <Trash2Icon />
+                        <HugeiconsIcon icon={TrashIcon} />
                       </Button>
                     </div>
                   )
@@ -461,7 +469,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
       )}
 
       <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
-        <UsersIcon className="size-3.5" />
+        <HugeiconsIcon icon={UsersIcon} className="size-3.5" />
         Permissions are enforced by the API. Only the owner can add, change or
         remove subusers.
       </p>
@@ -491,7 +499,12 @@ export function SubUsers({ serverId }: { serverId: number }) {
               disabled={removing}
               onClick={() => void handleRemove()}
             >
-              {removing && <Loader2Icon className="animate-spin" />}
+              {removing && (
+                <HugeiconsIcon
+                  icon={LoaderCircleIcon}
+                  className="animate-spin"
+                />
+              )}
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>

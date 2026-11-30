@@ -3,15 +3,21 @@
 import {
   ChevronRightIcon,
   FileCodeIcon,
-  FolderIcon,
+  Folder01Icon,
   FolderOpenIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useFileEditor } from "@/components/file-editor-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  cachedListing,
+  clearFileCache,
+  setCachedListing,
+} from "@/lib/file-cache";
 import { errorMessage, filesUrl, joinPath, parentPath } from "@/lib/files";
 import type { FileEntry, FileListResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -49,10 +55,16 @@ export function FileTree({ serverId }: { serverId: number }) {
 
   const load = useCallback(
     async (path: string) => {
+      const cached = cachedListing(serverId, path);
       setFolders((previous) => ({
         ...previous,
-        [path]: { entries: previous[path]?.entries ?? [], status: "loading" },
+        [path]: {
+          entries: cached?.entries ?? previous[path]?.entries ?? [],
+          status: cached ? "ready" : "loading",
+        },
       }));
+      // Fresh entries need no request at all; stale ones revalidate silently.
+      if (cached && !cached.stale) return;
       try {
         const response = await fetch(filesUrl(serverId, "", { path }));
         if (!response.ok) {
@@ -61,6 +73,7 @@ export function FileTree({ serverId }: { serverId: number }) {
           );
         }
         const data = (await response.json()) as FileListResponse;
+        setCachedListing(serverId, path, data.entries);
         setFolders((previous) => ({
           ...previous,
           [path]: { entries: data.entries, status: "ready" },
@@ -146,7 +159,8 @@ export function FileTree({ serverId }: { serverId: number }) {
           className="flex items-center gap-2 min-w-0 flex-1"
         >
           {isFolder ? (
-            <ChevronRightIcon
+            <HugeiconsIcon
+              icon={ChevronRightIcon}
               className={cn(
                 "size-3.5 shrink-0 text-muted-foreground/60 transition-transform motion-reduce:transition-none",
                 isExpanded && "rotate-90",
@@ -157,12 +171,19 @@ export function FileTree({ serverId }: { serverId: number }) {
           )}
           {isFolder ? (
             isExpanded ? (
-              <FolderOpenIcon className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400" />
+              <HugeiconsIcon
+                icon={FolderOpenIcon}
+                className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400"
+              />
             ) : (
-              <FolderIcon className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400" />
+              <HugeiconsIcon
+                icon={Folder01Icon}
+                className="size-4 shrink-0 fill-amber-500/10 text-amber-600 dark:text-amber-400"
+              />
             )
           ) : (
-            <FileCodeIcon
+            <HugeiconsIcon
+              icon={FileCodeIcon}
               className={cn(
                 "size-4 shrink-0",
                 color ?? "text-muted-foreground",
@@ -224,7 +245,10 @@ export function FileTree({ serverId }: { serverId: number }) {
           className="flex items-center gap-1.5 py-1 text-xs text-destructive"
           style={{ paddingLeft: `${depth * 14 + 24}px` }}
         >
-          <TriangleAlertIcon className="size-3.5 shrink-0" />
+          <HugeiconsIcon
+            icon={TriangleAlertIcon}
+            className="size-3.5 shrink-0"
+          />
           {folder.error}
         </p>
       );
@@ -261,7 +285,7 @@ export function FileTree({ serverId }: { serverId: number }) {
           aria-label="Expand file explorer"
           title="Expand explorer"
         >
-          <ChevronRightIcon className="size-4" />
+          <HugeiconsIcon icon={ChevronRightIcon} className="size-4" />
         </Button>
       </aside>
     );
@@ -273,7 +297,7 @@ export function FileTree({ serverId }: { serverId: number }) {
       className="flex min-h-0 flex-col border-b bg-muted/30 md:w-64 md:shrink-0 md:border-b-0 md:border-r"
     >
       {/* Header */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-b bg-card px-3">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b bg-muted/20 px-3">
         <h2 className="text-xs font-semibold tracking-wide text-foreground uppercase">
           Explorer
         </h2>
@@ -285,9 +309,12 @@ export function FileTree({ serverId }: { serverId: number }) {
             className="size-7"
             aria-label="Refresh file tree"
             title="Refresh"
-            onClick={() => void load("")}
+            onClick={() => {
+              clearFileCache(serverId);
+              void load("");
+            }}
           >
-            <RefreshCwIcon className="size-3.5" />
+            <HugeiconsIcon icon={RefreshCwIcon} className="size-3.5" />
           </Button>
           <Button
             type="button"
@@ -298,7 +325,10 @@ export function FileTree({ serverId }: { serverId: number }) {
             aria-label="Collapse file explorer"
             title="Collapse explorer"
           >
-            <ChevronRightIcon className="size-4 rotate-180" />
+            <HugeiconsIcon
+              icon={ChevronRightIcon}
+              className="size-4 rotate-180"
+            />
           </Button>
         </div>
       </div>

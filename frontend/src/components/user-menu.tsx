@@ -1,6 +1,11 @@
 "use client";
 
-import { ChevronDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  LogOutIcon,
+  Settings01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -55,7 +60,10 @@ export function UserMenu({ user }: { user: User }) {
         <span className="hidden max-w-[9rem] truncate text-sm sm:inline">
           {displayName}
         </span>
-        <ChevronDownIcon className="hidden size-3.5 text-muted-foreground transition-transform duration-200 group-data-[popup-open]/user-menu:rotate-180 sm:block motion-reduce:transition-none" />
+        <HugeiconsIcon
+          icon={ChevronDownIcon}
+          className="hidden size-3.5 text-muted-foreground transition-transform duration-200 group-data-[popup-open]/user-menu:rotate-180 sm:block motion-reduce:transition-none"
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -112,7 +120,7 @@ export function UserMenu({ user }: { user: User }) {
           className="min-h-10 gap-3 rounded-lg px-2 py-2 text-sm font-medium"
         >
           <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground transition-colors group-focus/dropdown-menu-item:bg-background group-focus/dropdown-menu-item:text-foreground">
-            <SettingsIcon className="size-4" />
+            <HugeiconsIcon icon={Settings01Icon} className="size-4" />
           </span>
           Settings
         </DropdownMenuItem>
@@ -122,7 +130,7 @@ export function UserMenu({ user }: { user: User }) {
           className="min-h-10 gap-3 rounded-lg px-2 py-2 text-sm font-medium"
         >
           <span className="grid size-7 shrink-0 place-items-center rounded-md bg-destructive/10 text-destructive">
-            <LogOutIcon className="size-4" />
+            <HugeiconsIcon icon={LogOutIcon} className="size-4" />
           </span>
           Sign out
         </DropdownMenuItem>

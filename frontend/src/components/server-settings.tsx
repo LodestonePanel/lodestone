@@ -4,11 +4,12 @@ import {
   ContainerIcon,
   FileCodeIcon,
   InfoIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   LockKeyholeIcon,
   ServerIcon,
-  Trash2Icon,
-} from "lucide-react";
+  TrashIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -173,7 +174,7 @@ export function ServerSettings({
       >
         <header className="flex items-start gap-3 rounded-t-xl border-b px-5 py-4">
           <span className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/50 text-muted-foreground">
-            <RuntimeIcon className="size-4" />
+            <HugeiconsIcon icon={RuntimeIcon} className="size-4" />
           </span>
           <div className="min-w-0">
             <h2
@@ -191,7 +192,10 @@ export function ServerSettings({
         <div className="grid gap-6 px-5 py-5">
           {!canManage && (
             <p className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
-              <LockKeyholeIcon className="mt-0.5 size-4 shrink-0" />
+              <HugeiconsIcon
+                icon={LockKeyholeIcon}
+                className="mt-0.5 size-4 shrink-0"
+              />
               Only the owner can change these settings.
             </p>
           )}
@@ -333,7 +337,8 @@ export function ServerSettings({
           </p>
           <Button type="submit" disabled={!canManage || pending}>
             {pending && (
-              <Loader2Icon
+              <HugeiconsIcon
+                icon={LoaderCircleIcon}
                 className="animate-spin motion-reduce:animate-none"
                 data-icon="inline-start"
               />
@@ -405,7 +410,7 @@ export function ServerSettings({
             </h3>
             <div className="mt-4 flex items-center gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/50 text-muted-foreground">
-                <RuntimeIcon className="size-4" />
+                <HugeiconsIcon icon={RuntimeIcon} className="size-4" />
               </span>
               <div className="min-w-0">
                 <p className="truncate font-mono text-sm font-medium">
@@ -442,7 +447,7 @@ export function ServerSettings({
             Access
           </h3>
           <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-muted-foreground">
-            <InfoIcon className="mt-1 size-4 shrink-0" />
+            <HugeiconsIcon icon={InfoIcon} className="mt-1 size-4 shrink-0" />
             {canManage
               ? "You own this service and can manage its settings and sub-users."
               : `Owned by ${server.owner.username}. Only the owner can change these details.`}
@@ -475,7 +480,7 @@ export function ServerSettings({
               className="mt-4"
               onClick={() => setConfirmDelete(true)}
             >
-              <Trash2Icon data-icon="inline-start" />
+              <HugeiconsIcon icon={TrashIcon} data-icon="inline-start" />
               Delete service
             </Button>
           </section>

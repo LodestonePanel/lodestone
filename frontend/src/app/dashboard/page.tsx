@@ -4,7 +4,8 @@ import {
   PlugIcon,
   ServerIcon,
   UserIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -80,7 +81,7 @@ async function Dashboard() {
       {servers.length === 0 ? (
         <div className="mt-8 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
           <span className="grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-            <ServerIcon className="size-5" />
+            <HugeiconsIcon icon={ServerIcon} className="size-5" />
           </span>
           <h2 className="mt-4 font-medium">No servers yet</h2>
           <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
@@ -124,7 +125,7 @@ async function Dashboard() {
                 <dl className="hidden shrink-0 grid-cols-[auto_auto] items-center gap-x-6 gap-y-1 text-xs text-muted-foreground md:grid">
                   <dt className="sr-only">Type</dt>
                   <dd className="inline-flex items-center gap-1.5">
-                    <BoxesIcon className="size-3.5" />
+                    <HugeiconsIcon icon={BoxesIcon} className="size-3.5" />
                     {server.kind === "blank"
                       ? "Project"
                       : server.kind === "docker"
@@ -133,20 +134,23 @@ async function Dashboard() {
                   </dd>
                   <dt className="sr-only">Owner</dt>
                   <dd className="inline-flex items-center gap-1.5">
-                    <UserIcon className="size-3.5" />
+                    <HugeiconsIcon icon={UserIcon} className="size-3.5" />
                     {server.owner.username}
                   </dd>
                   {server.kind !== "blank" && (
                     <>
                       <dt className="sr-only">Port</dt>
                       <dd className="inline-flex items-center justify-end gap-1.5 font-mono tabular-nums">
-                        <PlugIcon className="size-3.5" />
+                        <HugeiconsIcon icon={PlugIcon} className="size-3.5" />
                         {server.port}
                       </dd>
                     </>
                   )}
                 </dl>
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
+                <HugeiconsIcon
+                  icon={ChevronRightIcon}
+                  className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                />
               </Link>
             </li>
           ))}

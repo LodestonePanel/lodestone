@@ -1,6 +1,7 @@
 "use client";
 
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,9 +51,12 @@ export function ServerAddress({ port }: { port: number }) {
           }
         >
           {copied ? (
-            <CheckIcon className="text-emerald-600 dark:text-emerald-400" />
+            <HugeiconsIcon
+              icon={CheckIcon}
+              className="text-emerald-600 dark:text-emerald-400"
+            />
           ) : (
-            <CopyIcon />
+            <HugeiconsIcon icon={CopyIcon} />
           )}
         </TooltipTrigger>
         <TooltipContent>{copied ? "Copied" : "Copy address"}</TooltipContent>

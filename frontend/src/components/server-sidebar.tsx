@@ -1,6 +1,10 @@
 "use client";
 
-import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
+import {
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import { ServerAvatar } from "@/components/server-avatar";
 import { ServerTabs } from "@/components/server-tabs";
@@ -100,9 +104,9 @@ export function ServerSidebar({
             }
           >
             {collapsed ? (
-              <PanelLeftOpenIcon className="size-4" />
+              <HugeiconsIcon icon={PanelLeftOpenIcon} className="size-4" />
             ) : (
-              <PanelLeftCloseIcon className="size-4" />
+              <HugeiconsIcon icon={PanelLeftCloseIcon} className="size-4" />
             )}
           </TooltipTrigger>
           <TooltipContent side={collapsed ? "right" : "bottom"}>

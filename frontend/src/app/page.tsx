@@ -1,14 +1,18 @@
 import {
-  ArrowRightIcon,
-  FolderIcon,
+  ArrowRight01Icon,
+  Folder01Icon,
   SquareTerminalIcon,
   UsersIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { Brand } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
+import { UserMenu } from "@/components/user-menu";
+import { getCurrentUser } from "@/lib/auth";
 
 const features = [
   {
@@ -17,7 +21,7 @@ const features = [
     text: "Follow the log as it happens and run commands with arrow-key history.",
   },
   {
-    icon: FolderIcon,
+    icon: Folder01Icon,
     title: "Real file access",
     text: "Edit server.properties, drop in mods, and download a folder as an archive.",
   },
@@ -44,18 +48,9 @@ export default function Home() {
       <header className="border-b">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Brand />
-          <nav aria-label="Account" className="flex items-center gap-1">
-            <Link
-              href="/login"
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
-            >
-              Sign in
-            </Link>
-            <Link href="/register" className={buttonVariants({ size: "sm" })}>
-              Get started
-            </Link>
-            <ThemeToggle />
-          </nav>
+          <Suspense fallback={<div className="h-9 w-40" />}>
+            <HomeAccountNav />
+          </Suspense>
         </div>
       </header>
 
@@ -79,7 +74,7 @@ export default function Home() {
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/register" className={buttonVariants({ size: "lg" })}>
                 Create an account
-                <ArrowRightIcon data-icon="inline-end" />
+                <HugeiconsIcon icon={ArrowRight01Icon} data-icon="inline-end" />
               </Link>
               <Link
                 href="/login"
@@ -146,7 +141,7 @@ export default function Home() {
                 className="flex gap-4 sm:px-6 sm:first:pl-0 sm:last:pr-0"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/50 text-muted-foreground">
-                  <Icon className="size-4" />
+                  <HugeiconsIcon icon={Icon} className="size-4" />
                 </span>
                 <div>
                   <h3 className="font-medium">{title}</h3>
@@ -162,5 +157,39 @@ export default function Home() {
 
       <SiteFooter />
     </div>
+  );
+}
+
+/** The account controls stay usable on the landing page in either state. */
+async function HomeAccountNav() {
+  const user = await getCurrentUser();
+
+  return (
+    <nav aria-label="Account" className="flex items-center gap-1">
+      {user ? (
+        <>
+          <Link
+            href="/dashboard"
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            Dashboard
+          </Link>
+          <UserMenu user={user} />
+        </>
+      ) : (
+        <>
+          <Link
+            href="/login"
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            Sign in
+          </Link>
+          <Link href="/register" className={buttonVariants({ size: "sm" })}>
+            Get started
+          </Link>
+        </>
+      )}
+      <ThemeToggle />
+    </nav>
   );
 }

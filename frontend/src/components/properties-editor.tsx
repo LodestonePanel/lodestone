@@ -1,15 +1,42 @@
 "use client";
 
 import {
-  Loader2Icon,
+  LoaderCircleIcon,
   PlusIcon,
   RotateCcwIcon,
   SaveIcon,
+<<<<<<< HEAD
   SearchIcon,
   Trash2Icon,
+||||||| parent of ffa0c3c (wip stuff do not finish)
+  Trash2Icon,
+=======
+  TrashIcon,
+>>>>>>> ffa0c3c (wip stuff do not finish)
   TriangleAlertIcon,
+<<<<<<< HEAD
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+||||||| parent of ffa0c3c (wip stuff do not finish)
+} from "lucide-react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+=======
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+>>>>>>> ffa0c3c (wip stuff do not finish)
 import { toast } from "sonner";
 import { MotdEditor, motdFromFile, motdToFile } from "@/components/motd-editor";
 import { Badge } from "@/components/ui/badge";
@@ -351,14 +378,18 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
                 .finally(() => setLoading(false));
             }}
           >
-            <RotateCcwIcon data-icon="inline-start" />
+            <HugeiconsIcon icon={RotateCcwIcon} data-icon="inline-start" />
             Reload
           </Button>
           <Button onClick={() => void save()} disabled={saving || !loaded}>
             {saving ? (
-              <Loader2Icon className="animate-spin" data-icon="inline-start" />
+              <HugeiconsIcon
+                icon={LoaderCircleIcon}
+                className="animate-spin"
+                data-icon="inline-start"
+              />
             ) : (
-              <SaveIcon data-icon="inline-start" />
+              <HugeiconsIcon icon={SaveIcon} data-icon="inline-start" />
             )}
             Save changes
           </Button>
@@ -373,7 +404,10 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
           ref={focusError}
           className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive outline-none"
         >
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+          <HugeiconsIcon
+            icon={TriangleAlertIcon}
+            className="mt-0.5 size-4 shrink-0"
+          />
           <span>{error}</span>
         </p>
       )}
@@ -395,10 +429,322 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
             className="pl-8"
           />
         </div>
+<<<<<<< HEAD
         {needle && (
           <output className="text-xs text-muted-foreground">
             {found} of {total} properties
           </output>
+||||||| parent of ffa0c3c (wip stuff do not finish)
+
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          {Object.entries(colors).map(([code, color]) => (
+            <Button
+              key={code}
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => insertCode(code)}
+              title={`&${code} ${colorNames[code]}`}
+              aria-label={`Insert ${colorNames[code]} color code`}
+              className="size-7 rounded-md border transition-transform hover:scale-110"
+              style={{ backgroundColor: color }}
+            />
+          ))}
+          <span className="mx-1 h-5 w-px bg-border" />
+          {Object.entries(formats).map(([code, label]) => (
+            <Button
+              key={code}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => insertCode(code)}
+              title={`&${code} ${label}`}
+              aria-label={`Insert ${label} format code`}
+              className="h-7 rounded-md border px-2 font-mono text-xs text-muted-foreground hover:bg-accent"
+            >
+              &{code}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+        <h3 className="font-medium">Server settings</h3>
+        <div className="mt-5 grid gap-5 sm:grid-cols-2">
+          {knownFields.map((field) => {
+            const row = rows.find((item) => item.key === field.key);
+            const value = row?.value ?? "";
+            return (
+              <div key={field.key} className="grid gap-2">
+                <Label htmlFor={`prop-${field.key}`}>{field.label}</Label>
+                {field.kind === "select" && field.options ? (
+                  <Select
+                    items={field.options.map((option) => ({
+                      value: option,
+                      label: option,
+                    }))}
+                    value={field.options.includes(value) ? value : null}
+                    onValueChange={(next) => {
+                      if (next !== null) {
+                        updateField(field.key, next);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id={`prop-${field.key}`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {field.options.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id={`prop-${field.key}`}
+                    name={field.key}
+                    type={field.kind === "number" ? "number" : "text"}
+                    min={field.kind === "number" ? 0 : undefined}
+                    value={value}
+                    onChange={(event) =>
+                      updateField(field.key, event.target.value)
+                    }
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="font-medium">Other properties</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Every setting that is not shown above, kept exactly as written.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() =>
+              setRows((previous) => [
+                ...previous,
+                { id: nextId.current++, key: "", value: "" },
+              ])
+            }
+          >
+            <PlusIcon data-icon="inline-start" />
+            Add property
+          </Button>
+        </div>
+
+        {customRows.length === 0 ? (
+          <p className="mt-5 rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            No extra properties. Add one if your server needs a setting that is
+            not listed above.
+          </p>
+        ) : (
+          <ul className="mt-5 grid gap-3">
+            {customRows.map((row) => (
+              <li key={row.id} className="flex items-end gap-2">
+                <div className="grid flex-1 gap-2">
+                  <Label htmlFor={`custom-key-${row.id}`}>Property</Label>
+                  <Input
+                    id={`custom-key-${row.id}`}
+                    name={`key-${row.id}`}
+                    value={row.key}
+                    placeholder="key"
+                    onChange={(event) =>
+                      updateRow(row.id, { key: event.target.value })
+                    }
+                  />
+                </div>
+                <div className="grid flex-1 gap-2">
+                  <Label htmlFor={`custom-value-${row.id}`}>Value</Label>
+                  <Input
+                    id={`custom-value-${row.id}`}
+                    name={`value-${row.id}`}
+                    value={row.value}
+                    placeholder="value"
+                    onChange={(event) =>
+                      updateRow(row.id, { value: event.target.value })
+                    }
+                  />
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete ${row.key || "property"}`}
+                  onClick={() =>
+                    setRows((previous) =>
+                      previous.filter((item) => item.id !== row.id),
+                    )
+                  }
+                >
+                  <Trash2Icon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+=======
+
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          {Object.entries(colors).map(([code, color]) => (
+            <Button
+              key={code}
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => insertCode(code)}
+              title={`&${code} ${colorNames[code]}`}
+              aria-label={`Insert ${colorNames[code]} color code`}
+              className="size-7 rounded-md border transition-transform hover:scale-110"
+              style={{ backgroundColor: color }}
+            />
+          ))}
+          <span className="mx-1 h-5 w-px bg-border" />
+          {Object.entries(formats).map(([code, label]) => (
+            <Button
+              key={code}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => insertCode(code)}
+              title={`&${code} ${label}`}
+              aria-label={`Insert ${label} format code`}
+              className="h-7 rounded-md border px-2 font-mono text-xs text-muted-foreground hover:bg-accent"
+            >
+              &{code}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+        <h3 className="font-medium">Server settings</h3>
+        <div className="mt-5 grid gap-5 sm:grid-cols-2">
+          {knownFields.map((field) => {
+            const row = rows.find((item) => item.key === field.key);
+            const value = row?.value ?? "";
+            return (
+              <div key={field.key} className="grid gap-2">
+                <Label htmlFor={`prop-${field.key}`}>{field.label}</Label>
+                {field.kind === "select" && field.options ? (
+                  <Select
+                    items={field.options.map((option) => ({
+                      value: option,
+                      label: option,
+                    }))}
+                    value={field.options.includes(value) ? value : null}
+                    onValueChange={(next) => {
+                      if (next !== null) {
+                        updateField(field.key, next);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id={`prop-${field.key}`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {field.options.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id={`prop-${field.key}`}
+                    name={field.key}
+                    type={field.kind === "number" ? "number" : "text"}
+                    min={field.kind === "number" ? 0 : undefined}
+                    value={value}
+                    onChange={(event) =>
+                      updateField(field.key, event.target.value)
+                    }
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="font-medium">Other properties</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Every setting that is not shown above, kept exactly as written.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() =>
+              setRows((previous) => [
+                ...previous,
+                { id: nextId.current++, key: "", value: "" },
+              ])
+            }
+          >
+            <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+            Add property
+          </Button>
+        </div>
+
+        {customRows.length === 0 ? (
+          <p className="mt-5 rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            No extra properties. Add one if your server needs a setting that is
+            not listed above.
+          </p>
+        ) : (
+          <ul className="mt-5 grid gap-3">
+            {customRows.map((row) => (
+              <li key={row.id} className="flex items-end gap-2">
+                <div className="grid flex-1 gap-2">
+                  <Label htmlFor={`custom-key-${row.id}`}>Property</Label>
+                  <Input
+                    id={`custom-key-${row.id}`}
+                    name={`key-${row.id}`}
+                    value={row.key}
+                    placeholder="key"
+                    onChange={(event) =>
+                      updateRow(row.id, { key: event.target.value })
+                    }
+                  />
+                </div>
+                <div className="grid flex-1 gap-2">
+                  <Label htmlFor={`custom-value-${row.id}`}>Value</Label>
+                  <Input
+                    id={`custom-value-${row.id}`}
+                    name={`value-${row.id}`}
+                    value={row.value}
+                    placeholder="value"
+                    onChange={(event) =>
+                      updateRow(row.id, { value: event.target.value })
+                    }
+                  />
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete ${row.key || "property"}`}
+                  onClick={() =>
+                    setRows((previous) =>
+                      previous.filter((item) => item.id !== row.id),
+                    )
+                  }
+                >
+                  <HugeiconsIcon icon={TrashIcon} />
+                </Button>
+              </li>
+            ))}
+          </ul>
+>>>>>>> ffa0c3c (wip stuff do not finish)
         )}
       </div>
 

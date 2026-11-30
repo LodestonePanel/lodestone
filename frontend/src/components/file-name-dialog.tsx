@@ -1,6 +1,7 @@
 "use client";
 
-import { Loader2Icon } from "lucide-react";
+import { LoaderCircleIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,11 @@ function NameForm({
         <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
         <Button type="submit" disabled={pending}>
           {pending && (
-            <Loader2Icon className="animate-spin" data-icon="inline-start" />
+            <HugeiconsIcon
+              icon={LoaderCircleIcon}
+              className="animate-spin"
+              data-icon="inline-start"
+            />
           )}
           {submitLabel}
         </Button>

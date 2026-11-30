@@ -1,52 +1,24 @@
 "use client";
 
 import {
-  BracesIcon,
-  CheckIcon,
-  ChevronRightIcon,
-  DownloadIcon,
+  Download01Icon,
   FileCodeIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   SaveIcon,
   TriangleAlertIcon,
   XIcon,
-} from "lucide-react";
-import Link from "next/link";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type KeyboardEvent, useCallback, useEffect, useRef } from "react";
 import { CodeEditor } from "@/components/code-editor";
 import { useFileEditor } from "@/components/file-editor-provider";
 import { FileTree } from "@/components/file-tree";
 import { Button } from "@/components/ui/button";
-import { editorBase, fileName } from "@/lib/editor";
+import { fileName } from "@/lib/editor";
 import { cn } from "@/lib/utils";
 
 /** Set when arrow keys move between tabs so the new route can restore focus. */
 let pendingTabFocus = false;
-
-/** Human-readable language label from the file extension. */
-function languageLabel(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase();
-  switch (ext) {
-    case "yml":
-    case "yaml":
-      return "YAML";
-    case "json":
-    case "mcmeta":
-      return "JSON";
-    case "properties":
-      return "Properties";
-    case "toml":
-      return "TOML";
-    case "sk":
-      return "Skript";
-    case "conf":
-    case "cfg":
-    case "ini":
-      return "Configuration";
-    default:
-      return "Plain text";
-  }
-}
 
 export function FileEditorWorkspace({
   serverId,
@@ -69,7 +41,6 @@ export function FileEditorWorkspace({
   const tablistRef = useRef<HTMLDivElement>(null);
   const editorAreaRef = useRef<HTMLDivElement>(null);
   const file = files[path];
-  const dirtyCount = Object.values(files).filter((f) => f.dirty).length;
 
   useEffect(() => {
     if (!path) return;
@@ -113,102 +84,11 @@ export function FileEditorWorkspace({
     [path, switchTab, tabs],
   );
 
-  const status =
-    file?.status === "loading"
-      ? "Loading…"
-      : file?.status === "saving"
-        ? "Saving…"
-        : file?.dirty
-          ? "Unsaved changes"
-          : file?.status === "error"
-            ? "Could not load"
-            : "Saved";
-
-  const statusTone =
-    file?.status === "error"
-      ? "text-destructive"
-      : file?.dirty
-        ? "text-amber-600 dark:text-amber-400"
-        : "text-emerald-600 dark:text-emerald-400";
-
   return (
     <section
       aria-label="File editor"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-lg border bg-card shadow-sm"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background"
     >
-      {/* Top toolbar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b bg-card px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
-            <BracesIcon className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold">File Editor</h2>
-            <nav
-              aria-label="Breadcrumb"
-              className="flex items-center gap-0.5 text-[11px] text-muted-foreground"
-            >
-              {path.split("/").map((segment, index, segments) => (
-                <span
-                  key={segments.slice(0, index + 1).join("/")}
-                  className="flex items-center gap-0.5"
-                >
-                  {index > 0 && <ChevronRightIcon className="size-3" />}
-                  <span
-                    className={cn(
-                      "truncate",
-                      index === segments.length - 1 && "text-foreground",
-                    )}
-                  >
-                    {segment}
-                  </span>
-                </span>
-              ))}
-            </nav>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {dirtyCount > 0 && (
-            <span className="hidden rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 sm:inline dark:text-amber-300">
-              {dirtyCount} unsaved
-            </span>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => download(path)}
-            disabled={file?.status === "loading"}
-            aria-label="Download file"
-            title="Download"
-          >
-            <DownloadIcon className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => save(path)}
-            disabled={!canWrite || !file?.dirty || file?.status === "saving"}
-            aria-keyshortcuts="Control+S Meta+S"
-          >
-            {file?.status === "saving" ? (
-              <Loader2Icon className="size-4 animate-spin motion-reduce:animate-none" />
-            ) : (
-              <SaveIcon className="size-4" />
-            )}
-            Save
-          </Button>
-          <Link
-            href={editorBase(serverId)}
-            aria-label="Open file manager"
-            title="File manager"
-            className="ml-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <XIcon className="size-4" />
-          </Link>
-        </div>
-      </header>
-
       {/* Tab strip */}
       <div
         ref={tablistRef}
@@ -247,7 +127,8 @@ export function FileEditorWorkspace({
                 onClick={() => switchTab(tab)}
                 className="h-full min-w-0 cursor-pointer gap-2 rounded-none py-1.5 pl-3 pr-1 text-[13px] focus-visible:ring-inset"
               >
-                <FileCodeIcon
+                <HugeiconsIcon
+                  icon={FileCodeIcon}
                   className={cn(
                     "size-3.5 shrink-0",
                     active
@@ -281,11 +162,44 @@ export function FileEditorWorkspace({
                 onClick={() => closeTab(tab)}
                 className="mr-1 size-6 shrink-0 cursor-pointer rounded text-muted-foreground/60 focus-visible:ring-inset"
               >
-                <XIcon className="size-3" />
+                <HugeiconsIcon icon={XIcon} className="size-3" />
               </Button>
             </div>
           );
         })}
+        <div className="ml-auto flex shrink-0 items-center gap-1 border-l pl-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => download(path)}
+            disabled={file?.status === "loading"}
+            aria-label="Download file"
+            title="Download"
+          >
+            <HugeiconsIcon icon={Download01Icon} className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => save(path)}
+            disabled={!canWrite || !file?.dirty || file?.status === "saving"}
+            aria-label="Save file"
+            title="Save (Ctrl+S)"
+          >
+            {file?.status === "saving" ? (
+              <HugeiconsIcon
+                icon={LoaderCircleIcon}
+                className="size-4 animate-spin motion-reduce:animate-none"
+              />
+            ) : (
+              <HugeiconsIcon icon={SaveIcon} className="size-4" />
+            )}
+          </Button>
+        </div>
       </div>
 
       {/* Main workbench */}
@@ -300,7 +214,10 @@ export function FileEditorWorkspace({
         >
           {(!file || file.status === "loading") && (
             <div className="grid h-full place-items-center gap-3 text-sm text-muted-foreground">
-              <Loader2Icon className="size-5 animate-spin motion-reduce:animate-none" />
+              <HugeiconsIcon
+                icon={LoaderCircleIcon}
+                className="size-5 animate-spin motion-reduce:animate-none"
+              />
               Opening {fileName(path)}…
             </div>
           )}
@@ -324,7 +241,10 @@ export function FileEditorWorkspace({
           {file?.status === "error" && (
             <div className="absolute inset-0 z-10 grid place-items-center bg-background p-6 text-center">
               <div className="max-w-sm">
-                <TriangleAlertIcon className="mx-auto size-8 text-destructive" />
+                <HugeiconsIcon
+                  icon={TriangleAlertIcon}
+                  className="mx-auto size-8 text-destructive"
+                />
                 <p className="mt-3 font-medium">Could not open this file</p>
                 <p className="mt-1 text-sm break-words text-muted-foreground">
                   {file.error?.message}
@@ -339,7 +259,10 @@ export function FileEditorWorkspace({
                   </Button>
                   {file.error?.canDownload && (
                     <Button type="button" onClick={() => download(path)}>
-                      <DownloadIcon data-icon="inline-start" />
+                      <HugeiconsIcon
+                        icon={Download01Icon}
+                        data-icon="inline-start"
+                      />
                       Download instead
                     </Button>
                   )}
@@ -349,30 +272,6 @@ export function FileEditorWorkspace({
           )}
         </div>
       </div>
-
-      {/* Status bar */}
-      <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t bg-muted/30 px-3 text-[11px] text-muted-foreground tabular-nums">
-        <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5">
-            <CheckIcon className={cn("size-3", statusTone)} />
-            <span aria-live="polite" className={statusTone}>
-              {status}
-            </span>
-          </span>
-          <span className="hidden sm:inline">{languageLabel(path)}</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span
-            className="hidden font-mono sm:inline"
-            title={path}
-            translate="no"
-          >
-            {path}
-          </span>
-          <span className="font-mono">UTF-8</span>
-          <span>LF</span>
-        </div>
-      </footer>
     </section>
   );
 }

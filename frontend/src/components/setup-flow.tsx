@@ -1,15 +1,16 @@
 "use client";
 
 import {
-  ArrowRightIcon,
+  ArrowRight01Icon,
   BoxIcon,
   CheckIcon,
   ChevronLeftIcon,
   DatabaseIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   ServerIcon,
-  ShieldIcon,
-} from "lucide-react";
+  Shield01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -334,7 +335,10 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
                 className="mt-4 w-full h-11"
               >
                 Continue
-                <ArrowRightIcon className="ml-2 size-4" />
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  className="ml-2 size-4"
+                />
               </Button>
             </form>
           )}
@@ -378,7 +382,7 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
                       )}
                     >
                       <span className="grid size-10 place-items-center rounded-lg bg-muted/50 text-muted-foreground">
-                        <Icon className="size-5" />
+                        <HugeiconsIcon icon={Icon} className="size-5" />
                       </span>
                       <span className="font-medium">{label}</span>
                       <span className="text-xs font-normal text-muted-foreground">
@@ -539,12 +543,18 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
                   variant="outline"
                   onClick={() => setStep("about")}
                 >
-                  <ChevronLeftIcon className="mr-2 size-4" />
+                  <HugeiconsIcon
+                    icon={ChevronLeftIcon}
+                    className="mr-2 size-4"
+                  />
                   Back
                 </Button>
                 <Button type="submit" disabled={pending} className="flex-1">
                   {pending && (
-                    <Loader2Icon className="mr-2 size-4 animate-spin" />
+                    <HugeiconsIcon
+                      icon={LoaderCircleIcon}
+                      className="mr-2 size-4 animate-spin"
+                    />
                   )}
                   Create project
                 </Button>
@@ -555,7 +565,7 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
           {step === "admin" && (
             <div className="grid gap-5">
               <div className="mx-auto grid size-16 place-items-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                <ShieldIcon className="size-8" />
+                <HugeiconsIcon icon={Shield01Icon} className="size-8" />
               </div>
               <div className="text-center">
                 <h2 className="text-2xl font-semibold tracking-[-0.03em]">
@@ -580,7 +590,10 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
                 className="h-11 w-full"
               >
                 Continue
-                <ArrowRightIcon className="ml-2 size-4" />
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  className="ml-2 size-4"
+                />
               </Button>
             </div>
           )}
@@ -588,7 +601,10 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
           {step === "complete" && (
             <div className="text-center py-12">
               <div className="mx-auto size-16 rounded-full bg-green-100 flex items-center justify-center mb-6">
-                <CheckIcon className="size-8 text-green-600" />
+                <HugeiconsIcon
+                  icon={CheckIcon}
+                  className="size-8 text-green-600"
+                />
               </div>
               <h2 className="text-2xl font-semibold tracking-[-0.03em]">
                 All set!

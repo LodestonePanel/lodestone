@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -79,7 +80,7 @@ export function Calendar({
             className="rounded-md p-1 transition-colors hover:bg-accent"
             aria-label="Previous year"
           >
-            <ChevronLeftIcon className="size-4" />
+            <HugeiconsIcon icon={ChevronLeftIcon} className="size-4" />
           </button>
           <span className="font-medium">{currentYear}</span>
           <button
@@ -88,7 +89,7 @@ export function Calendar({
             className="rounded-md p-1 transition-colors hover:bg-accent"
             aria-label="Next year"
           >
-            <ChevronRightIcon className="size-4" />
+            <HugeiconsIcon icon={ChevronRightIcon} className="size-4" />
           </button>
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -123,7 +124,7 @@ export function Calendar({
             className="rounded-md p-1 transition-colors hover:bg-accent"
             aria-label="Previous decade"
           >
-            <ChevronLeftIcon className="size-4" />
+            <HugeiconsIcon icon={ChevronLeftIcon} className="size-4" />
           </button>
           <span className="font-medium">
             {yearStart} – {yearStart + 11}
@@ -134,7 +135,7 @@ export function Calendar({
             className="rounded-md p-1 transition-colors hover:bg-accent"
             aria-label="Next decade"
           >
-            <ChevronRightIcon className="size-4" />
+            <HugeiconsIcon icon={ChevronRightIcon} className="size-4" />
           </button>
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -168,7 +169,7 @@ export function Calendar({
           className="rounded-md p-1 transition-colors hover:bg-accent"
           aria-label="Previous month"
         >
-          <ChevronLeftIcon className="size-4" />
+          <HugeiconsIcon icon={ChevronLeftIcon} className="size-4" />
         </button>
         <div className="flex items-center gap-2">
           <button
@@ -192,7 +193,7 @@ export function Calendar({
           className="rounded-md p-1 transition-colors hover:bg-accent"
           aria-label="Next month"
         >
-          <ChevronRightIcon className="size-4" />
+          <HugeiconsIcon icon={ChevronRightIcon} className="size-4" />
         </button>
       </div>
 

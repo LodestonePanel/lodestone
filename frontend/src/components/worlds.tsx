@@ -2,10 +2,11 @@
 
 import {
   CompassIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   PlusIcon,
   TriangleAlertIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Image from "next/image";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -183,7 +184,7 @@ export function Worlds({ serverId }: { serverId: number }) {
         </div>
         <Dialog open={open} onOpenChange={handleOpenChange}>
           <DialogTrigger render={<Button />}>
-            <PlusIcon data-icon="inline-start" />
+            <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
             New world
           </DialogTrigger>
           <DialogContent className="sm:max-w-lg">
@@ -287,7 +288,8 @@ export function Worlds({ serverId }: { serverId: number }) {
                 </DialogClose>
                 <Button type="submit" disabled={saving}>
                   {saving && (
-                    <Loader2Icon
+                    <HugeiconsIcon
+                      icon={LoaderCircleIcon}
                       className="animate-spin"
                       data-icon="inline-start"
                     />
@@ -302,7 +304,10 @@ export function Worlds({ serverId }: { serverId: number }) {
 
       {error && (
         <p className="mt-6 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+          <HugeiconsIcon
+            icon={TriangleAlertIcon}
+            className="mt-0.5 size-4 shrink-0"
+          />
           {error}
         </p>
       )}
@@ -319,7 +324,7 @@ export function Worlds({ serverId }: { serverId: number }) {
       ) : worlds.length === 0 ? (
         <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
           <span className="grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-            <CompassIcon className="size-5" />
+            <HugeiconsIcon icon={CompassIcon} className="size-5" />
           </span>
           <h3 className="mt-4 font-medium">No worlds yet</h3>
           <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">

@@ -4,10 +4,12 @@ import {
   ArrowDownIcon,
   ChevronRightIcon,
   CopyIcon,
+  PlayIcon,
   RotateCwIcon,
   SendHorizontalIcon,
   XIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -174,7 +176,14 @@ function linkify(text: string): ReactNode {
 }
 
 export function ServerConsole({ serverId }: { serverId: number }) {
-  const { revision, refresh } = useServerLive();
+  const { revision, refresh, containerState, power, pending } = useServerLive();
+  // A provisioned server can still have a stopped container. The console can
+  // only follow logs and run commands while that container is actually up.
+  const offline =
+    containerState !== undefined &&
+    containerState !== "running" &&
+    containerState !== "starting" &&
+    containerState !== "restarting";
   const [connection, setConnection] = useState<Connection>("connecting");
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -251,6 +260,14 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   }, [searchActive]);
 
   useEffect(() => {
+    if (offline) {
+      setConnection("closed");
+      connectionRef.current = "closed";
+      setLines([]);
+      appendSystem("The server is offline. Start it to open the console.");
+      return;
+    }
+
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(
       `${protocol}//${window.location.host}/v0/servers/${serverId}/console`,
@@ -320,14 +337,23 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       socketRef.current = null;
       socket.close();
     };
-  }, [serverId, attempt, revision, refresh, append, appendError, appendSystem]);
+  }, [
+    serverId,
+    attempt,
+    revision,
+    refresh,
+    offline,
+    append,
+    appendError,
+    appendSystem,
+  ]);
 
   const reconnect = useCallback(() => {
     setStatus(null);
     setAttempt((value) => value + 1);
   }, []);
 
-  const canSend = connection === "open" && status === "ready";
+  const canSend = connection === "open" && status === "ready" && !offline;
 
   const handleSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
@@ -420,13 +446,15 @@ export function ServerConsole({ serverId }: { serverId: number }) {
             />
             <span className="font-mono text-sm font-medium">console</span>
             <span className="text-xs text-muted-foreground">
-              {canSend
-                ? "connected"
-                : connection === "closed"
-                  ? "disconnected"
-                  : status === "provisioning"
-                    ? "creating server"
-                    : "connecting"}
+              {offline
+                ? "server offline"
+                : canSend
+                  ? "connected"
+                  : connection === "closed"
+                    ? "disconnected"
+                    : status === "provisioning"
+                      ? "creating server"
+                      : "connecting"}
             </span>
           </div>
           <div className="ml-4 flex items-center gap-1 border-l pl-3">
@@ -444,7 +472,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
                   />
                 }
               >
-                <XIcon className="size-4" />
+                <HugeiconsIcon icon={XIcon} className="size-4" />
               </TooltipTrigger>
               <TooltipContent>Clear</TooltipContent>
             </Tooltip>
@@ -461,7 +489,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
                   />
                 }
               >
-                <CopyIcon className="size-4" />
+                <HugeiconsIcon icon={CopyIcon} className="size-4" />
               </TooltipTrigger>
               <TooltipContent>Copy selection</TooltipContent>
             </Tooltip>
@@ -478,7 +506,8 @@ export function ServerConsole({ serverId }: { serverId: number }) {
                   />
                 }
               >
-                <ChevronRightIcon
+                <HugeiconsIcon
+                  icon={ChevronRightIcon}
                   className={cn("size-4", searchActive && "rotate-90")}
                 />
               </TooltipTrigger>
@@ -488,11 +517,23 @@ export function ServerConsole({ serverId }: { serverId: number }) {
             </Tooltip>
           </div>
         </div>
-        {connection === "closed" && status !== "failed" && (
-          <Button size="sm" variant="ghost" onClick={reconnect}>
-            <RotateCwIcon data-icon="inline-start" />
-            Reconnect
+        {offline ? (
+          <Button
+            size="sm"
+            onClick={() => void power("start")}
+            disabled={pending !== null}
+          >
+            <HugeiconsIcon icon={PlayIcon} data-icon="inline-start" />
+            {pending === "start" ? "Starting…" : "Start server"}
           </Button>
+        ) : (
+          connection === "closed" &&
+          status !== "failed" && (
+            <Button size="sm" variant="ghost" onClick={reconnect}>
+              <HugeiconsIcon icon={RotateCwIcon} data-icon="inline-start" />
+              Reconnect
+            </Button>
+          )
         )}
       </div>
 
@@ -515,11 +556,12 @@ export function ServerConsole({ serverId }: { serverId: number }) {
             onClick={() => setSearchActive(false)}
             aria-label="Close search"
           >
-            <XIcon className="size-4" />
+            <HugeiconsIcon icon={XIcon} className="size-4" />
           </Button>
         </div>
       )}
 
+<<<<<<< HEAD
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scrollRef}
@@ -585,7 +627,106 @@ export function ServerConsole({ serverId }: { serverId: number }) {
               : "Jump to latest"}
           </Button>
         )}
+||||||| parent of ffa0c3c (wip stuff do not finish)
+      <div
+        ref={scrollRef}
+        role="log"
+        aria-label="Server console output"
+        aria-live="polite"
+        className="terminal-scroll min-h-0 flex-1 overflow-auto bg-background px-3 py-2 font-mono text-[13px] leading-[1.6]"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          followOutput.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight <
+            24;
+        }}
+      >
+        {lines.map(({ id, spans }) => {
+          let offset = 0;
+          return (
+            <div
+              key={id}
+              data-line={id}
+              className="whitespace-pre-wrap break-all"
+            >
+              {spans.length === 0
+                ? "\u00a0"
+                : spans.map((span) => {
+                    const key = offset;
+                    offset += span.text.length;
+                    return (
+                      <span key={`s${key}`} style={span.style}>
+                        {withHighlight(span.text, searchTerm)}
+                      </span>
+                    );
+                  })}
+            </div>
+          );
+        })}
+=======
+      <div
+        ref={scrollRef}
+        role="log"
+        aria-label="Server console output"
+        aria-live="polite"
+        hidden={offline}
+        className="terminal-scroll min-h-0 flex-1 overflow-auto bg-background px-3 py-2 font-mono text-[13px] leading-[1.6]"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          followOutput.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight <
+            24;
+        }}
+      >
+        {lines.map(({ id, spans }) => {
+          let offset = 0;
+          return (
+            <div
+              key={id}
+              data-line={id}
+              className="whitespace-pre-wrap break-all"
+            >
+              {spans.length === 0
+                ? "\u00a0"
+                : spans.map((span) => {
+                    const key = offset;
+                    offset += span.text.length;
+                    return (
+                      <span key={`s${key}`} style={span.style}>
+                        {withHighlight(span.text, searchTerm)}
+                      </span>
+                    );
+                  })}
+            </div>
+          );
+        })}
+>>>>>>> ffa0c3c (wip stuff do not finish)
       </div>
+
+      {offline && (
+        <div
+          role="status"
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-background px-6 text-center"
+        >
+          <span className="grid size-12 place-items-center rounded-full border bg-muted/50 text-muted-foreground">
+            <HugeiconsIcon icon={PlayIcon} className="size-5" />
+          </span>
+          <div>
+            <p className="font-medium">Server is offline</p>
+            <p className="mt-1 max-w-xs text-sm leading-6 text-muted-foreground">
+              A stopped server has no log stream. Start it to follow the console
+              and run commands.
+            </p>
+          </div>
+          <Button
+            onClick={() => void power("start")}
+            disabled={pending !== null}
+          >
+            <HugeiconsIcon icon={PlayIcon} data-icon="inline-start" />
+            {pending === "start" ? "Starting…" : "Start server"}
+          </Button>
+        </div>
+      )}
 
       <form
         method="post"
@@ -609,7 +750,11 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           spellCheck={false}
           aria-label="Console command"
           placeholder={
-            canSend ? "Type a command, e.g. list…" : "Console not available yet"
+            offline
+              ? "Start the server to use the console"
+              : canSend
+                ? "Type a command, e.g. list…"
+                : "Console not available yet"
           }
           className="border-none bg-transparent px-1 font-mono text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
@@ -620,7 +765,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           disabled={!canSend || !command.trim()}
           aria-label="Send command"
         >
-          <SendHorizontalIcon />
+          <HugeiconsIcon icon={SendHorizontalIcon} />
         </Button>
       </form>
     </div>

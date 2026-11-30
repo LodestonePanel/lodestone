@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ChevronRightIcon,
+  CircleIcon,
   CrownIcon,
   ListChecksIcon,
   Loader2Icon,
@@ -10,7 +10,9 @@ import {
   ShieldCheckIcon,
   UserPlusIcon,
   UsersIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -127,6 +129,7 @@ function PlayerRow({
   now: number;
   onSelect: (player: Player) => void;
 }) {
+  const initial = player.name[0]?.toUpperCase() ?? "?";
   return (
     <li>
       <button
@@ -135,7 +138,13 @@ function PlayerRow({
         onClick={() => onSelect(player)}
         className="group flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60"
       >
-        <Avatar player={player} />
+        <span className="relative grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--granite-clay)] font-mono text-sm font-bold text-[#2a1a12]">
+          {initial}
+          <HugeiconsIcon
+            icon={CircleIcon}
+            className="fill-emerald-500 text-emerald-500"
+          />
+        </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate font-medium">{player.name}</span>
@@ -641,7 +650,10 @@ export function Players({
                   disabled={!canCommand || pending}
                   onClick={() => void act(current.op ? "deop" : "op")}
                 >
-                  <ShieldCheckIcon data-icon="inline-start" />
+                  <HugeiconsIcon
+                    icon={ShieldCheckIcon}
+                    data-icon="inline-start"
+                  />
                   {current.op ? "De-OP" : "OP"}
                 </Button>
                 <Button
@@ -651,7 +663,10 @@ export function Players({
                   disabled={!canCommand || pending}
                   onClick={() => void act(current.banned ? "unban" : "ban")}
                 >
-                  <ShieldBanIcon data-icon="inline-start" />
+                  <HugeiconsIcon
+                    icon={ShieldBanIcon}
+                    data-icon="inline-start"
+                  />
                   {current.banned ? "Unban" : "Ban"}
                 </Button>
                 <Button
@@ -709,7 +724,12 @@ export function Players({
                   disabled={!canCommand || pending}
                   onClick={() => void act("gamemode", { gamemode })}
                 >
-                  {pending && <Loader2Icon className="animate-spin" />}
+                  {pending && (
+                    <HugeiconsIcon
+                      icon={LoaderCircleIcon}
+                      className="animate-spin"
+                    />
+                  )}
                   Set gamemode
                 </Button>
               </div>

@@ -1,6 +1,11 @@
 "use client";
 
-import { Loader2Icon, SaveIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  LoaderCircleIcon,
+  SaveIcon,
+  TriangleAlertIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CodeEditor } from "@/components/code-editor";
@@ -128,9 +133,13 @@ export function ComposeEditor({
           disabled={saving || loading || value === baseline}
         >
           {saving ? (
-            <Loader2Icon className="animate-spin" data-icon="inline-start" />
+            <HugeiconsIcon
+              icon={LoaderCircleIcon}
+              className="animate-spin"
+              data-icon="inline-start"
+            />
           ) : (
-            <SaveIcon data-icon="inline-start" />
+            <HugeiconsIcon icon={SaveIcon} data-icon="inline-start" />
           )}
           Save
         </Button>
@@ -142,7 +151,10 @@ export function ComposeEditor({
           aria-live="polite"
           className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
         >
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+          <HugeiconsIcon
+            icon={TriangleAlertIcon}
+            className="mt-0.5 size-4 shrink-0"
+          />
           {error}
         </p>
       )}
@@ -155,7 +167,10 @@ export function ComposeEditor({
       >
         {loading ? (
           <div className="grid h-full place-items-center text-sm text-muted-foreground">
-            <Loader2Icon className="size-5 animate-spin motion-reduce:animate-none" />
+            <HugeiconsIcon
+              icon={LoaderCircleIcon}
+              className="size-5 animate-spin motion-reduce:animate-none"
+            />
           </div>
         ) : (
           <CodeEditor

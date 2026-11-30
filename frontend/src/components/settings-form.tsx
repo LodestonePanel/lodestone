@@ -2,11 +2,12 @@
 
 import {
   KeyRoundIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   ShieldCheckIcon,
   TriangleAlertIcon,
   UserRoundIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -27,7 +28,10 @@ function Alert({ children }: { children: ReactNode }) {
       aria-live="polite"
       className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
     >
-      <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+      <HugeiconsIcon
+        icon={TriangleAlertIcon}
+        className="mt-0.5 size-4 shrink-0"
+      />
       <span>{children}</span>
     </p>
   );
@@ -179,14 +183,14 @@ export function SettingsForm({ user }: { user: User }) {
             href="#profile"
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <UserRoundIcon className="size-4" />
+            <HugeiconsIcon icon={UserRoundIcon} className="size-4" />
             Profile
           </Link>
           <Link
             href="#security"
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <KeyRoundIcon className="size-4" />
+            <HugeiconsIcon icon={KeyRoundIcon} className="size-4" />
             Security
           </Link>
         </nav>
@@ -295,7 +299,8 @@ export function SettingsForm({ user }: { user: User }) {
               </p>
               <Button type="submit" disabled={!profileDirty || profilePending}>
                 {profilePending && (
-                  <Loader2Icon
+                  <HugeiconsIcon
+                    icon={LoaderCircleIcon}
                     className="animate-spin"
                     data-icon="inline-start"
                   />
@@ -373,7 +378,7 @@ export function SettingsForm({ user }: { user: User }) {
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <ShieldCheckIcon className="size-3.5" />
+                <HugeiconsIcon icon={ShieldCheckIcon} className="size-3.5" />
                 Other sessions stay signed in.
               </p>
               <Button
@@ -382,7 +387,8 @@ export function SettingsForm({ user }: { user: User }) {
                 disabled={!passwordDirty || passwordPending}
               >
                 {passwordPending && (
-                  <Loader2Icon
+                  <HugeiconsIcon
+                    icon={LoaderCircleIcon}
                     className="animate-spin"
                     data-icon="inline-start"
                   />

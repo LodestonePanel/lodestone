@@ -1,15 +1,17 @@
 "use client";
 
 import {
-  ActivityIcon,
+  Activity01Icon,
   CompassIcon,
-  FolderIcon,
-  SettingsIcon,
+  Folder01Icon,
+  PuzzleIcon,
+  Settings01Icon,
   SlidersHorizontalIcon,
   SquareTerminalIcon,
   UserRoundIcon,
   UsersIcon,
-} from "lucide-react";
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
@@ -21,7 +23,7 @@ import {
 import type { ServerKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Tab = { href: string; label: string; icon: typeof FolderIcon };
+type Tab = { href: string; label: string; icon: IconSvgElement };
 
 export function ServerTabs({
   serverId,
@@ -42,14 +44,23 @@ export function ServerTabs({
   useEffect(() => setMounted(true), []);
   const base = `/dashboard/servers/${serverId}`;
   const trailing: Tab[] = [
-    { href: `${base}/activity`, label: "Activity", icon: ActivityIcon },
+    { href: `${base}/activity`, label: "Activity", icon: Activity01Icon },
     { href: `${base}/subusers`, label: "Subusers", icon: UsersIcon },
-    { href: `${base}/settings`, label: "Settings", icon: SettingsIcon },
+    ...(kind === "minecraft"
+      ? [
+          {
+            href: `${base}/plugins`,
+            label: "Plugins",
+            icon: PuzzleIcon,
+          },
+        ]
+      : []),
+    { href: `${base}/settings`, label: "Settings", icon: Settings01Icon },
   ];
   const files: Tab = {
     href: `${base}/files`,
     label: "Files",
-    icon: FolderIcon,
+    icon: Folder01Icon,
   };
   const tabs: Tab[] =
     kind === "blank"
@@ -113,7 +124,7 @@ export function ServerTabs({
                 : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
             )}
           >
-            <Icon className="size-4 shrink-0" />
+            <HugeiconsIcon icon={Icon} className="size-4 shrink-0" />
             {!iconOnly && label}
           </Link>
         );

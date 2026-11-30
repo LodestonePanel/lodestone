@@ -47,4 +47,4 @@ tasks:
 
   typecheck:
     description: "Type-check with TypeScript"
-    command: "pnpm exec tsc --noEmit"
+    command: "pnpm exec tsc --noEmit --incremental false"
