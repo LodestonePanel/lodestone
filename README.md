@@ -117,7 +117,6 @@ Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-mine
 | `S3_ACCESS_KEY`     | dev key from `deploy/garage/generated.env`  | backend  | S3 access key ID                                              |
 | `S3_SECRET_KEY`     | dev key from `deploy/garage/generated.env`  | backend  | S3 secret key                                                 |
 | `COOKIE_SECURE`     | request scheme                             | backend  | Force/override the `Secure` flag on the session cookie         |
-| `REGISTRATION_INVITE_CODE` | unset (open signup)                 | backend  | Require this code when registering                            |
 | `ALLOWED_IMAGE_PREFIXES`   | unset (any image)                   | backend  | Comma-separated registry prefixes allowed for Docker services |
 
 ## Common tasks

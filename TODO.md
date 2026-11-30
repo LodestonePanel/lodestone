@@ -8,7 +8,7 @@ A wishlist of possible next steps, grouped by area. These are ideas, not commitm
 - [ ] **Search, filter, and sort the server list.** `/dashboard` currently renders the full list in one long `<ul>`; add text search plus status/software/owner filters and a sensible sort order (and pagination if lists grow).
 - [ ] **Account deletion and avatar upload.** `/settings` already covers display name, username, email and password; add a destructive "delete account" flow (with cascading servers/sessions) and a profile picture.
 - [ ] **Session management.** List active sessions and revoke individual ones or "sign out everywhere"; make the 7-day lifetime configurable.
-- [ ] **Password reset and email verification.** Requires an email delivery path and reset tokens with expiry.
+- [ ] **Password reset.** Requires an email delivery path and reset tokens with expiry.
 - [ ] **CI workflow.** Add GitHub Actions running `moon run root:check` on pushes/PRs, plus a format check (`cargo fmt --check`, `biome check`). Nothing under `.github/` exists yet.
 - [ ] **Dark mode.** The UI has `dark:` tokens on shadcn components but the toaster is hard-coded to `theme="light"`; wire up a theme toggle and persist the choice.
 - [ ] **Improve empty/error states.** Surface API failures in the dashboard instead of silently falling back to empty arrays in `apiGet` callers.
@@ -30,6 +30,7 @@ A wishlist of possible next steps, grouped by area. These are ideas, not commitm
 
 - [x] **Remove sub-users and change roles.** Sub-users can now be edited and removed from the page, with confirmation for removal.
 - [x] **Finer-grained permissions.** Fixed roles were replaced by six permissions grouped under Power, Console and Files.
+- [ ] **Optional email verification.** When an email provider is configured, require new accounts to confirm their address before full access (expiring token, resend, `email_verified` flag); when none is configured, signup stays open and unverified. No admin role needed.
 - [ ] **Share links / invites.** Invite by email or expiring token link rather than by exact username.
 - [ ] **Rate limiting and lockout.** Throttle `/v1/auth/login` and `/v1/auth/register`, and consider CAPTCHA or account lockout after repeated failures.
 - [ ] **Re-check authorization on every WebSocket message.** The console handshake is authorized once; revalidate the session when it expires and reject commands from revoked users.

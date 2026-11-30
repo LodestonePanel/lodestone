@@ -18,10 +18,9 @@ const SIZE = 256;
 
 type Point = { x: number; y: number };
 
-/** Encode the cropped square as AVIF, falling back where unsupported. */
+/** Encode the cropped square as WebP, falling back to PNG where unsupported. */
 async function encodeAvatar(canvas: HTMLCanvasElement) {
   for (const [type, quality, extension] of [
-    ["image/avif", 0.7, "avif"],
     ["image/webp", 0.82, "webp"],
     ["image/png", undefined, "png"],
   ] as const) {
@@ -106,12 +105,24 @@ export function AvatarPicker({
       canvas.height = SIZE;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Could not prepare the image.");
+      // A viewport pixel (x, y) maps to image pixel (x - offset.x) / scale.
+      // Sampling with a positive offset would read outside the source and
+      // leave blank bands along the cropped edge.
+      const sourceSize = SIZE / scale;
+      const sourceX = Math.max(
+        0,
+        Math.min(image.naturalWidth - sourceSize, -offset.x / scale),
+      );
+      const sourceY = Math.max(
+        0,
+        Math.min(image.naturalHeight - sourceSize, -offset.y / scale),
+      );
       context.drawImage(
         image,
-        offset.x / scale,
-        offset.y / scale,
-        SIZE / scale,
-        SIZE / scale,
+        sourceX,
+        sourceY,
+        sourceSize,
+        sourceSize,
         0,
         0,
         SIZE,

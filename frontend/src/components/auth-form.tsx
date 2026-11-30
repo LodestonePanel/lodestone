@@ -27,7 +27,6 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
   const [remember, setRemember] = useState(true);
   const [pending, setPending] = useState(false);
   const isRegister = mode === "register";
@@ -43,7 +42,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           isRegister
-            ? { email, username, password, invite_code: inviteCode, remember }
+            ? { email, username, password, remember }
             : { email, password, remember },
         ),
       });
@@ -197,22 +196,6 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 </p>
               )}
             </div>
-
-            {isRegister && (
-              <div className="grid gap-2">
-                <Label htmlFor="invite-code">Invite code</Label>
-                <Input
-                  id="invite-code"
-                  name="invite_code"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="Only if your administrator gave you one"
-                  value={inviteCode}
-                  onChange={(event) => setInviteCode(event.target.value)}
-                  className="h-11 text-base sm:text-sm"
-                />
-              </div>
-            )}
 
             <Label
               htmlFor="remember"

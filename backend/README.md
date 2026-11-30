@@ -104,7 +104,6 @@ Owners can grant other registered accounts explicit permissions on a server. The
 | `S3_ACCESS_KEY`     | dev key in `deploy/garage/generated.env`       | S3 access key ID                           |
 | `S3_SECRET_KEY`     | dev key in `deploy/garage/generated.env`       | S3 secret key                              |
 | `COOKIE_SECURE`     | request scheme                                 | Override the session cookie `Secure` flag  |
-| `REGISTRATION_INVITE_CODE` | unset                                   | Require an invite code to register         |
 | `ALLOWED_IMAGE_PREFIXES`   | unset                                   | Comma-separated allowed image registries   |
 
 With rootless Podman, the user running the API must be able to run `podman` and publish the chosen ports (ports below 1024 need extra configuration).

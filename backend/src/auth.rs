@@ -30,9 +30,6 @@ pub struct RegisterInput {
     pub email: String,
     pub username: String,
     pub password: String,
-    /// Required only when the server sets REGISTRATION_INVITE_CODE.
-    #[serde(default)]
-    pub invite_code: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -350,14 +347,6 @@ pub async fn register(
     Json(input): Json<RegisterInput>,
 ) -> Result<(CookieJar, Json<AuthResponse>), ApiError> {
     state.register_limit.check("register")?;
-
-    let invite_required = std::env::var("REGISTRATION_INVITE_CODE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .is_some_and(|expected| input.invite_code.trim() != expected.trim());
-    if invite_required {
-        return Err(bad_request("A valid invite code is required."));
-    }
 
     let email = input.email.trim().to_lowercase();
     let username = input.username.trim().to_string();
