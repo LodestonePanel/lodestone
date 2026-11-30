@@ -4,8 +4,8 @@ import { ServerIcon } from "lucide-react";
 import { Pixelify_Sans } from "next/font/google";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { filesUrl } from "@/lib/files";
 import type { PlayersResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -176,14 +176,10 @@ export function motdToFile(value: string) {
   return value.replace(MOTD_CODE_IN_EDITOR, "\\u00A7$1");
 }
 
-/** The MOTD as exactly two lines; anything past line two joins line two. */
-function splitLines(motd: string): [string, string] {
-  const [first = "", ...rest] = motd.split("\n");
-  return [first, rest.join(" ")];
-}
-
-function joinLines([first, second]: [string, string]) {
-  return second ? `${first}\n${second}` : first;
+/** Minecraft shows two MOTD lines; anything past line two joins line two. */
+function limitLines(motd: string) {
+  const [first = "", ...rest] = motd.split(/\r?\n/);
+  return rest.length ? `${first}\n${rest.join(" ")}` : first;
 }
 
 function segmentClass(segment: Style) {
@@ -216,30 +212,15 @@ export function MotdEditor({
   maxPlayers,
   onChange,
 }: MotdEditorProps) {
-  const lines = splitLines(motd);
-  const parsed = parseMotd(joinLines(lines));
-  const firstInput = useRef<HTMLInputElement>(null);
-  const secondInput = useRef<HTMLInputElement>(null);
-  const firstLayer = useRef<HTMLDivElement>(null);
-  const secondLayer = useRef<HTMLDivElement>(null);
-  const inputs = [firstInput, secondInput];
-  const layers = [firstLayer, secondLayer];
-  // Code buttons insert into whichever line was used last.
-  const activeLine = useRef(0);
-
-  function setLine(index: number, value: string) {
-    const next: [string, string] = [...lines];
-    next[index] = value.replace(/\r?\n/g, " ");
-    onChange(joinLines(next));
-  }
+  const parsed = parseMotd(motd);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
 
   function insertCode(code: string) {
-    const index = activeLine.current;
-    const input = inputs[index].current;
-    const text = lines[index];
-    const start = input?.selectionStart ?? text.length;
-    const end = input?.selectionEnd ?? text.length;
-    setLine(index, `${text.slice(0, start)}&${code}${text.slice(end)}`);
+    const input = field.current;
+    const start = input?.selectionStart ?? motd.length;
+    const end = input?.selectionEnd ?? motd.length;
+    onChange(`${motd.slice(0, start)}&${code}${motd.slice(end)}`);
     requestAnimationFrame(() => {
       input?.focus();
       input?.setSelectionRange(start + 2, start + 2);
@@ -250,68 +231,62 @@ export function MotdEditor({
     <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
       <h3 className="font-medium">Message of the day</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        The text players see under your server in their server list. It has two
-        lines; insert a color code, then check the preview.
+        The text players see under your server in their server list. Press Enter
+        for the second line, insert a color code, then check the preview.
       </p>
 
-      <div className="mt-5 grid gap-4">
-        {lines.map((line, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: there are always exactly two lines.
-          <div key={index} className="grid gap-2">
-            <Label htmlFor={`motd-line-${index}`}>Line {index + 1}</Label>
-            <div className="relative">
-              {/* The colored layer sits under a transparent input so the
-                  styling shows in the field itself and the caret stays usable. */}
-              <div
-                aria-hidden
-                ref={layers[index]}
-                className="pointer-events-none absolute inset-0 flex items-center overflow-hidden px-2.5 font-mono text-sm"
-              >
-                <span className="flex-none whitespace-pre">
-                  {(parsed[index] ?? []).map((segment) => (
-                    <span
-                      key={segment.id}
-                      style={{ color: segment.color } as CSSProperties}
-                      className={segmentClass(segment)}
-                    >
-                      {segment.text}
-                    </span>
-                  ))}
-                </span>
+      <div className="mt-5 grid gap-2">
+        <Label htmlFor="motd-input">MOTD</Label>
+        <div className="relative">
+          {/* The colored layer sits under the transparent text of the field,
+              so the styling shows in the field itself and the caret works. */}
+          <div
+            aria-hidden
+            ref={layer}
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg border border-transparent px-2.5 py-2 font-mono text-sm leading-6 whitespace-pre"
+          >
+            {parsed.map((line, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: lines have no other identity.
+              <div key={index} className="h-6">
+                {line.map((segment) => (
+                  <span
+                    key={segment.id}
+                    style={{ color: segment.color } as CSSProperties}
+                    className={segmentClass(segment)}
+                  >
+                    {segment.text}
+                  </span>
+                ))}
               </div>
-              <Input
-                id={`motd-line-${index}`}
-                name={`motd-line-${index}`}
-                ref={inputs[index]}
-                value={line}
-                maxLength={128}
-                spellCheck={false}
-                autoComplete="off"
-                placeholder={
-                  index === 0 ? "A Minecraft Server" : "Optional second line"
-                }
-                onFocus={() => {
-                  activeLine.current = index;
-                }}
-                onChange={(event) => setLine(index, event.target.value)}
-                onKeyDown={(event) => {
-                  // Enter moves to the second line, like starting a new line.
-                  if (event.key === "Enter" && index === 0) {
-                    event.preventDefault();
-                    inputs[1].current?.focus();
-                  }
-                }}
-                onScroll={(event) => {
-                  const layer = layers[index].current;
-                  if (layer) {
-                    layer.scrollLeft = event.currentTarget.scrollLeft;
-                  }
-                }}
-                className="relative z-10 font-mono text-sm text-transparent caret-foreground"
-              />
-            </div>
+            ))}
           </div>
-        ))}
+          <Textarea
+            id="motd-input"
+            name="motd"
+            ref={field}
+            value={motd}
+            rows={2}
+            wrap="off"
+            maxLength={256}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={"A Minecraft Server\nOptional second line"}
+            onChange={(event) => onChange(limitLines(event.target.value))}
+            onKeyDown={(event) => {
+              // Minecraft has room for two lines only.
+              if (event.key === "Enter" && motd.includes("\n")) {
+                event.preventDefault();
+              }
+            }}
+            onScroll={(event) => {
+              if (layer.current) {
+                layer.current.scrollLeft = event.currentTarget.scrollLeft;
+                layer.current.scrollTop = event.currentTarget.scrollTop;
+              }
+            }}
+            className="relative z-10 min-h-0 resize-none overflow-x-auto overflow-y-hidden font-mono leading-6 whitespace-pre text-transparent caret-foreground [field-sizing:fixed] text-sm"
+          />
+        </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -356,7 +331,7 @@ export function MotdEditor({
         <p className="text-sm font-medium">Preview in Minecraft</p>
         <ServerListPreview
           serverId={serverId}
-          lines={parsed.slice(0, 2)}
+          lines={parsed}
           maxPlayers={maxPlayers}
         />
         <p className="text-xs leading-5 text-muted-foreground">
