@@ -216,7 +216,7 @@ export function Worlds({ serverId }: { serverId: number }) {
                   maxLength={128}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="Leave empty for a random seed"
+                  placeholder="Leave empty to pick a random seed"
                   value={seed}
                   onChange={(event) => setSeed(event.target.value)}
                 />
@@ -355,7 +355,7 @@ export function Worlds({ serverId }: { serverId: number }) {
                       {typeLabel(world.world_type)}
                     </span>
                     <span className="truncate font-mono" title={world.seed}>
-                      {world.seed || "Random seed"}
+                      {world.seed || "Unknown seed"}
                     </span>
                   </div>
                 </div>
@@ -401,7 +401,7 @@ export function Worlds({ serverId }: { serverId: number }) {
                 value={dimensionLabel(selected.dimension)}
               />
               <Detail label="Type" value={typeLabel(selected.world_type)} />
-              <Detail label="Seed" value={selected.seed || "Random seed"} />
+              <Detail label="Seed" value={selected.seed || "Unknown"} />
               <Detail label="Slug" value={selected.slug} />
               <Detail label="Directory" value={selected.directory} />
               <Detail
