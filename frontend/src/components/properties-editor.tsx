@@ -237,7 +237,10 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
   }
 
   async function restart() {
-    const restarting = toast.loading("Restarting the server…");
+    const restarting = toast.loading("Restarting the server…", {
+      description:
+        "The world is saved first, so this can take up to a minute. You can keep working.",
+    });
     try {
       const response = await fetch(`/v0/servers/${serverId}/power`, {
         method: "POST",
@@ -251,13 +254,15 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
       }
       toast.success("Server restarted with the new properties", {
         id: restarting,
+        description:
+          "Players see the new MOTD after refreshing their server list.",
       });
     } catch (cause) {
       toast.error(
         cause instanceof Error
           ? cause.message
           : "The server could not be restarted.",
-        { id: restarting },
+        { id: restarting, description: undefined },
       );
     }
   }
