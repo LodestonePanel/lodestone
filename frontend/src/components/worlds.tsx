@@ -55,7 +55,7 @@ const images: Record<string, string> = {
 /** Superflat worlds get their own picture; other worlds use the dimension. */
 function imageFor(world: Pick<World, "dimension" | "world_type">) {
   if (world.world_type === "flat" && world.dimension === "overworld") {
-    return "/flat.webp";
+    return "/flat.png";
   }
   return images[world.dimension] ?? "/overworld.png";
 }
