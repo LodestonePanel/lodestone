@@ -52,8 +52,12 @@ const images: Record<string, string> = {
   end: "/the_end.png",
 };
 
-function imageFor(dimension: string) {
-  return images[dimension] ?? "/overworld.png";
+/** Superflat worlds get their own picture; other worlds use the dimension. */
+function imageFor(world: Pick<World, "dimension" | "world_type">) {
+  if (world.world_type === "flat" && world.dimension === "overworld") {
+    return "/flat.webp";
+  }
+  return images[world.dimension] ?? "/overworld.png";
 }
 
 function dimensionLabel(dimension: string) {
@@ -336,7 +340,7 @@ export function Worlds({ serverId }: { serverId: number }) {
               >
                 <div className="relative h-44 w-full overflow-hidden">
                   <Image
-                    src={imageFor(world.dimension)}
+                    src={imageFor(world)}
                     alt=""
                     fill
                     loading="eager"
@@ -382,7 +386,7 @@ export function Worlds({ serverId }: { serverId: number }) {
 
             <div className="relative h-40 overflow-hidden rounded-lg border">
               <Image
-                src={imageFor(selected.dimension)}
+                src={imageFor(selected)}
                 alt=""
                 fill
                 sizes="(max-width: 640px) 100vw, 32rem"

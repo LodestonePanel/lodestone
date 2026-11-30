@@ -472,7 +472,12 @@ async fn discover_worlds(state: &AppState, id: i64, container: &str) -> HashMap<
         .bind(&world.slug)
         .bind(seed.as_deref().unwrap_or(""))
         .bind(&world.dimension)
-        .bind(world_type)
+        // `level-type` only shapes the Overworld; Nether and End stay normal.
+        .bind(if world.dimension == "overworld" {
+            world_type
+        } else {
+            "default"
+        })
         .bind(created_at)
         .execute(&state.db)
         .await;
