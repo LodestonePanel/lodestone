@@ -27,6 +27,13 @@ const RCON_TIMEOUT: Duration = Duration::from_secs(10);
 /// The runtime default of 10 s can cut off saving large worlds.
 const STOP_TIMEOUT_SECS: &str = "60";
 const MAX_ERROR_LENGTH: usize = 1000;
+/// Tells the itzg image to leave an existing server.properties alone. Without
+/// it, every start rewrites settings such as the MOTD from the container's
+/// environment and undoes edits made in the panel.
+const MANUAL_PROPERTIES: &str = "OVERRIDE_SERVER_PROPERTIES=false";
+/// Environment the panel sets on Minecraft containers; kept when one is
+/// re-created.
+const PANEL_ENV: [&str; 4] = ["EULA=", "MEMORY=", "MOTD=", "TYPE="];
 
 #[derive(Debug)]
 pub struct Runtime {
@@ -228,13 +235,28 @@ impl Runtime {
         software: Software,
         server_id: i64,
     ) -> Result<(), String> {
-        let label = format!("granite.server-id={server_id}");
         let publish = format!("{host_port}:25565");
+        let env = [
+            "EULA=TRUE".to_string(),
+            format!("MEMORY={}", self.memory),
+            format!("MOTD={motd}"),
+            format!("TYPE={}", software.image_type()),
+            MANUAL_PROPERTIES.to_string(),
+        ];
+        self.run_minecraft(container, &publish, &env, server_id)
+            .await
+    }
+
+    async fn run_minecraft(
+        &self,
+        container: &str,
+        publish: &str,
+        env: &[String],
+        server_id: i64,
+    ) -> Result<(), String> {
+        let label = format!("granite.server-id={server_id}");
         let volume = format!("{container}-data:/data");
-        let memory = format!("MEMORY={}", self.memory);
-        let motd = format!("MOTD={motd}");
-        let server_type = format!("TYPE={}", software.image_type());
-        let args = [
+        let mut args = vec![
             "run",
             "--detach",
             "--pull=missing",
@@ -245,21 +267,76 @@ impl Runtime {
             "--restart",
             "unless-stopped",
             "--publish",
-            &publish,
+            publish,
             "--volume",
             &volume,
-            "--env",
-            "EULA=TRUE",
-            "--env",
-            &memory,
-            "--env",
-            &motd,
-            "--env",
-            &server_type,
-            &self.image,
         ];
-
+        for value in env {
+            args.extend(["--env", value.as_str()]);
+        }
+        args.push(&self.image);
         self.run_checked(&args).await.map(|_| ())
+    }
+
+    /// Minecraft containers created before `MANUAL_PROPERTIES` existed reset
+    /// server.properties on every start. Re-create such a container with the
+    /// same port, label and environment plus `MANUAL_PROPERTIES`; the world
+    /// and all files live in the volume and are kept. Returns `true` if the
+    /// container was re-created, which also starts it.
+    async fn ensure_manual_properties(&self, container: &str) -> Result<bool, String> {
+        let raw = self.run_checked(&["inspect", container]).await?;
+        let info: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+        let info = &info[0];
+        if info["Config"]["Image"].as_str() != Some(self.image.as_str()) {
+            return Ok(false);
+        }
+        let env: Vec<&str> = info["Config"]["Env"]
+            .as_array()
+            .map(|values| values.iter().filter_map(|value| value.as_str()).collect())
+            .unwrap_or_default();
+        if env
+            .iter()
+            .any(|value| value.starts_with("OVERRIDE_SERVER_PROPERTIES="))
+        {
+            return Ok(false);
+        }
+        let Some(server_id) = info["Config"]["Labels"]["granite.server-id"]
+            .as_str()
+            .and_then(|value| value.parse::<i64>().ok())
+        else {
+            return Ok(false);
+        };
+        let Some(host_port) = info["HostConfig"]["PortBindings"]["25565/tcp"][0]["HostPort"]
+            .as_str()
+            .filter(|port| !port.is_empty())
+        else {
+            return Ok(false);
+        };
+        let publish = format!("{host_port}:25565");
+        let mut kept: Vec<String> = env
+            .iter()
+            .filter(|value| PANEL_ENV.iter().any(|key| value.starts_with(key)))
+            .map(|value| (*value).to_string())
+            .collect();
+        kept.push(MANUAL_PROPERTIES.to_string());
+
+        // Keep the old container until the new one runs, so a failure can be
+        // rolled back instead of leaving the server without a container.
+        let backup = format!("{container}-old");
+        self.run_checked(&["stop", "--time", STOP_TIMEOUT_SECS, container])
+            .await?;
+        self.run_checked(&["rename", container, &backup]).await?;
+        if let Err(error) = self
+            .run_minecraft(container, &publish, &kept, server_id)
+            .await
+        {
+            let _ = self.run_checked(&["rm", "--force", container]).await;
+            let _ = self.run_checked(&["rename", &backup, container]).await;
+            return Err(error);
+        }
+        let _ = self.run_checked(&["rm", &backup]).await;
+        Ok(true)
     }
 
     /// Create a service from an arbitrary container image. The named volume is
@@ -428,6 +505,16 @@ impl Runtime {
         let Ok(_guard) = lock.try_lock() else {
             return Err(PowerError::Busy);
         };
+
+        if action != PowerAction::Stop {
+            match self.ensure_manual_properties(container).await {
+                Ok(true) => return Ok(()),
+                Ok(false) => {}
+                Err(error) => {
+                    eprintln!("Could not switch {container} to manual server.properties: {error}")
+                }
+            }
+        }
 
         let args: &[&str] = match action {
             PowerAction::Start => &["start", container],

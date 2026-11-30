@@ -236,6 +236,32 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
     });
   }
 
+  async function restart() {
+    const restarting = toast.loading("Restarting the server…");
+    try {
+      const response = await fetch(`/v0/servers/${serverId}/power`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restart" }),
+      });
+      if (!response.ok) {
+        throw new Error(
+          await errorMessage(response, "The server could not be restarted."),
+        );
+      }
+      toast.success("Server restarted with the new properties", {
+        id: restarting,
+      });
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error
+          ? cause.message
+          : "The server could not be restarted.",
+        { id: restarting },
+      );
+    }
+  }
+
   async function save() {
     setSaving(true);
     setError(null);
@@ -258,7 +284,14 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
       }
       savedSnapshot.current = serialize(rows);
       setDirty(false);
-      toast.success("Properties saved. Restart the server to apply them.");
+      toast.success("Properties saved", {
+        description: "Minecraft reads them when the server starts.",
+        duration: 10000,
+        action: {
+          label: "Restart now",
+          onClick: () => void restart(),
+        },
+      });
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Could not save properties.",
