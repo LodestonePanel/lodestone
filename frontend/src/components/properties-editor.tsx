@@ -9,14 +9,9 @@ import {
   Trash2Icon,
   TriangleAlertIcon,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { MotdEditor, motdFromFile, motdToFile } from "@/components/motd-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,172 +90,6 @@ const defaultRows: Array<Pick<Row, "key" | "value">> = Object.entries(
   defaultValues,
 ).map(([key, value]) => ({ key, value }));
 
-/** Minecraft's chat colors, mapped to CSS for the preview. */
-const colors: Record<string, string> = {
-  "0": "#000000",
-  "1": "#0000aa",
-  "2": "#00aa00",
-  "3": "#00aaaa",
-  "4": "#aa0000",
-  "5": "#aa00aa",
-  "6": "#ffaa00",
-  "7": "#aaaaaa",
-  "8": "#555555",
-  "9": "#5555ff",
-  a: "#55ff55",
-  b: "#55ffff",
-  c: "#ff5555",
-  d: "#ff55ff",
-  e: "#ffff55",
-  f: "#ffffff",
-};
-
-const colorNames: Record<string, string> = {
-  "0": "Black",
-  "1": "Dark blue",
-  "2": "Dark green",
-  "3": "Dark aqua",
-  "4": "Dark red",
-  "5": "Dark purple",
-  "6": "Gold",
-  "7": "Gray",
-  "8": "Dark gray",
-  "9": "Blue",
-  a: "Green",
-  b: "Aqua",
-  c: "Red",
-  d: "Pink",
-  e: "Yellow",
-  f: "White",
-};
-
-const formats: Record<string, string> = {
-  l: "Bold",
-  o: "Italic",
-  m: "Strikethrough",
-  n: "Underline",
-  r: "Reset",
-};
-
-type Segment = {
-  id: number;
-  text: string;
-  color?: string;
-  bold?: boolean;
-  italic?: boolean;
-  strike?: boolean;
-  underline?: boolean;
-  /** True if this segment is a formatting code (e.g. &1, &l) that should be greyed out. */
-  isCode?: boolean;
-};
-
-/** Split an MOTD into styled segments for the live preview. Formatting codes
- *  (e.g. &1, &l) are included as separate greyed-out segments so the cursor
- *  position matches the input. */
-function parseMotd(motd: string): Segment[] {
-  const segments: Segment[] = [];
-  let id = 0;
-  let buffer = "";
-  let color: string | undefined;
-  let bold = false;
-  let italic = false;
-  let strike = false;
-  let underline = false;
-
-  const flush = () => {
-    if (!buffer) {
-      return;
-    }
-    segments.push({
-      id: id++,
-      text: buffer,
-      color,
-      bold,
-      italic,
-      strike,
-      underline,
-    });
-    buffer = "";
-  };
-
-  for (let index = 0; index < motd.length; index++) {
-    if (
-      (motd[index] === "&" || motd[index] === "§") &&
-      index + 1 < motd.length
-    ) {
-      const code = motd[index + 1].toLowerCase();
-      if (colors[code]) {
-        flush();
-        // Emit the formatting code itself as a greyed-out segment.
-        segments.push({
-          id: id++,
-          text: `&${code}`,
-          color: "#888888",
-          isCode: true,
-        });
-        color = colors[code];
-        index++;
-        continue;
-      }
-      if (code === "l") {
-        flush();
-        segments.push({ id: id++, text: "&l", color: "#888888", isCode: true });
-        bold = true;
-        index++;
-        continue;
-      }
-      if (code === "o") {
-        flush();
-        segments.push({ id: id++, text: "&o", color: "#888888", isCode: true });
-        italic = true;
-        index++;
-        continue;
-      }
-      if (code === "m") {
-        flush();
-        segments.push({ id: id++, text: "&m", color: "#888888", isCode: true });
-        strike = true;
-        index++;
-        continue;
-      }
-      if (code === "n") {
-        flush();
-        segments.push({ id: id++, text: "&n", color: "#888888", isCode: true });
-        underline = true;
-        index++;
-        continue;
-      }
-      if (code === "r") {
-        flush();
-        segments.push({ id: id++, text: "&r", color: "#888888", isCode: true });
-        color = undefined;
-        bold = italic = strike = underline = false;
-        index++;
-        continue;
-      }
-    }
-    buffer += motd[index];
-  }
-  flush();
-  return segments;
-}
-
-/**
- * Minecraft only understands `§` formatting codes in the MOTD, written as the
- * `\u00A7` escape in server.properties; `&` codes are shown literally. The
- * editor shows the friendlier `&` form and converts on load and save.
- */
-const MOTD_CODE_IN_FILE = /(?:\\u00[aA]7|§)([0-9a-fk-orA-FK-OR])/g;
-const MOTD_CODE_IN_EDITOR = /&([0-9a-fk-orA-FK-OR])/g;
-
-function motdFromFile(value: string) {
-  return value.replace(MOTD_CODE_IN_FILE, "&$1");
-}
-
-function motdToFile(value: string) {
-  return value.replace(MOTD_CODE_IN_EDITOR, "\\u00A7$1");
-}
-
 function parseProperties(text: string): Row[] {
   const rows: Row[] = [];
   let comment: string | undefined;
@@ -316,8 +145,6 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
   const [query, setQuery] = useState("");
   const nextId = useRef(0);
   const savedSnapshot = useRef("");
-  const motdInput = useRef<HTMLInputElement>(null);
-  const previewLayer = useRef<HTMLDivElement>(null);
   const focusError = useCallback(
     (node: HTMLElement | null) => node?.focus(),
     [],
@@ -406,18 +233,6 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
         );
       }
       return [...previous, { id: nextId.current++, key, value }];
-    });
-  }
-
-  function insertCode(code: string) {
-    const input = motdInput.current;
-    const start = input?.selectionStart ?? motd.length;
-    const end = input?.selectionEnd ?? motd.length;
-    const next = `${motd.slice(0, start)}&${code}${motd.slice(end)}`;
-    updateField("motd", next);
-    requestAnimationFrame(() => {
-      input?.focus();
-      input?.setSelectionRange(start + 2, start + 2);
     });
   }
 
@@ -608,97 +423,14 @@ export function PropertiesEditor({ serverId }: { serverId: number }) {
       )}
 
       {showMotd && (
-        <div className="rounded-xl border bg-card p-5 shadow-xs sm:p-6">
-          <h3 className="font-medium">Message of the day</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Insert a color code, then watch the preview update as you type.
-          </p>
-
-          <div className="mt-5 grid gap-2">
-            <Label htmlFor="motd-input">MOTD</Label>
-            <div className="relative">
-              {/* The colored layer sits under a transparent input so the preview
-                is inside the field itself and the caret stays usable. */}
-              <div
-                aria-hidden
-                ref={previewLayer}
-                className="pointer-events-none absolute inset-0 flex items-center overflow-hidden px-2.5 font-mono text-sm"
-              >
-                <span className="flex-none whitespace-pre">
-                  {parseMotd(motd).map((segment) => (
-                    <span
-                      key={segment.id}
-                      style={{ color: segment.color } as CSSProperties}
-                      className={[
-                        segment.bold ? "font-bold" : "",
-                        segment.italic ? "italic" : "",
-                        segment.strike ? "line-through" : "",
-                        segment.underline ? "underline" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      {segment.text}
-                    </span>
-                  ))}
-                </span>
-              </div>
-              <Input
-                id="motd-input"
-                name="motd"
-                ref={motdInput}
-                value={motd}
-                maxLength={256}
-                spellCheck={false}
-                placeholder="A Minecraft Server"
-                onChange={(event) => updateField("motd", event.target.value)}
-                onScroll={(event) => {
-                  if (previewLayer.current) {
-                    previewLayer.current.scrollLeft =
-                      event.currentTarget.scrollLeft;
-                  }
-                }}
-                className="relative z-10 font-mono text-sm text-transparent caret-foreground"
-              />
-            </div>
-            <p className="text-xs leading-5 text-muted-foreground">
-              The preview is drawn inside the field. Codes: 0–f set color, l
-              bold, o italic, m strikethrough, n underline, r resets. Restart
-              the server to show the new MOTD to players.
-            </p>
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            {Object.entries(colors).map(([code, color]) => (
-              <Button
-                key={code}
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={() => insertCode(code)}
-                title={`&${code} ${colorNames[code]}`}
-                aria-label={`Insert ${colorNames[code]} color code`}
-                className="size-7 rounded-md border transition-transform hover:scale-110"
-                style={{ backgroundColor: color }}
-              />
-            ))}
-            <span className="mx-1 h-5 w-px bg-border" />
-            {Object.entries(formats).map(([code, label]) => (
-              <Button
-                key={code}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => insertCode(code)}
-                title={`&${code} ${label}`}
-                aria-label={`Insert ${label} format code`}
-                className="h-7 rounded-md border px-2 font-mono text-xs text-muted-foreground hover:bg-accent"
-              >
-                &{code}
-              </Button>
-            ))}
-          </div>
-        </div>
+        <MotdEditor
+          serverId={serverId}
+          motd={motd}
+          maxPlayers={
+            rows.find((row) => row.key === "max-players")?.value ?? ""
+          }
+          onChange={(value) => updateField("motd", value)}
+        />
       )}
 
       {visibleFields.length > 0 && (
