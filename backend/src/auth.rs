@@ -420,7 +420,7 @@ pub async fn login(
     state.login_limit.check(&format!("login:{email}"))?;
 
     let record: Option<UserRecord> = sqlx::query_as(
-        "SELECT id, email, username, display_name, password_hash FROM users WHERE email = ?",
+        "SELECT id, email, username, display_name, password_hash, role FROM users WHERE email = ?",
     )
     .bind(&email)
     .fetch_optional(&state.db)
