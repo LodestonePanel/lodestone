@@ -190,6 +190,8 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const lastScrollTop = useRef(0);
   /** Mirrors `followOutput` for rendering the "jump to latest" button. */
   const [following, setFollowing] = useState(true);
+  /** Lines that arrived while the user was scrolled up. */
+  const [unseen, setUnseen] = useState(0);
   const history = useRef<string[]>([]);
   const historyIndex = useRef(-1);
   const connectionRef = useRef<Connection>("connecting");
@@ -201,11 +203,13 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       spans: parseAnsi(value),
     }));
     setLines((previous) => [...previous, ...parsed].slice(-MAX_LINES));
+    if (!followOutput.current) setUnseen((count) => count + parsed.length);
   }, []);
 
   const setFollow = useCallback((value: boolean) => {
     followOutput.current = value;
     setFollowing(value);
+    if (value) setUnseen(0);
   }, []);
 
   /** Pin the view to the newest line, after React has drawn it. */
@@ -569,15 +573,16 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           <Button
             type="button"
             size="sm"
-            variant="secondary"
-            className="absolute right-4 bottom-3 shadow-md"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-lg animate-in fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
             onClick={() => {
               setFollow(true);
               scrollToLatest();
             }}
           >
             <ArrowDownIcon data-icon="inline-start" />
-            Jump to latest
+            {unseen > 0
+              ? `${unseen > 999 ? "999+" : unseen} new ${unseen === 1 ? "message" : "messages"}`
+              : "Jump to latest"}
           </Button>
         )}
       </div>
