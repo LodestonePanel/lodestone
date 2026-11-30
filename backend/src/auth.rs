@@ -10,6 +10,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, SqlitePool};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -52,6 +53,7 @@ pub struct User {
     pub username: String,
     pub display_name: String,
     pub avatar_key: String,
+    pub role: String,
 }
 
 /// Public view of a user, safe to show to other signed-in users (no email).
@@ -61,11 +63,6 @@ pub struct UserSummary {
     pub username: String,
 }
 
-#[derive(Serialize)]
-pub struct UsersResponse {
-    pub users: Vec<UserSummary>,
-}
-
 #[derive(Debug, FromRow)]
 struct UserRecord {
     id: i64,
@@ -73,6 +70,7 @@ struct UserRecord {
     username: String,
     display_name: String,
     password_hash: String,
+    role: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -299,7 +297,7 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
 
     let token_hash = hash_token(cookie.value());
     let user = sqlx::query_as::<_, User>(
-        "SELECT u.id, u.email, u.username, u.display_name, u.avatar_key
+        "SELECT u.id, u.email, u.username, u.display_name, u.avatar_key, u.role
            FROM sessions s
            JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > ?",
@@ -369,13 +367,22 @@ pub async fn register(
     }
 
     let password_hash = hash_password(&input.password)?;
+    // The very first account to sign up becomes the administrator; every
+    // account after that is a regular user. The migration backfills any
+    // accounts that already exist when this column is added.
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| internal("Could not create the account."))?;
+    let role = if count == 0 { "admin" } else { "user" };
     let user_id = match sqlx::query(
-        "INSERT INTO users (email, username, display_name, password_hash) VALUES (?, ?, ?, ?)",
+        "INSERT INTO users (email, username, display_name, password_hash, role) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(&email)
     .bind(&username)
     .bind(&username)
     .bind(&password_hash)
+    .bind(role)
     .execute(&state.db)
     .await
     {
@@ -394,6 +401,7 @@ pub async fn register(
         display_name: username.clone(),
         username,
         avatar_key: String::new(),
+        role: role.to_string(),
     };
     let jar = start_session(&state.db, jar, user_id, SESSION_TTL, secure_cookie(&uri)).await?;
     Ok((jar, Json(AuthResponse { user })))
@@ -431,6 +439,7 @@ pub async fn login(
         username: record.username,
         display_name: record.display_name,
         avatar_key: String::new(),
+        role: record.role,
     };
     let ttl = if input.remember {
         REMEMBER_TTL
@@ -593,12 +602,26 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> (CookieJar
     (jar.remove(removal), StatusCode::NO_CONTENT)
 }
 
-/// All registered users, used e.g. to pick a server owner.
+/// All registered users, used e.g. to pick a server owner. Administrators see
+/// every account (with email and role); everyone else only sees people they
+/// already share a service with, so signups cannot enumerate the directory.
 pub async fn list_users(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<UsersResponse>, ApiError> {
+) -> Result<Json<serde_json::Value>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
+
+    if user.role == "admin" {
+        let users: Vec<User> = sqlx::query_as::<_, User>(
+            "SELECT id, email, username, display_name, avatar_key, role
+               FROM users
+           ORDER BY username COLLATE NOCASE",
+        )
+        .fetch_all(&state.db)
+        .await
+        .map_err(|_| internal("Could not list users."))?;
+        return Ok(Json(json!({ "users": users })));
+    }
 
     // Only surface people the caller already shares a service with, plus
     // themselves, so signups cannot enumerate the full user directory.
@@ -625,5 +648,5 @@ pub async fn list_users(
     .await
     .map_err(|_| internal("Could not list users."))?;
 
-    Ok(Json(UsersResponse { users }))
+    Ok(Json(json!({ "users": users })))
 }

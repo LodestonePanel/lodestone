@@ -17,5 +17,5 @@ export default function SetupPage() {
 async function SetupGate() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  return <SetupFlow />;
+  return <SetupFlow isAdmin={user.role === "admin"} />;
 }

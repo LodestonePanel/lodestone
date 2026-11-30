@@ -72,7 +72,9 @@ async function Dashboard() {
                 : `${servers.length} servers you own or created.`}
           </p>
         </div>
-        <CreateServerMenu currentUser={user} users={users} />
+        {user.role === "admin" && (
+          <CreateServerMenu currentUser={user} users={users} />
+        )}
       </div>
 
       {servers.length === 0 ? (

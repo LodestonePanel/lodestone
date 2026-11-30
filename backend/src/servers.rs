@@ -458,18 +458,26 @@ pub async fn list_servers(
 ) -> Result<Json<ServersResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
 
-    let rows = sqlx::query_as::<_, ServerRow>(select_server!(
-        "WHERE s.owner_id = ? OR s.created_by = ?
-            OR EXISTS (SELECT 1 FROM server_subusers su
-                        WHERE su.server_id = s.id AND su.user_id = ?)
-           ORDER BY s.id DESC"
-    ))
-    .bind(user.id)
-    .bind(user.id)
-    .bind(user.id)
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| internal("Could not list servers."))?;
+    let rows: Vec<ServerRow> = if user.role == "admin" {
+        // Administrators see every service on the panel.
+        sqlx::query_as::<_, ServerRow>(select_server!("ORDER BY s.id DESC"))
+            .fetch_all(&state.db)
+            .await
+            .map_err(|_| internal("Could not list servers."))?
+    } else {
+        sqlx::query_as::<_, ServerRow>(select_server!(
+            "WHERE s.owner_id = ? OR s.created_by = ?
+                OR EXISTS (SELECT 1 FROM server_subusers su
+                            WHERE su.server_id = s.id AND su.user_id = ?)
+               ORDER BY s.id DESC"
+        ))
+        .bind(user.id)
+        .bind(user.id)
+        .bind(user.id)
+        .fetch_all(&state.db)
+        .await
+        .map_err(|_| internal("Could not list servers."))?
+    };
 
     let mut states = if rows.iter().any(|row| row.status == "ready") {
         state.runtime.states().await
@@ -707,6 +715,9 @@ pub async fn create_server(
     Json(input): Json<CreateServerInput>,
 ) -> Result<(StatusCode, Json<ServerResponse>), ApiError> {
     let user = current_user(&state.db, &jar).await?;
+    if user.role != "admin" {
+        return Err(forbidden("Only administrators can create services."));
+    }
 
     let name = input.name.trim().to_string();
     let description = input.description.trim().to_string();

@@ -22,7 +22,7 @@ export function PanelShell({ children }: { children: ReactNode }) {
               </span>
             }
           >
-            <MainNav />
+            <HeaderNav />
           </Suspense>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle />
@@ -37,6 +37,11 @@ export function PanelShell({ children }: { children: ReactNode }) {
       </main>
     </div>
   );
+}
+
+async function HeaderNav() {
+  const user = await getCurrentUser();
+  return <MainNav isAdmin={user?.role === "admin"} />;
 }
 
 async function CurrentUserMenu() {

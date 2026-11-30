@@ -3,6 +3,8 @@ export type User = {
   email: string;
   username: string;
   display_name: string;
+  /** The account's role: `user` or `admin`. */
+  role: string;
   /** Object key of the profile picture in S3 storage. */
   avatar_key: string;
 };

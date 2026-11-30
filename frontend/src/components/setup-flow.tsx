@@ -8,6 +8,7 @@ import {
   DatabaseIcon,
   Loader2Icon,
   ServerIcon,
+  ShieldIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -61,12 +62,31 @@ const mcSoftwareOptions = [
   { value: "vanilla", label: "Vanilla" },
 ];
 
-type Step = "about" | "project" | "complete";
+type Step = "about" | "project" | "admin" | "complete";
 
-export function SetupFlow() {
+const stepLabels: Record<Step, string> = {
+  about: "About you",
+  project: "Project",
+  admin: "You're the admin",
+  complete: "Done",
+};
+
+type SetupFlowProps = {
+  /** Whether the signed-up account is the panel administrator. */
+  isAdmin: boolean;
+};
+
+export function SetupFlow({ isAdmin }: SetupFlowProps) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("about");
   const [pending, setPending] = useState(false);
+
+  // Administrators create their first project during setup, then get an extra
+  // step telling them they're the administrator. Regular users skip straight
+  // to "done" since only admins can create services.
+  const steps: Step[] = isAdmin
+    ? ["about", "project", "admin", "complete"]
+    : ["about", "complete"];
 
   // About you
   const [displayName, setDisplayName] = useState("");
@@ -146,7 +166,7 @@ export function SetupFlow() {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error ?? "Could not save your display name.");
       }
-      setStep("project");
+      setStep(isAdmin ? "project" : "complete");
     } catch (cause) {
       setAboutError(
         cause instanceof Error
@@ -188,9 +208,8 @@ export function SetupFlow() {
         throw new Error(body.error ?? "Could not create the project.");
       }
 
-      toast.success("Setup complete!");
-      router.push("/dashboard");
-      router.refresh();
+      toast.success("Project created!");
+      setStep(isAdmin ? "admin" : "complete");
     } catch (cause) {
       toast.error(
         cause instanceof Error
@@ -203,8 +222,7 @@ export function SetupFlow() {
   }
 
   function skipProject() {
-    router.push("/dashboard");
-    router.refresh();
+    setStep(isAdmin ? "admin" : "complete");
   }
 
   return (
@@ -232,26 +250,32 @@ export function SetupFlow() {
         <div className="w-full max-w-xl">
           <div className="mb-8">
             <div className="flex items-center gap-4 mb-6">
-              {["about", "project", "complete"].map((s, i) => (
+              {steps.map((s, i) => (
                 <div key={s} className="flex items-center gap-2">
                   <div
                     className={cn(
                       "h-2 w-12 rounded-full transition-colors",
-                      i < ["about", "project"].indexOf(step)
-                        ? "bg-primary"
-                        : "bg-muted",
+                      steps.indexOf(step) > i ? "bg-primary" : "bg-muted",
                     )}
                   />
-                  {i < 2 && (
+                  {i < steps.length - 1 && (
                     <span className="h-2 w-8 bg-muted flex-1 max-w-12 rounded-full" />
                   )}
                 </div>
               ))}
             </div>
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>About you</span>
-              <span>Project</span>
-              <span>Done</span>
+            <div className="flex text-xs text-muted-foreground sm:justify-between">
+              {steps.map((s) => (
+                <span
+                  key={s}
+                  className={cn(
+                    "flex-1 text-center",
+                    steps.length > 2 ? "px-2" : undefined,
+                  )}
+                >
+                  {stepLabels[s]}
+                </span>
+              ))}
             </div>
           </div>
 
@@ -528,6 +552,39 @@ export function SetupFlow() {
             </form>
           )}
 
+          {step === "admin" && (
+            <div className="grid gap-5">
+              <div className="mx-auto grid size-16 place-items-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                <ShieldIcon className="size-8" />
+              </div>
+              <div className="text-center">
+                <h2 className="text-2xl font-semibold tracking-[-0.03em]">
+                  You're the administrator
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  You're the first account on this panel, so you've been given
+                  the admin role. As admin you can create and manage every
+                  service, and see all users from the admin dashboard.
+                </p>
+              </div>
+              <div className="rounded-xl border bg-card p-4 text-sm leading-6 text-muted-foreground">
+                <p className="font-medium text-foreground">What this means:</p>
+                <ul className="mt-2 list-inside list-disc space-y-1">
+                  <li>Only you can create new servers and services.</li>
+                  <li>You can manage all users and servers in one place.</li>
+                  <li>New signups become regular users automatically.</li>
+                </ul>
+              </div>
+              <Button
+                onClick={() => setStep("complete")}
+                className="h-11 w-full"
+              >
+                Continue
+                <ArrowRightIcon className="ml-2 size-4" />
+              </Button>
+            </div>
+          )}
+
           {step === "complete" && (
             <div className="text-center py-12">
               <div className="mx-auto size-16 rounded-full bg-green-100 flex items-center justify-center mb-6">
@@ -537,7 +594,9 @@ export function SetupFlow() {
                 All set!
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Your first project is ready. Head to the dashboard to start it.
+                {isAdmin
+                  ? "Your first project is ready. Head to the dashboard to start it."
+                  : "Your account is ready. Servers are created by an administrator and shared with you."}
               </p>
               <Button
                 onClick={() => router.push("/dashboard")}
