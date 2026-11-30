@@ -35,6 +35,9 @@ const MAX_DESCRIPTION_LENGTH: usize = 500;
 const MAX_COMMAND_LENGTH: usize = 256;
 const LOG_TAIL_LINES: u32 = 500;
 const STATUS_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// How often an open console re-checks the session and permissions.
+const CONSOLE_RECHECK_INTERVAL: Duration = Duration::from_secs(15);
+const ACCESS_ENDED: &str = "Your session ended or your access to this server was removed.";
 /// Ports below this need root on most hosts.
 const MIN_PORT: u16 = 1024;
 
@@ -1039,6 +1042,7 @@ pub async fn console(
     Ok(ws.on_upgrade(move |socket| {
         run_console(
             state,
+            jar,
             access.row.id,
             access.row.container_name,
             ServerKind::parse(&access.row.kind),
@@ -1055,8 +1059,18 @@ async fn send(socket: &mut WebSocket, event: ConsoleEvent) -> bool {
     }
 }
 
+/// Re-check the session behind an open console. `None` when the user signed
+/// out or lost access to the server; otherwise whether they may still run
+/// commands.
+async fn console_access(state: &AppState, jar: &CookieJar, id: i64) -> Option<bool> {
+    let user = current_user(&state.db, jar).await.ok()?;
+    let access = server_access(state, id, &user).await.ok()?;
+    Some(access.has(Permission::ConsoleCommand))
+}
+
 async fn run_console(
     state: AppState,
+    jar: CookieJar,
     id: i64,
     container: String,
     kind: ServerKind,
@@ -1093,6 +1107,11 @@ async fn run_console(
     // blocks the log stream.
     let (responses_tx, mut responses) = mpsc::channel::<ConsoleEvent>(16);
 
+    // A logout or revoked access must also end an open console, not only
+    // new connections.
+    let mut recheck = tokio::time::interval(CONSOLE_RECHECK_INTERVAL);
+    recheck.reset();
+
     while stdout_open || stderr_open {
         let event = tokio::select! {
             line = stdout.next_line(), if stdout_open => match line {
@@ -1104,14 +1123,24 @@ async fn run_console(
                 _ => { stderr_open = false; None }
             },
             Some(response) = responses.recv() => Some(response),
+            _ = recheck.tick() => match console_access(&state, &jar, id).await {
+                Some(_) => None,
+                None => Some(ConsoleEvent::Closed { reason: ACCESS_ENDED.to_string() }),
+            },
             message = socket.recv() => match message {
                 Some(Ok(Message::Text(text))) => {
+                    // Check right before running a command so revoking the
+                    // permission takes effect immediately.
+                    let Some(allowed) = console_access(&state, &jar, id).await else {
+                        send(&mut socket, ConsoleEvent::Closed { reason: ACCESS_ENDED.to_string() }).await;
+                        return;
+                    };
                     handle_request(
                         &state,
                         &container,
                         &text,
                         kind,
-                        can_command,
+                        allowed,
                         &responses_tx,
                     );
                     None
@@ -1121,10 +1150,11 @@ async fn run_console(
             },
         };
 
-        if let Some(event) = event
-            && !send(&mut socket, event).await
-        {
-            return;
+        if let Some(event) = event {
+            let closing = matches!(event, ConsoleEvent::Closed { .. });
+            if !send(&mut socket, event).await || closing {
+                return;
+            }
         }
     }
 
