@@ -36,7 +36,7 @@ function Fact({
 
 /** Server identity belongs on the console — the other sections stay full-bleed. */
 export async function ServerIdentity({ serverId }: { serverId: number }) {
-  const data = await apiGet<ServerResponse>(`/v1/servers/${serverId}`);
+  const data = await apiGet<ServerResponse>(`/v0/servers/${serverId}`);
   if (!data) return null;
   const { server } = data;
   const created = new Date(server.created_at * 1000).toLocaleDateString("en", {
@@ -63,7 +63,7 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
                 size="lg"
                 src={
                   server.avatar_key
-                    ? `/v1/avatars/servers/${server.id}`
+                    ? `/v0/avatars/servers/${server.id}`
                     : undefined
                 }
               />

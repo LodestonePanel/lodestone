@@ -94,8 +94,8 @@ export function SubUsers({ serverId }: { serverId: number }) {
 
   const load = useCallback(async () => {
     const [subuserResponse, meResponse] = await Promise.all([
-      fetch(`/v1/servers/${serverId}/subusers`),
-      fetch("/v1/auth/me"),
+      fetch(`/v0/servers/${serverId}/subusers`),
+      fetch("/v0/auth/me"),
     ]);
     if (!subuserResponse.ok) {
       throw new Error(
@@ -160,8 +160,8 @@ export function SubUsers({ serverId }: { serverId: number }) {
 
     try {
       const url = editing
-        ? `/v1/servers/${serverId}/subusers/${editing.id}`
-        : `/v1/servers/${serverId}/subusers`;
+        ? `/v0/servers/${serverId}/subusers/${editing.id}`
+        : `/v0/servers/${serverId}/subusers`;
       const response = await fetch(url, {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -199,7 +199,7 @@ export function SubUsers({ serverId }: { serverId: number }) {
     setRemoving(true);
     try {
       const response = await fetch(
-        `/v1/servers/${serverId}/subusers/${confirmRemove.id}`,
+        `/v0/servers/${serverId}/subusers/${confirmRemove.id}`,
         { method: "DELETE" },
       );
       if (!response.ok) {

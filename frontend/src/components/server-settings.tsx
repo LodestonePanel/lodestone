@@ -118,7 +118,7 @@ export function ServerSettings({
     setError(null);
     setPending(true);
     try {
-      const response = await window.fetch(`/v1/servers/${server.id}`, {
+      const response = await window.fetch(`/v0/servers/${server.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -363,7 +363,7 @@ export function ServerSettings({
               name={server.name}
               src={
                 server.avatar_key
-                  ? `/v1/avatars/servers/${server.id}`
+                  ? `/v0/avatars/servers/${server.id}`
                   : undefined
               }
               canEdit={canManage}
@@ -466,7 +466,7 @@ export function ServerSettings({
             </p>
             <form
               id={`delete-service-${server.id}`}
-              action={`/v1/servers/${server.id}/delete`}
+              action={`/v0/servers/${server.id}/delete`}
               method="post"
             />
             <Button

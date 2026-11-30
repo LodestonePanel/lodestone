@@ -109,7 +109,7 @@ export function ServerActivity({ serverId }: { serverId: number }) {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const response = await fetch(`/v1/servers/${serverId}/activity`);
+    const response = await fetch(`/v0/servers/${serverId}/activity`);
     if (!response.ok) {
       throw new Error(await errorMessage(response, "Could not load activity."));
     }

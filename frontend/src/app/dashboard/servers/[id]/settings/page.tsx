@@ -25,8 +25,8 @@ async function Settings({ params }: { params: Route["params"] }) {
   const { id } = await params;
   if (!/^\d+$/.test(id)) notFound();
   const [data, users] = await Promise.all([
-    apiGet<ServerResponse>(`/v1/servers/${id}`),
-    apiGet<UsersResponse>("/v1/users"),
+    apiGet<ServerResponse>(`/v0/servers/${id}`),
+    apiGet<UsersResponse>("/v0/users"),
   ]);
   if (!data) return <SessionExpired />;
 

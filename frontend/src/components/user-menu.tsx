@@ -18,11 +18,11 @@ export function UserMenu({ user }: { user: User }) {
   const initial = Array.from(user.username.trim())[0]?.toUpperCase() ?? "?";
   const displayName = user.display_name || user.username;
   const avatarSrc = user.avatar_key
-    ? `/v1/avatars/users/${user.id}`
+    ? `/v0/avatars/users/${user.id}`
     : undefined;
 
   async function signOut() {
-    await fetch("/v1/auth/logout", { method: "POST" });
+    await fetch("/v0/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
   }

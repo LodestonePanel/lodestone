@@ -35,8 +35,8 @@ async function PlayersView({ params }: { params: Route["params"] }) {
   const { id } = await params;
   if (!/^\d+$/.test(id)) notFound();
   const [data, server] = await Promise.all([
-    apiGet<PlayersResponse>(`/v1/servers/${id}/players`),
-    apiGet<ServerResponse>(`/v1/servers/${id}`),
+    apiGet<PlayersResponse>(`/v0/servers/${id}/players`),
+    apiGet<ServerResponse>(`/v0/servers/${id}`),
   ]);
   if (!server) notFound();
 

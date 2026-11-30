@@ -36,7 +36,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
     setPending(true);
 
     try {
-      const response = await fetch(`/v1/auth/${mode}`, {
+      const response = await fetch(`/v0/auth/${mode}`, {
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },

@@ -157,7 +157,7 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
 
     setPending(true);
     try {
-      const response = await fetch("/v1/auth/me", {
+      const response = await fetch("/v0/auth/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ display_name: displayName.trim() }),
@@ -184,7 +184,7 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
 
     setPending(true);
     try {
-      const response = await fetch("/v1/servers", {
+      const response = await fetch("/v0/servers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

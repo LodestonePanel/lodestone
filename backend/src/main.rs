@@ -63,74 +63,74 @@ async fn main() {
     let app = Router::new()
         .route("/", get(root))
         .route("/health", get(health))
-        .route("/v1/health", get(health))
-        .route("/v1/auth/register", post(auth::register))
-        .route("/v1/auth/login", post(auth::login))
-        .route("/v1/auth/logout", post(auth::logout))
-        .route("/v1/auth/me", get(auth::me).patch(auth::update_profile))
-        .route("/v1/auth/password", post(auth::change_password))
+        .route("/v0/health", get(health))
+        .route("/v0/auth/register", post(auth::register))
+        .route("/v0/auth/login", post(auth::login))
+        .route("/v0/auth/logout", post(auth::logout))
+        .route("/v0/auth/me", get(auth::me).patch(auth::update_profile))
+        .route("/v0/auth/password", post(auth::change_password))
         .route(
-            "/v1/me/avatar",
+            "/v0/me/avatar",
             post(avatars::upload_me).delete(avatars::remove_me),
         )
-        .route("/v1/avatars/users/{id}", get(avatars::get_user))
-        .route("/v1/avatars/servers/{id}", get(avatars::get_server))
-        .route("/v1/users", get(auth::list_users))
+        .route("/v0/avatars/users/{id}", get(avatars::get_user))
+        .route("/v0/avatars/servers/{id}", get(avatars::get_server))
+        .route("/v0/users", get(auth::list_users))
         .route(
-            "/v1/servers",
+            "/v0/servers",
             get(servers::list_servers).post(servers::create_server),
         )
-        .route("/v1/servers/next-port", get(servers::suggest_port))
+        .route("/v0/servers/next-port", get(servers::suggest_port))
         .route(
-            "/v1/servers/{id}",
+            "/v0/servers/{id}",
             get(servers::get_server)
                 .patch(servers::update_server)
                 .delete(servers::delete_server),
         )
-        .route("/v1/servers/{id}/delete", post(servers::delete_server_form))
+        .route("/v0/servers/{id}/delete", post(servers::delete_server_form))
         .route(
-            "/v1/servers/{id}/worlds",
+            "/v0/servers/{id}/worlds",
             get(worlds::list).post(worlds::create),
         )
-        .route("/v1/servers/{id}/console", get(servers::console))
-        .route("/v1/servers/{id}/activity", get(activity::list))
-        .route("/v1/servers/{id}/players", get(players::list))
-        .route("/v1/servers/{id}/players/{name}/op", post(players::op))
-        .route("/v1/servers/{id}/players/{name}/deop", post(players::deop))
-        .route("/v1/servers/{id}/players/{name}/ban", post(players::ban))
+        .route("/v0/servers/{id}/console", get(servers::console))
+        .route("/v0/servers/{id}/activity", get(activity::list))
+        .route("/v0/servers/{id}/players", get(players::list))
+        .route("/v0/servers/{id}/players/{name}/op", post(players::op))
+        .route("/v0/servers/{id}/players/{name}/deop", post(players::deop))
+        .route("/v0/servers/{id}/players/{name}/ban", post(players::ban))
         .route(
-            "/v1/servers/{id}/players/{name}/unban",
+            "/v0/servers/{id}/players/{name}/unban",
             post(players::unban),
         )
-        .route("/v1/servers/{id}/players/{name}/kick", post(players::kick))
+        .route("/v0/servers/{id}/players/{name}/kick", post(players::kick))
         .route(
-            "/v1/servers/{id}/players/{name}/gamemode",
+            "/v0/servers/{id}/players/{name}/gamemode",
             post(players::gamemode),
         )
-        .route("/v1/servers/{id}/power", post(servers::power))
+        .route("/v0/servers/{id}/power", post(servers::power))
         .route(
-            "/v1/servers/{id}/avatar",
+            "/v0/servers/{id}/avatar",
             post(avatars::upload_server).delete(avatars::remove_server),
         )
         .route(
-            "/v1/servers/{id}/subusers",
+            "/v0/servers/{id}/subusers",
             get(subusers::list).post(subusers::add),
         )
         .route(
-            "/v1/servers/{id}/subusers/{user_id}",
+            "/v0/servers/{id}/subusers/{user_id}",
             patch(subusers::update).delete(subusers::remove),
         )
         .route(
-            "/v1/servers/{id}/files",
+            "/v0/servers/{id}/files",
             get(files::list).delete(files::remove),
         )
         .route(
-            "/v1/servers/{id}/files/content",
+            "/v0/servers/{id}/files/content",
             get(files::read).put(files::write),
         )
-        .route("/v1/servers/{id}/files/download", get(files::download))
-        .route("/v1/servers/{id}/files/folders", post(files::create_folder))
-        .route("/v1/servers/{id}/files/move", post(files::rename))
+        .route("/v0/servers/{id}/files/download", get(files::download))
+        .route("/v0/servers/{id}/files/folders", post(files::create_folder))
+        .route("/v0/servers/{id}/files/move", post(files::rename))
         .layer(middleware::from_fn(security_headers))
         .with_state(state);
 
@@ -171,7 +171,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
 }
 
 async fn root() -> &'static str {
-    "Lodestone API is running. See /v1/auth/* and /v1/servers/* for endpoints."
+    "Lodestone API is running. See /v0/auth/* and /v0/servers/* for endpoints."
 }
 
 async fn health() -> Json<HealthResponse> {

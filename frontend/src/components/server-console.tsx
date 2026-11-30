@@ -219,7 +219,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   useEffect(() => {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(
-      `${protocol}//${window.location.host}/v1/servers/${serverId}/console`,
+      `${protocol}//${window.location.host}/v0/servers/${serverId}/console`,
     );
     socketRef.current = socket;
 

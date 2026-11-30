@@ -16,16 +16,16 @@ Sessions are opaque random tokens stored hashed in SQLite and sent in an `httpOn
 
 | Method | Path                  | Body                                        | Response                                  |
 | ------ | --------------------- | ------------------------------------------- | ----------------------------------------- |
-| `POST` | `/v1/auth/register`   | `{ "email", "username", "password" }`       | `200` user + session cookie               |
-| `POST` | `/v1/auth/login`      | `{ "email", "password" }`                   | `200` user + session cookie               |
-| `POST` | `/v1/auth/logout`     | —                                           | `204`, deletes session and clears cookie  |
-| `GET`  | `/v1/auth/me`         | — (session cookie)                          | `200` user, or `401`                      |
-| `PATCH`| `/v1/auth/me`         | `{ "username"?, "email"?, "display_name"? }` | `200` updated user                        |
-| `POST` | `/v1/auth/password`   | `{ "current_password", "new_password" }`    | `204` after verifying the current password |
-| `POST` | `/v1/me/avatar`       | multipart `file` (AVIF/WebP/PNG/JPEG/GIF, ≤2 MiB) | `200` user with `avatar_key`               |
-| `DELETE`| `/v1/me/avatar`      | —                                           | `204`, removes the stored picture          |
-| `GET`  | `/v1/avatars/users/{id}` | —                                        | image bytes, or `404` when unset           |
-| `GET`  | `/v1/health`          | —                                           | `{"status":"ok"}`                         |
+| `POST` | `/v0/auth/register`   | `{ "email", "username", "password" }`       | `200` user + session cookie               |
+| `POST` | `/v0/auth/login`      | `{ "email", "password" }`                   | `200` user + session cookie               |
+| `POST` | `/v0/auth/logout`     | —                                           | `204`, deletes session and clears cookie  |
+| `GET`  | `/v0/auth/me`         | — (session cookie)                          | `200` user, or `401`                      |
+| `PATCH`| `/v0/auth/me`         | `{ "username"?, "email"?, "display_name"? }` | `200` updated user                        |
+| `POST` | `/v0/auth/password`   | `{ "current_password", "new_password" }`    | `204` after verifying the current password |
+| `POST` | `/v0/me/avatar`       | multipart `file` (AVIF/WebP/PNG/JPEG/GIF, ≤2 MiB) | `200` user with `avatar_key`               |
+| `DELETE`| `/v0/me/avatar`      | —                                           | `204`, removes the stored picture          |
+| `GET`  | `/v0/avatars/users/{id}` | —                                        | image bytes, or `404` when unset           |
+| `GET`  | `/v0/health`          | —                                           | `{"status":"ok"}`                         |
 
 Errors are JSON: `{ "error": "message" }`. Passwords must be at least 8 characters; usernames are 3-32 letters, numbers, or underscores. Each user also has a `display_name` (up to 50 characters, shown in the panel) that defaults to their username. Profile changes require unique email/username; password changes require the current password.
 
@@ -37,17 +37,17 @@ A server is visible to its owner and to the user who created it. Others get `404
 
 | Method | Path                         | Body                                                        | Response                                   |
 | ------ | ---------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
-| `GET`  | `/v1/users`                  | —                                                           | `{ users: [{ id, username }] }`            |
-| `GET`  | `/v1/servers`                | —                                                           | `{ servers: [{ ...server, container_state? }] }` |
-| `GET`  | `/v1/servers/next-port`      | —                                                           | `{ port }` a new server would get          |
-| `POST` | `/v1/servers`                | `{ "name", "description"?, "owner_id"?, "port"?, "software"?, "accept_eula" }` | `201 { server }` (owner defaults to you)   |
-| `GET`  | `/v1/servers/{id}`           | —                                                           | `{ server, container_state? }`             |
-| `POST` | `/v1/servers/{id}/power`     | `{ "action": "start" \| "stop" \| "restart" }`              | `{ server, container_state? }` when done   |
-| `GET`  | `/v1/servers/{id}/console`   | WebSocket upgrade                                           | console stream, see below                  |
-| `GET`  | `/v1/servers/{id}/activity`  | —                                                           | `{ events: [{ id, kind, detail, created_at, actor }] }` |
-| `POST` | `/v1/servers/{id}/avatar`    | multipart `file` (AVIF/WebP/PNG/JPEG/GIF, ≤2 MiB)                | `{ avatar_key }`                                  |
-| `DELETE`| `/v1/servers/{id}/avatar`   | —                                                           | `204`, removes the picture                        |
-| `GET`  | `/v1/avatars/servers/{id}`   | —                                                           | image bytes, or `404` when unset                  |
+| `GET`  | `/v0/users`                  | —                                                           | `{ users: [{ id, username }] }`            |
+| `GET`  | `/v0/servers`                | —                                                           | `{ servers: [{ ...server, container_state? }] }` |
+| `GET`  | `/v0/servers/next-port`      | —                                                           | `{ port }` a new server would get          |
+| `POST` | `/v0/servers`                | `{ "name", "description"?, "owner_id"?, "port"?, "software"?, "accept_eula" }` | `201 { server }` (owner defaults to you)   |
+| `GET`  | `/v0/servers/{id}`           | —                                                           | `{ server, container_state? }`             |
+| `POST` | `/v0/servers/{id}/power`     | `{ "action": "start" \| "stop" \| "restart" }`              | `{ server, container_state? }` when done   |
+| `GET`  | `/v0/servers/{id}/console`   | WebSocket upgrade                                           | console stream, see below                  |
+| `GET`  | `/v0/servers/{id}/activity`  | —                                                           | `{ events: [{ id, kind, detail, created_at, actor }] }` |
+| `POST` | `/v0/servers/{id}/avatar`    | multipart `file` (AVIF/WebP/PNG/JPEG/GIF, ≤2 MiB)                | `{ avatar_key }`                                  |
+| `DELETE`| `/v0/servers/{id}/avatar`   | —                                                           | `204`, removes the picture                        |
+| `GET`  | `/v0/avatars/servers/{id}`   | —                                                           | image bytes, or `404` when unset                  |
 
 **Creating a server.** `software` is one of `vanilla` (default), `paper`, `purpur`, `fabric`, `forge` or `neoforge` and is passed to the image as `TYPE`, always with the latest Minecraft version. `port` is the host port players join on (1024–65535); without it the lowest free port from `MC_PORT_BASE` is used. A chosen port that another server or another program on the host already uses gets `409`. Servers include `software` in every response.
 
@@ -65,13 +65,13 @@ Reading files needs `file_read`; creating, editing, renaming, uploading and dele
 
 | Method   | Path                                   | Body / query                          | Response                                        |
 | -------- | -------------------------------------- | ------------------------------------- | ----------------------------------------------- |
-| `GET`    | `/v1/servers/{id}/files?path=`         | —                                     | `{ path, entries: [{ name, kind, size, modified }] }`, folders first |
-| `DELETE` | `/v1/servers/{id}/files?path=`         | —                                     | `204`, deletes folders recursively              |
-| `GET`    | `/v1/servers/{id}/files/content?path=` | —                                     | `{ path, content }` for UTF-8 text up to 2 MiB  |
-| `PUT`    | `/v1/servers/{id}/files/content?path=&overwrite=` | raw file bytes (max. 512 MiB) | `204`; `409` if it exists and `overwrite` is not `true` |
-| `GET`    | `/v1/servers/{id}/files/download?path=` | —                                    | the file, or a folder as `.tar.gz`              |
-| `POST`   | `/v1/servers/{id}/files/folders`       | `{ "path" }`                          | `201`                                           |
-| `POST`   | `/v1/servers/{id}/files/move`          | `{ "from", "to" }`                    | `204`; never replaces an existing entry         |
+| `GET`    | `/v0/servers/{id}/files?path=`         | —                                     | `{ path, entries: [{ name, kind, size, modified }] }`, folders first |
+| `DELETE` | `/v0/servers/{id}/files?path=`         | —                                     | `204`, deletes folders recursively              |
+| `GET`    | `/v0/servers/{id}/files/content?path=` | —                                     | `{ path, content }` for UTF-8 text up to 2 MiB  |
+| `PUT`    | `/v0/servers/{id}/files/content?path=&overwrite=` | raw file bytes (max. 512 MiB) | `204`; `409` if it exists and `overwrite` is not `true` |
+| `GET`    | `/v0/servers/{id}/files/download?path=` | —                                    | the file, or a folder as `.tar.gz`              |
+| `POST`   | `/v0/servers/{id}/files/folders`       | `{ "path" }`                          | `201`                                           |
+| `POST`   | `/v0/servers/{id}/files/move`          | `{ "from", "to" }`                    | `204`; never replaces an existing entry         |
 
 Uploads are streamed into a temporary file that only replaces the target once complete.
 
@@ -81,12 +81,12 @@ Owners can grant other registered accounts explicit permissions on a server. The
 
 | Method  | Path                                     | Body                       | Response                                            |
 | ------- | ---------------------------------------- | -------------------------- | --------------------------------------------------- |
-| `GET`   | `/v1/servers/{id}/subusers`              | —                          | `{ subusers: [{ id, username, owner, permissions }] }` |
-| `POST`  | `/v1/servers/{id}/subusers`              | `{ "username", "permissions" }` | `201 { id, username, owner, permissions }`      |
-| `PATCH` | `/v1/servers/{id}/subusers/{user_id}`    | `{ "permissions" }`        | `{ id, username, owner, permissions }`              |
-| `DELETE`| `/v1/servers/{id}/subusers/{user_id}`    | —                          | `204`                                               |
+| `GET`   | `/v0/servers/{id}/subusers`              | —                          | `{ subusers: [{ id, username, owner, permissions }] }` |
+| `POST`  | `/v0/servers/{id}/subusers`              | `{ "username", "permissions" }` | `201 { id, username, owner, permissions }`      |
+| `PATCH` | `/v0/servers/{id}/subusers/{user_id}`    | `{ "permissions" }`        | `{ id, username, owner, permissions }`              |
+| `DELETE`| `/v0/servers/{id}/subusers/{user_id}`    | —                          | `204`                                               |
 
-`permissions` is an array of `power_start`, `power_stop`, `power_restart`, `console_command`, `file_read` and `file_write`. At least one is required. Adding, changing and removing are owner-only; unknown or duplicate keys, unknown usernames and the owner themselves are rejected. Servers a user has access to appear in their `/v1/servers` list, and inaccessible servers return `404`.
+`permissions` is an array of `power_start`, `power_stop`, `power_restart`, `console_command`, `file_read` and `file_write`. At least one is required. Adding, changing and removing are owner-only; unknown or duplicate keys, unknown usernames and the owner themselves are rejected. Servers a user has access to appear in their `/v0/servers` list, and inaccessible servers return `404`.
 
 ### Configuration
 

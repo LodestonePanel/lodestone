@@ -98,7 +98,7 @@ export function Worlds({ serverId }: { serverId: number }) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`/v1/servers/${serverId}/worlds`);
+      const response = await fetch(`/v0/servers/${serverId}/worlds`);
       if (!response.ok) {
         throw new Error(await errorMessage(response, "Could not load worlds."));
       }
@@ -134,7 +134,7 @@ export function Worlds({ serverId }: { serverId: number }) {
     setFormError(null);
     setSaving(true);
     try {
-      const response = await fetch(`/v1/servers/${serverId}/worlds`, {
+      const response = await fetch(`/v0/servers/${serverId}/worlds`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

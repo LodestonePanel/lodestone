@@ -22,8 +22,8 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [
       {
-        source: "/v1/:path*",
-        destination: `${process.env.API_URL ?? "http://localhost:3001"}/v1/:path*`,
+        source: "/v0/:path*",
+        destination: `${process.env.API_URL ?? "http://localhost:3001"}/v0/:path*`,
       },
     ];
   },

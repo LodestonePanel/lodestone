@@ -64,7 +64,7 @@ async function ServerShell({
 }) {
   const { id } = await params;
   if (!/^\d+$/.test(id)) notFound();
-  const data = await apiGet<ServerResponse>(`/v1/servers/${id}`);
+  const data = await apiGet<ServerResponse>(`/v0/servers/${id}`);
   if (!data) return <SessionExpired />;
 
   const navigation = (

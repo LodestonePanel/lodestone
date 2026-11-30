@@ -8,9 +8,9 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 
 ### Roles and administration
 
-- [ ] **Role management UI.** `users.role` and the `/admin` users tab exist, but there is no way to promote/demote accounts. Add guarded `PATCH /v1/admin/users/{id}/role` and delete-user endpoints with invariants: never demote or delete the last admin, never edit your own role, and revoke that user's sessions on demotion.
+- [ ] **Role management UI.** `users.role` and the `/admin` users tab exist, but there is no way to promote/demote accounts. Add guarded `PATCH /v0/admin/users/{id}/role` and delete-user endpoints with invariants: never demote or delete the last admin, never edit your own role, and revoke that user's sessions on demotion.
 - [ ] **Fill out the admin dashboard.** The Users and Servers tabs are a start; add tabs for Settings (registration open/closed, maintenance mode, `ALLOWED_IMAGE_PREFIXES`, port base), Activity/Audit log, and runtime health (DB, Podman, S3).
-- [ ] **Admin-created servers on behalf of users.** `POST /v1/servers` is admin-only now, but the owner dropdown only works when the admin can see the user. Add an explicit "create for" flow and record the actor separately from the owner in the activity log.
+- [ ] **Admin-created servers on behalf of users.** `POST /v0/servers` is admin-only now, but the owner dropdown only works when the admin can see the user. Add an explicit "create for" flow and record the actor separately from the owner in the activity log.
 - [ ] **Impersonation / support view.** Let an admin open a user's server view read-only for support, with an audit entry and a visible banner.
 - [ ] **Two-factor authentication (TOTP).** Add enrolment, backup codes, and enforced 2FA for admins; store secrets encrypted at rest.
 - [ ] **SSO / OIDC / LDAP.** Optional external identity providers with role mapping (e.g. an IdP group maps to `admin`), plus a break-glass local admin account.
@@ -37,22 +37,22 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 ### Reliability and data protection
 
 - [ ] **Backups with retention and restore.** Scheduled and manual snapshots of the `<container>-data` volume into the existing S3 storage, with a retention policy, checksums, preview/restore confirmation, and download links.
-- [ ] **Soft-delete / archive before destroy.** `DELETE /v1/servers/{id}` exists but is permanent; add an `archived` flag and a trash/restore flow so a mistaken delete cannot lose a world.
+- [ ] **Soft-delete / archive before destroy.** `DELETE /v0/servers/{id}` exists but is permanent; add an `archived` flag and a trash/restore flow so a mistaken delete cannot lose a world.
 - [ ] **Migration safety and rollback.** Back up `granite.db` automatically before `sqlx::migrate!`, add a documented restore drill, and keep migrations backward-compatible during rolling upgrades.
 - [ ] **Database-level invariants.** Enforce one-admin-minimum and unique allocation ports with triggers/constraints, not only handler checks, so direct DB edits cannot break the panel.
-- [ ] **Health, readiness, and liveness.** Extend `/v1/health` with DB, Podman, and S3 dependency checks and expose separate readiness/liveness endpoints for compose or Kubernetes probes.
+- [ ] **Health, readiness, and liveness.** Extend `/v0/health` with DB, Podman, and S3 dependency checks and expose separate readiness/liveness endpoints for compose or Kubernetes probes.
 
 ### Deployment and operations
 
 - [ ] **Official container image and compose stack.** Publish multi-arch images for the API and frontend with a single `compose.yaml`; document running rootless Podman, the S3 service, and backups together.
-- [ ] **Upgrade and versioning story.** A documented upgrade path (image tags, migration order, rollback), a `/v1/version` endpoint, and a build-time version shown in the UI.
+- [ ] **Upgrade and versioning story.** A documented upgrade path (image tags, migration order, rollback), a `/v0/version` endpoint, and a build-time version shown in the UI.
 - [ ] **Structured logging and audit trail.** Replace `println!` with tracing, add request/correlation IDs, and persist a tamper-evident audit log for every admin and sensitive action.
 - [ ] **Configuration validation at startup.** Fail fast on invalid `PORT`, port base, allowed image prefixes, S3 credentials, and runtime paths, with a single documented env-var reference.
 - [ ] **Load and soak testing.** Stress the console WebSocket and provisioning path with many concurrent servers/clients; document resource limits and tuning knobs before calling the panel production-ready.
 
 ## Quick wins
 
-- [ ] **Archive a server before permanent deletion.** `DELETE /v1/servers/{id}` exists and is permanent; add a soft-delete/archive flag with a confirmation dialog so worlds are not lost by accident.
+- [ ] **Archive a server before permanent deletion.** `DELETE /v0/servers/{id}` exists and is permanent; add a soft-delete/archive flag with a confirmation dialog so worlds are not lost by accident.
 - [ ] **Search, filter, and sort the server list.** `/dashboard` currently renders the full list in one long `<ul>`; add text search plus status/software/owner filters and a sensible sort order (and pagination if lists grow).
 - [ ] **Account deletion and avatar upload.** `/settings` already covers display name, username, email and password; add a destructive "delete account" flow (with cascading servers/sessions) and a profile picture.
 - [ ] **Session management.** List active sessions and revoke individual ones or "sign out everywhere"; make the 7-day lifetime configurable.
@@ -80,7 +80,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 - [x] **Finer-grained permissions.** Fixed roles were replaced by six permissions grouped under Power, Console and Files.
 - [ ] **Optional email verification.** When an email provider is configured, require new accounts to confirm their address before full access (expiring token, resend, `email_verified` flag); when none is configured, signup stays open and unverified. No admin role needed.
 - [ ] **Share links / invites.** Invite by email or expiring token link rather than by exact username.
-- [ ] **Rate limiting and lockout.** Throttle `/v1/auth/login` and `/v1/auth/register`, and consider CAPTCHA or account lockout after repeated failures.
+- [ ] **Rate limiting and lockout.** Throttle `/v0/auth/login` and `/v0/auth/register`, and consider CAPTCHA or account lockout after repeated failures.
 - [ ] **Re-check authorization on every WebSocket message.** The console handshake is authorized once; revalidate the session when it expires and reject commands from revoked users.
 - [ ] **Audit sensitive actions.** Log file edits/deletes, power actions, and ownership changes with actor, target, and timestamp.
 - [ ] **CSRF review.** Cookies are `SameSite=Lax`, which covers the current same-origin setup; revisit if the frontend is ever served cross-origin or cookie settings are relaxed.
@@ -105,7 +105,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 
 - [ ] **Production guide.** `cargo build --release`, `pnpm build` + `next start`, a sample reverse proxy (nginx/Caddy) with WebSocket support and a read timeout above the console/proxy timeout, and TLS.
 - [ ] **Containerize the panel.** Dockerfiles/compose for the API and frontend so the whole stack can be deployed with one command; document running rootless Podman alongside it.
-- [ ] **Health checks with dependencies.** Extend `/v1/health` to report DB connectivity and container-runtime availability, and use it in compose/k8s probes.
+- [ ] **Health checks with dependencies.** Extend `/v0/health` to report DB connectivity and container-runtime availability, and use it in compose/k8s probes.
 - [ ] **Structured logging and request IDs.** Replace `println!` with tracing spans; log auth failures and container CLI errors with a correlation ID.
 - [ ] **Database backup/restore tooling.** A documented `sqlite3 .backup` routine and a restore drill, especially before running migrations.
 - [ ] **Internationalization.** Extract UI strings and add a locale switcher.

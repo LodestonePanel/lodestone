@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/brand";
+import { SiteFooter } from "@/components/site-footer";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -159,12 +160,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="border-t py-6">
-        <div className="mx-auto w-full max-w-6xl px-4 text-xs text-muted-foreground sm:px-6">
-          Lodestone is a Rust-powered control plane for everything you host —
-          games, web apps, bots, and beyond.
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

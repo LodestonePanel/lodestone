@@ -29,7 +29,7 @@ export function parentPath(path: string) {
 
 export function filesUrl(serverId: number, endpoint = "", params = {}) {
   const query = new URLSearchParams(params).toString();
-  return `/v1/servers/${serverId}/files${endpoint}${query ? `?${query}` : ""}`;
+  return `/v0/servers/${serverId}/files${endpoint}${query ? `?${query}` : ""}`;
 }
 
 /** The API's error message, or `fallback` if the body has none. */

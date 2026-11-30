@@ -73,7 +73,7 @@ export function SettingsForm({ user }: { user: User }) {
     setProfilePending(true);
 
     try {
-      const response = await fetch("/v1/auth/me", {
+      const response = await fetch("/v0/auth/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -108,7 +108,7 @@ export function SettingsForm({ user }: { user: User }) {
     setPasswordPending(true);
 
     try {
-      const response = await fetch("/v1/auth/password", {
+      const response = await fetch("/v0/auth/password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -137,7 +137,7 @@ export function SettingsForm({ user }: { user: User }) {
 
   const display = user.display_name || user.username;
   const avatarSrc = user.avatar_key
-    ? `/v1/avatars/users/${user.id}`
+    ? `/v0/avatars/users/${user.id}`
     : undefined;
 
   return (

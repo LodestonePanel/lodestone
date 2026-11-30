@@ -39,8 +39,8 @@ async function Admin() {
   if (!user || user.role !== "admin") redirect("/dashboard");
 
   const [userData, serverData] = await Promise.all([
-    apiGet<UsersResponse>("/v1/users"),
-    apiGet<ServersResponse>("/v1/servers"),
+    apiGet<UsersResponse>("/v0/users"),
+    apiGet<ServersResponse>("/v0/servers"),
   ]);
   // Admins receive full user records; non-admins never reach this page.
   const users = (userData?.users ?? []) as User[];

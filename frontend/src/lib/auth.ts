@@ -22,7 +22,7 @@ export async function getCurrentUser(): Promise<User | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  const response = await fetch(`${API_ORIGIN}/v1/auth/me`, {
+  const response = await fetch(`${API_ORIGIN}/v0/auth/me`, {
     headers: { Cookie: `${SESSION_COOKIE}=${token}` },
     cache: "no-store",
   });

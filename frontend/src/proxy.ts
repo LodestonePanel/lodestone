@@ -8,7 +8,7 @@ const API_ORIGIN = process.env.API_URL ?? "http://localhost:3001";
  * /login here, so cached page data never has to throw a redirect from inside a
  * Suspense boundary (which breaks instant-navigation validation).
  *
- * The request goes through the app's own /v1 rewrite, so it works with any
+ * The request goes through the app's own /v0 rewrite, so it works with any
  * API_URL without exposing credentials to the browser or duplicating secrets.
  */
 export async function proxy(request: NextRequest) {
@@ -18,7 +18,7 @@ export async function proxy(request: NextRequest) {
   }
 
   try {
-    const response = await fetch(`${API_ORIGIN}/v1/auth/me`, {
+    const response = await fetch(`${API_ORIGIN}/v0/auth/me`, {
       headers: { Cookie: `${SESSION_COOKIE}=${token}` },
       cache: "no-store",
     });

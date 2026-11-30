@@ -83,7 +83,7 @@ export function ServerLiveProvider({
 
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(`/v1/servers/${serverId}`);
+      const response = await fetch(`/v0/servers/${serverId}`);
       if (response.ok) {
         apply((await response.json()) as ServerResponse);
       }
@@ -96,7 +96,7 @@ export function ServerLiveProvider({
     async (action: PowerAction) => {
       setPending(action);
       try {
-        const response = await fetch(`/v1/servers/${serverId}/power`, {
+        const response = await fetch(`/v0/servers/${serverId}/power`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action }),

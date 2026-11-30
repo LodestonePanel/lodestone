@@ -91,11 +91,11 @@ Garage is a local S3-compatible store used for uploaded profile pictures (users 
 - `/settings` — change display name, username, email, password, and profile picture
 - Service settings — name, description, port, owner, icon, and service picture
 
-The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v1/auth/me` before rendering user data. Sessions are persistent and renew on use, so opening a new tab or restarting the browser keeps you signed in.
+The dashboard is protected twice: `frontend/src/proxy.ts` redirects visitors without a session cookie to `/login`, and the server-side data access layer validates the cookie against `GET /v0/auth/me` before rendering user data. Sessions are persistent and renew on use, so opening a new tab or restarting the browser keeps you signed in.
 
 ## How it fits together
 
-The browser reaches the API through a Next.js rewrite (`/v1/*` → `http://localhost:3001/v1/*`), so cookies stay same-origin. This covers the console WebSocket (`/v1/servers/{id}/console`) and file uploads as well. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a service waits up to a minute for the world to save; a reverse proxy in front of the panel needs a similar read timeout.
+The browser reaches the API through a Next.js rewrite (`/v0/*` → `http://localhost:3001/v0/*`), so cookies stay same-origin. This covers the console WebSocket (`/v0/servers/{id}/console`) and file uploads as well. The rewrite's proxy timeout is raised to 10 minutes (`experimental.proxyTimeout`) because stopping a service waits up to a minute for the world to save; a reverse proxy in front of the panel needs a similar read timeout.
 
 Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) container with a named volume for its data. Creation returns immediately with status `provisioning`, then becomes `ready` (or `failed` with an error). Power actions wait for the runtime to finish, and stop sends SIGTERM so the world can save. File operations run coreutils in a short-lived helper container that mounts the service's volume, so files stay available while the service is stopped.
 
@@ -137,7 +137,7 @@ The root project in [`moon.yml`](./moon.yml) defines `root:all` (starts both dev
 
 ## API
 
-All endpoints are under `/v1/`. See [`backend/README.md`](./backend/README.md) for the complete tables and protocols:
+All endpoints are under `/v0/`. See [`backend/README.md`](./backend/README.md) for the complete tables and protocols:
 
 - [Authentication](./backend/README.md#authentication) — register, login, logout, `me`, and user listing
 - [Minecraft servers](./backend/README.md#minecraft-servers) — create, list, get, power actions, settings (PATCH), and the console WebSocket

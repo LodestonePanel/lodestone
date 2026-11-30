@@ -159,7 +159,7 @@ export function AdminDashboard({
                     icon={server.icon}
                     src={
                       server.avatar_key
-                        ? `/v1/avatars/servers/${server.id}`
+                        ? `/v0/avatars/servers/${server.id}`
                         : undefined
                     }
                   />

@@ -10,7 +10,7 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. From the repository root, `moon run root:all` starts this dev server together with the Rust API.
 
-This app is the Lodestone Panel Minecraft server UI: `/login` and `/register` authenticate against the API through a `/v1/*` rewrite, `/dashboard` lists servers, and `/dashboard/servers/[id]` and `/dashboard/servers/[id]/files` provide power controls, a live console, and file management. See the [root README](../README.md) for the full picture.
+This app is the Lodestone Panel Minecraft server UI: `/login` and `/register` authenticate against the API through a `/v0/*` rewrite, `/dashboard` lists servers, and `/dashboard/servers/[id]` and `/dashboard/servers/[id]/files` provide power controls, a live console, and file management. See the [root README](../README.md) for the full picture.
 
 You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 

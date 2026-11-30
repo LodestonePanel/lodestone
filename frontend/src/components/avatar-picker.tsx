@@ -132,8 +132,8 @@ export function AvatarPicker({
 
       const path =
         endpoint === "me"
-          ? "/v1/me/avatar"
-          : `/v1/servers/${endpoint.split("/")[1]}/avatar`;
+          ? "/v0/me/avatar"
+          : `/v0/servers/${endpoint.split("/")[1]}/avatar`;
       const response = await fetch(path, {
         method: "POST",
         body: (() => {
@@ -169,8 +169,8 @@ export function AvatarPicker({
     try {
       const path =
         endpoint === "me"
-          ? "/v1/me/avatar"
-          : `/v1/servers/${endpoint.split("/")[1]}/avatar`;
+          ? "/v0/me/avatar"
+          : `/v0/servers/${endpoint.split("/")[1]}/avatar`;
       const response = await fetch(path, { method: "DELETE" });
       if (!response.ok) throw new Error("Could not remove the picture.");
       toast.success("Profile picture removed");

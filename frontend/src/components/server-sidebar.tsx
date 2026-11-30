@@ -72,7 +72,7 @@ export function ServerSidebar({
               name={name}
               icon={icon}
               className="size-9 rounded-lg text-xs"
-              src={avatarKey ? `/v1/avatars/servers/${serverId}` : undefined}
+              src={avatarKey ? `/v0/avatars/servers/${serverId}` : undefined}
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-medium leading-tight">

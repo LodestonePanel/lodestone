@@ -50,8 +50,8 @@ function DashboardSkeleton() {
 async function Dashboard() {
   const [user, serverData, userData] = await Promise.all([
     getCurrentUser(),
-    apiGet<ServersResponse>("/v1/servers"),
-    apiGet<UsersResponse>("/v1/users"),
+    apiGet<ServersResponse>("/v0/servers"),
+    apiGet<UsersResponse>("/v0/users"),
   ]);
   if (!user) redirect("/login");
   const servers = serverData?.servers ?? [];
@@ -104,7 +104,7 @@ async function Dashboard() {
                   icon={server.icon}
                   src={
                     server.avatar_key
-                      ? `/v1/avatars/servers/${server.id}`
+                      ? `/v0/avatars/servers/${server.id}`
                       : undefined
                   }
                 />

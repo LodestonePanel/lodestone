@@ -120,7 +120,7 @@ export function CreateServerDialog({
     if (!open) return;
     const suggestPort = async () => {
       try {
-        const response = await fetch("/v1/servers/next-port");
+        const response = await fetch("/v0/servers/next-port");
         if (response.ok) {
           const data = (await response.json()) as PortSuggestion;
           setSuggestedPort(data.port);
@@ -159,7 +159,7 @@ export function CreateServerDialog({
     setPending(true);
 
     try {
-      const response = await fetch("/v1/servers", {
+      const response = await fetch("/v0/servers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

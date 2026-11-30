@@ -116,7 +116,7 @@ export function Players({
 
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(`/v1/servers/${serverId}/players`);
+      const response = await fetch(`/v0/servers/${serverId}/players`);
       if (response.ok) setData((await response.json()) as PlayersResponse);
     } catch {
       // Keep the last known list; the next action reload will retry.
@@ -131,7 +131,7 @@ export function Players({
     setPending(true);
     try {
       const response = await fetch(
-        `/v1/servers/${serverId}/players/${encodeURIComponent(selected?.name ?? "")}/${path}`,
+        `/v0/servers/${serverId}/players/${encodeURIComponent(selected?.name ?? "")}/${path}`,
         {
           method: "POST",
           headers: body ? { "Content-Type": "application/json" } : undefined,
