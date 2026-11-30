@@ -1,10 +1,11 @@
 "use client";
 
 import {
+  ChevronRightIcon,
   CircleIcon,
   CrownIcon,
   ListChecksIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   SearchIcon,
   ShieldBanIcon,
   ShieldCheckIcon,
@@ -12,7 +13,6 @@ import {
   UsersIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -156,7 +156,11 @@ function PlayerRow({
             )}
             {player.banned && (
               <Badge variant="destructive">
-                <ShieldBanIcon data-icon="inline-start" />
+                <HugeiconsIcon
+                  icon={ShieldBanIcon}
+                  className="size-3.5"
+                  data-icon="inline-start"
+                />
                 Banned
               </Badge>
             )}
@@ -184,7 +188,10 @@ function PlayerRow({
               ? timeAgo(player.last_seen, now)
               : "Never seen"}
         </span>
-        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" />
+        <HugeiconsIcon
+          icon={ChevronRightIcon}
+          className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5"
+        />
       </button>
     </li>
   );
@@ -276,7 +283,7 @@ function AddPlayerDialog({
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        <UserPlusIcon data-icon="inline-start" />
+        <HugeiconsIcon icon={UserPlusIcon} className="size-4" data-icon="inline-start" />
         Add player
       </Button>
       <DialogContent className="sm:max-w-md">
@@ -319,9 +326,17 @@ function AddPlayerDialog({
             onClick={() => void run("whitelist")}
           >
             {pending ? (
-              <Loader2Icon className="animate-spin" data-icon="inline-start" />
+              <HugeiconsIcon
+                icon={LoaderCircleIcon}
+                className="animate-spin"
+                data-icon="inline-start"
+              />
             ) : (
-              <ListChecksIcon data-icon="inline-start" />
+              <HugeiconsIcon
+                icon={ListChecksIcon}
+                className="size-4"
+                data-icon="inline-start"
+              />
             )}
             Whitelist
           </Button>
@@ -331,7 +346,7 @@ function AddPlayerDialog({
             disabled={!valid || pending}
             onClick={() => void run("op")}
           >
-            <CrownIcon data-icon="inline-start" />
+            <HugeiconsIcon icon={CrownIcon} className="size-4" data-icon="inline-start" />
             Make OP
           </Button>
           <Button
@@ -340,7 +355,11 @@ function AddPlayerDialog({
             disabled={!valid || pending}
             onClick={() => void run("ban")}
           >
-            <ShieldBanIcon data-icon="inline-start" />
+            <HugeiconsIcon
+              icon={ShieldBanIcon}
+              className="size-4"
+              data-icon="inline-start"
+            />
             Ban
           </Button>
         </DialogFooter>
@@ -518,7 +537,10 @@ export function Players({
         </div>
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium">
-            <UsersIcon className="size-3.5 text-emerald-500" />
+            <HugeiconsIcon
+              icon={UsersIcon}
+              className="size-3.5 text-emerald-500"
+            />
             {data.online.length} online · {players.length} total
           </span>
           <LiveIndicator state={live} />
@@ -527,7 +549,10 @@ export function Players({
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-64">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <HugeiconsIcon
+            icon={SearchIcon}
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
           <Input
             type="search"
             value={query}
@@ -678,7 +703,11 @@ export function Players({
                     void act(current.whitelisted ? "unwhitelist" : "whitelist")
                   }
                 >
-                  <ListChecksIcon data-icon="inline-start" />
+                  <HugeiconsIcon
+                    icon={ListChecksIcon}
+                    className="size-4"
+                    data-icon="inline-start"
+                  />
                   {current.whitelisted ? "Remove from whitelist" : "Whitelist"}
                 </Button>
                 {current.online && (
