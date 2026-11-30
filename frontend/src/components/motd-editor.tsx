@@ -1,13 +1,15 @@
 "use client";
 
-import { ServerIcon } from "lucide-react";
+import { ImageIcon, Loader2Icon, ServerIcon } from "lucide-react";
 import { Pixelify_Sans } from "next/font/google";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { filesUrl } from "@/lib/files";
-import type { PlayersResponse } from "@/lib/types";
+import { errorMessage, filesUrl } from "@/lib/files";
+import { MINECRAFT_ICON_FILE, syncMinecraftIcon } from "@/lib/minecraft-icon";
+import type { PlayersResponse, ServerResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // A free pixel font; Minecraft's own font may not be shipped.
@@ -354,6 +356,8 @@ function ServerListPreview({
 }) {
   const [online, setOnline] = useState<number | null>(null);
   const [iconFailed, setIconFailed] = useState(false);
+  const [iconVersion, setIconVersion] = useState(0);
+  const [syncing, setSyncing] = useState(false);
   const [, setTick] = useState(0);
   const obfuscated = lines.some((line) =>
     line.some((segment) => segment.obfuscated && !segment.isCode),
@@ -385,66 +389,121 @@ function ServerListPreview({
     return () => clearInterval(timer);
   }, [obfuscated]);
 
+  async function applyPanelIcon() {
+    setSyncing(true);
+    try {
+      const response = await fetch(`/v0/servers/${serverId}`);
+      if (!response.ok) {
+        throw new Error(
+          await errorMessage(response, "Could not load the server."),
+        );
+      }
+      const { server } = (await response.json()) as ServerResponse;
+      await syncMinecraftIcon(server);
+      setIconFailed(false);
+      setIconVersion((version) => version + 1);
+      toast.success("Minecraft server icon updated", {
+        description: "Players see it after the next server restart.",
+      });
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error
+          ? cause.message
+          : "Could not update the Minecraft icon.",
+      );
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   return (
-    <div className="overflow-x-auto rounded-lg border bg-[#0b0b0b] bg-[radial-gradient(circle_at_50%_0%,#2a2a2a,transparent_70%)] p-4 sm:p-6">
-      <div
-        className={cn(
-          pixel.className,
-          "relative mx-auto flex h-[72px] w-[610px] gap-1.5 bg-black/60 p-1 text-base leading-[18px] text-white outline-2 outline-[#808080]",
-        )}
-      >
-        {iconFailed ? (
-          <span className="grid size-16 shrink-0 place-items-center bg-[#2b2b2b] text-[#808080]">
-            <ServerIcon className="size-7" />
-          </span>
-        ) : (
-          // biome-ignore lint/performance/noImgElement: a private file from the server, not a static asset.
-          <img
-            src={filesUrl(serverId, "/download", { path: "server-icon.png" })}
-            alt=""
-            width={64}
-            height={64}
-            onError={() => setIconFailed(true)}
-            className="size-16 shrink-0 [image-rendering:pixelated]"
-          />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <span className="truncate">Minecraft Server</span>
-            <span className="flex shrink-0 items-start gap-2 text-[#808080]">
-              {online ?? "?"}/{maxPlayers || "20"}
-              <span aria-hidden className="mt-0.5 flex items-end gap-0.5">
-                {[4, 6, 9, 12, 15].map((height) => (
-                  <span
-                    key={height}
-                    className="w-0.5 bg-[#55ff55]"
-                    style={{ height }}
-                  />
-                ))}
-              </span>
+    <div className="grid gap-2">
+      <div className="overflow-x-auto rounded-lg border bg-[#0b0b0b] bg-[radial-gradient(circle_at_50%_0%,#2a2a2a,transparent_70%)] p-4 sm:p-6">
+        <div
+          className={cn(
+            pixel.className,
+            "relative mx-auto flex h-[72px] w-[610px] gap-1.5 bg-black/60 p-1 text-base leading-[18px] text-white outline-2 outline-[#808080]",
+          )}
+        >
+          {iconFailed ? (
+            <span className="grid size-16 shrink-0 place-items-center bg-[#2b2b2b] text-[#808080]">
+              <ServerIcon className="size-7" />
             </span>
+          ) : (
+            // biome-ignore lint/performance/noImgElement: a private file from the server, not a static asset.
+            <img
+              src={filesUrl(serverId, "/download", {
+                path: MINECRAFT_ICON_FILE,
+                v: String(iconVersion),
+              })}
+              alt=""
+              width={64}
+              height={64}
+              onError={() => setIconFailed(true)}
+              className="size-16 shrink-0 [image-rendering:pixelated]"
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-3">
+              <span className="truncate">Minecraft Server</span>
+              <span className="flex shrink-0 items-start gap-2 text-[#808080]">
+                {online ?? "?"}/{maxPlayers || "20"}
+                <span aria-hidden className="mt-0.5 flex items-end gap-0.5">
+                  {[4, 6, 9, 12, 15].map((height) => (
+                    <span
+                      key={height}
+                      className="w-0.5 bg-[#55ff55]"
+                      style={{ height }}
+                    />
+                  ))}
+                </span>
+              </span>
+            </div>
+            {[0, 1].map((index) => (
+              <p
+                key={index}
+                className="overflow-hidden whitespace-pre"
+                style={{ color: MOTD_GRAY }}
+              >
+                {(lines[index] ?? [])
+                  .filter((segment) => !segment.isCode)
+                  .map((segment) => (
+                    <span
+                      key={segment.id}
+                      style={{ color: segment.color }}
+                      className={segmentClass(segment)}
+                    >
+                      {segment.obfuscated
+                        ? scramble(segment.text)
+                        : segment.text}
+                    </span>
+                  ))}
+                {"​"}
+              </p>
+            ))}
           </div>
-          {[0, 1].map((index) => (
-            <p
-              key={index}
-              className="overflow-hidden whitespace-pre"
-              style={{ color: MOTD_GRAY }}
-            >
-              {(lines[index] ?? [])
-                .filter((segment) => !segment.isCode)
-                .map((segment) => (
-                  <span
-                    key={segment.id}
-                    style={{ color: segment.color }}
-                    className={segmentClass(segment)}
-                  >
-                    {segment.obfuscated ? scramble(segment.text) : segment.text}
-                  </span>
-                ))}
-              {"​"}
-            </p>
-          ))}
         </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs leading-5 text-muted-foreground">
+          {iconFailed
+            ? "No server icon yet. Minecraft shows a default picture."
+            : "The icon comes from server-icon.png."}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={syncing}
+          onClick={() => void applyPanelIcon()}
+        >
+          {syncing ? (
+            <Loader2Icon className="animate-spin" data-icon="inline-start" />
+          ) : (
+            <ImageIcon data-icon="inline-start" />
+          )}
+          Use the panel icon
+        </Button>
       </div>
     </div>
   );
