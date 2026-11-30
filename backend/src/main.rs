@@ -15,9 +15,9 @@ mod worlds;
 use axum::{
     Json, Router,
     extract::Request,
-    http::HeaderValue,
+    http::{HeaderValue, Method},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::{get, patch, post},
 };
 use serde::Serialize;
@@ -140,6 +140,7 @@ async fn main() {
         .route("/v0/servers/{id}/files/download", get(files::download))
         .route("/v0/servers/{id}/files/folders", post(files::create_folder))
         .route("/v0/servers/{id}/files/move", post(files::rename))
+        .layer(middleware::from_fn(same_origin_writes))
         .layer(middleware::from_fn(security_headers))
         .with_state(state);
 
@@ -158,6 +159,24 @@ async fn main() {
     );
 
     axum::serve(listener, app).await.expect("server failed");
+}
+
+/// Reject state-changing requests that a browser sent from another origin.
+///
+/// The session cookie is `SameSite=Lax`, which still lets *same-site* pages
+/// (another app on the same host or a sibling subdomain) send plain form
+/// POSTs with it, e.g. to OP or ban a player. Browsers always attach `Origin`
+/// to such requests, so a mismatch is refused. Non-browser clients without
+/// `Origin` still need a valid session.
+async fn same_origin_writes(request: Request, next: Next) -> Response {
+    let safe = matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    );
+    if !safe && !servers::origin_allowed(request.headers()) {
+        return auth::forbidden("Cross-origin requests are not allowed.").into_response();
+    }
+    next.run(request).await
 }
 
 /// Headers that apply to every response, including JSON errors.

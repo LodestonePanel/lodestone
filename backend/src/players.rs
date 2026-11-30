@@ -33,8 +33,13 @@ use crate::{
 /// Wait this long after a relevant log line so a burst (e.g. a mass kick) only
 /// triggers one reload.
 const LIVE_DEBOUNCE: Duration = Duration::from_millis(400);
-/// Resend the list this often even without log activity, as a safety net.
+/// Never reload more often than this per connection, so log spam (e.g. chat
+/// messages that look like joins) cannot flood the host with `docker exec`s.
+const LIVE_MIN_INTERVAL: Duration = Duration::from_secs(2);
+/// Resend the list (and re-check access) this often even without log activity.
 const LIVE_REFRESH: Duration = Duration::from_secs(30);
+/// Upper bound for the player JSON files read into memory.
+const MAX_JSON_BYTES: &str = "8388608";
 /// Wait before following the log again after the server stopped.
 const LIVE_RETRY: Duration = Duration::from_secs(5);
 
@@ -79,7 +84,7 @@ async fn read_json(state: &AppState, container: &str, path: &str) -> Option<Valu
     let output = state
         .runtime
         .file_command(container, false)
-        .args(["cat", "--", path])
+        .args(["head", "-c", MAX_JSON_BYTES, "--", path])
         .output()
         .await
         .ok()?;
@@ -223,11 +228,28 @@ pub async fn live(
     let access = server_access(&state, id, &user).await?;
     require_permission(&access, Permission::FileRead)?;
     let container = access.row.container_name().to_string();
-    Ok(ws.on_upgrade(move |socket| run_live(state, container, socket)))
+    Ok(ws.on_upgrade(move |socket| run_live(state, jar, id, container, socket)))
 }
 
-/// Whether a log line can change the player list.
+/// Whether the session behind a live connection may still read the server,
+/// so a logout or revoked access also ends an open feed.
+async fn still_allowed(state: &AppState, jar: &CookieJar, id: i64) -> bool {
+    let Ok(user) = current_user(&state.db, jar).await else {
+        return false;
+    };
+    server_access(state, id, &user)
+        .await
+        .is_ok_and(|access| access.has(Permission::FileRead))
+}
+
+/// Whether a log line can change the player list. Chat is ignored so players
+/// cannot trigger reloads by typing "joined the game".
 fn affects_players(line: &str) -> bool {
+    let message = line.split_once("]: ").map_or(line, |(_, message)| message);
+    if message.starts_with('<') || message.starts_with("[Not Secure]") || message.starts_with("* ")
+    {
+        return false;
+    }
     const MARKERS: [&str; 12] = [
         "joined the game",
         "left the game",
@@ -281,9 +303,20 @@ async fn idle(socket: &mut WebSocket, duration: Duration) -> bool {
     }
 }
 
-async fn run_live(state: AppState, container: String, mut socket: WebSocket) {
+async fn run_live(
+    state: AppState,
+    jar: CookieJar,
+    id: i64,
+    container: String,
+    mut socket: WebSocket,
+) {
     let mut last = None;
+    let mut last_push = Instant::now();
     loop {
+        if !still_allowed(&state, &jar, id).await {
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        }
         if !push(&state, &container, &mut socket, &mut last).await {
             return;
         }
@@ -315,8 +348,12 @@ async fn run_live(state: AppState, container: String, mut socket: WebSocket) {
                     _ => { stderr_open = false; None }
                 },
                 () = sleep_until(reload_at.unwrap_or(refresh_at)) => {
-                    reload_at = None;
+                    if reload_at.take().is_none() && !still_allowed(&state, &jar, id).await {
+                        let _ = socket.send(Message::Close(None)).await;
+                        return;
+                    }
                     refresh_at = Instant::now() + LIVE_REFRESH;
+                    last_push = Instant::now();
                     if !push(&state, &container, &mut socket, &mut last).await {
                         return;
                     }
@@ -331,7 +368,8 @@ async fn run_live(state: AppState, container: String, mut socket: WebSocket) {
                 && reload_at.is_none()
                 && affects_players(&line)
             {
-                reload_at = Some(Instant::now() + LIVE_DEBOUNCE);
+                reload_at =
+                    Some((Instant::now() + LIVE_DEBOUNCE).max(last_push + LIVE_MIN_INTERVAL));
             }
         }
 
@@ -478,8 +516,13 @@ mod tests {
         ] {
             assert!(affects_players(line), "{line}");
         }
-        assert!(!affects_players(
-            "[12:00:00] [Server thread/INFO]: <Steve> hello"
-        ));
+        for chat in [
+            "[12:00:00] [Server thread/INFO]: <Steve> hello",
+            "[12:00:00 INFO]: <Steve> Alex joined the game",
+            "[12:00:00 INFO]: [Not Secure] <Steve> Alex left the game",
+            "[12:00:00 INFO]: * Steve Banned everyone",
+        ] {
+            assert!(!affects_players(chat), "{chat}");
+        }
     }
 }

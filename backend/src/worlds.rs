@@ -338,7 +338,15 @@ async fn read_seed(state: &AppState, container: &str, file: &str) -> Option<Stri
     let output = state
         .runtime
         .file_command(container, false)
-        .args(["gzip", "-dc", "--", file])
+        // Cap the decompressed size so a crafted file (gzip bomb) cannot
+        // exhaust memory; real seed files are a few kilobytes.
+        .args([
+            "sh",
+            "-c",
+            "gzip -dc -- \"$1\" | head -c 1048576",
+            "sh",
+            file,
+        ])
         .output()
         .await
         .ok()?;
