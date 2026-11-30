@@ -358,13 +358,40 @@ async fn run_command(
     require_permission(&access, Permission::ConsoleCommand)?;
     validate_name(name)?;
 
-    state
+    let output = state
         .runtime
         .rcon(&container, &format!("{command} {name}"))
         .await
         .map_err(|_| internal("The server did not accept that command."))?;
+    if let Some(message) = command_error(&output, name) {
+        return Err(bad_request(message));
+    }
     crate::activity::record(&state.db, id, user.id, action, Some(name)).await;
     Ok(())
+}
+
+/// Turn Minecraft's "soft" failures (the command ran, but did nothing) into a
+/// readable error, so adding an unknown or misspelled name does not look like
+/// it worked.
+fn command_error(output: &str, name: &str) -> Option<String> {
+    let output = output.trim();
+    if output.contains("does not exist") || output.contains("Couldn't find") {
+        return Some(format!("There is no Minecraft account called {name}."));
+    }
+    if output.contains("No player was found") {
+        return Some(format!("{name} has to be online for that."));
+    }
+    const SOFT_FAILURES: [&str; 5] = [
+        "Nothing changed",
+        "already whitelisted",
+        "not whitelisted",
+        "Unknown or incomplete command",
+        "Incorrect argument",
+    ];
+    SOFT_FAILURES
+        .iter()
+        .any(|marker| output.contains(marker))
+        .then(|| output.to_string())
 }
 
 macro_rules! player_action {
@@ -385,6 +412,8 @@ player_action!(deop, "deop", "player_deop");
 player_action!(ban, "ban", "player_ban");
 player_action!(unban, "pardon", "player_unban");
 player_action!(kick, "kick", "player_kick");
+player_action!(whitelist, "whitelist add", "player_whitelist");
+player_action!(unwhitelist, "whitelist remove", "player_unwhitelist");
 
 pub async fn gamemode(
     State(state): State<AppState>,
@@ -419,6 +448,21 @@ mod tests {
             vec!["Steve", "Alex"]
         );
         assert!(online_names("There are 0 of a max of 20 players online:").is_empty());
+    }
+
+    #[test]
+    fn reports_soft_command_failures() {
+        assert_eq!(
+            command_error("That player does not exist", "Nobody").as_deref(),
+            Some("There is no Minecraft account called Nobody.")
+        );
+        assert_eq!(
+            command_error("No player was found", "Steve").as_deref(),
+            Some("Steve has to be online for that.")
+        );
+        assert!(command_error("Nothing changed. The player is already banned", "Steve").is_some());
+        assert!(command_error("Added Steve to the whitelist", "Steve").is_none());
+        assert!(command_error("Made Steve a server operator", "Steve").is_none());
     }
 
     #[test]

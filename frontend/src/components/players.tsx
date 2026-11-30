@@ -3,10 +3,12 @@
 import {
   ChevronRightIcon,
   CrownIcon,
+  ListChecksIcon,
   Loader2Icon,
   SearchIcon,
   ShieldBanIcon,
   ShieldCheckIcon,
+  UserPlusIcon,
   UsersIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -23,6 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -209,6 +212,134 @@ function LiveIndicator({ state }: { state: LiveState }) {
   );
 }
 
+type PlayerAction =
+  | "op"
+  | "deop"
+  | "ban"
+  | "unban"
+  | "kick"
+  | "whitelist"
+  | "unwhitelist"
+  | "gamemode";
+
+const done: Record<PlayerAction, (name: string) => string> = {
+  op: (name) => `${name} is now an operator`,
+  deop: (name) => `${name} is no longer an operator`,
+  ban: (name) => `${name} was banned`,
+  unban: (name) => `${name} was unbanned`,
+  kick: (name) => `${name} was kicked`,
+  whitelist: (name) => `${name} was added to the whitelist`,
+  unwhitelist: (name) => `${name} was removed from the whitelist`,
+  gamemode: (name) => `Gamemode of ${name} updated`,
+};
+
+const validName = /^[A-Za-z0-9_]{3,16}$/;
+
+/** Whitelist, ban or OP someone who has never joined, by account name. */
+function AddPlayerDialog({
+  disabled,
+  pending,
+  onAct,
+}: {
+  disabled: boolean;
+  pending: boolean;
+  onAct: (name: string, action: PlayerAction) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const trimmed = name.trim();
+  const valid = validName.test(trimmed);
+
+  async function run(action: PlayerAction) {
+    if (!valid) return;
+    if (await onAct(trimmed, action)) {
+      setOpen(false);
+      setName("");
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        size="sm"
+        className="sm:ml-auto"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <UserPlusIcon data-icon="inline-start" />
+        Add player
+      </Button>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Add player</DialogTitle>
+          <DialogDescription>
+            Manage any Minecraft account by name, even if they have never joined
+            this server.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run("whitelist");
+          }}
+        >
+          <Label htmlFor="add-player-name">Minecraft name</Label>
+          <Input
+            id="add-player-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="e.g. Steve"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={16}
+            aria-invalid={trimmed !== "" && !valid}
+            autoFocus
+          />
+          <p className="text-xs text-muted-foreground">
+            {trimmed !== "" && !valid
+              ? "3–16 characters: letters, numbers and underscores."
+              : "The server looks the account up with Mojang."}
+          </p>
+        </form>
+        <DialogFooter className="gap-2 sm:justify-start">
+          <Button
+            type="button"
+            disabled={!valid || pending}
+            onClick={() => void run("whitelist")}
+          >
+            {pending ? (
+              <Loader2Icon className="animate-spin" data-icon="inline-start" />
+            ) : (
+              <ListChecksIcon data-icon="inline-start" />
+            )}
+            Whitelist
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!valid || pending}
+            onClick={() => void run("op")}
+          >
+            <CrownIcon data-icon="inline-start" />
+            Make OP
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={!valid || pending}
+            onClick={() => void run("ban")}
+          >
+            <ShieldBanIcon data-icon="inline-start" />
+            Ban
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-4 border-b py-2 last:border-0">
@@ -323,11 +454,15 @@ export function Players({
         player.uuid.toLowerCase().includes(search)),
   );
 
-  async function act(path: string, body?: unknown) {
+  async function act(
+    path: PlayerAction,
+    body?: unknown,
+    name = selected?.name ?? "",
+  ): Promise<boolean> {
     setPending(true);
     try {
       const response = await fetch(
-        `/v0/servers/${serverId}/players/${encodeURIComponent(selected?.name ?? "")}/${path}`,
+        `/v0/servers/${serverId}/players/${encodeURIComponent(name)}/${path}`,
         {
           method: "POST",
           headers: body ? { "Content-Type": "application/json" } : undefined,
@@ -337,15 +472,15 @@ export function Players({
       if (!response.ok) {
         throw new Error(await errorMessage(response, "The command failed."));
       }
-      toast.success(
-        path === "gamemode" ? "Gamemode updated" : `${path} ${selected?.name}`,
-      );
+      toast.success(done[path](name));
       await refresh();
       setSelected(null);
+      return true;
     } catch (cause) {
       toast.error(
         cause instanceof Error ? cause.message : "The command failed.",
       );
+      return false;
     } finally {
       setPending(false);
     }
@@ -419,6 +554,11 @@ export function Players({
             </button>
           ))}
         </div>
+        <AddPlayerDialog
+          disabled={!canCommand}
+          pending={pending}
+          onAct={(name, action) => act(action, undefined, name)}
+        />
       </div>
 
       <div className="mt-4 overflow-hidden rounded-xl border bg-card shadow-xs">
@@ -513,6 +653,18 @@ export function Players({
                 >
                   <ShieldBanIcon data-icon="inline-start" />
                   {current.banned ? "Unban" : "Ban"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!canCommand || pending}
+                  onClick={() =>
+                    void act(current.whitelisted ? "unwhitelist" : "whitelist")
+                  }
+                >
+                  <ListChecksIcon data-icon="inline-start" />
+                  {current.whitelisted ? "Remove from whitelist" : "Whitelist"}
                 </Button>
                 {current.online && (
                   <Button

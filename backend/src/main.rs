@@ -105,6 +105,14 @@ async fn main() {
         )
         .route("/v0/servers/{id}/players/{name}/kick", post(players::kick))
         .route(
+            "/v0/servers/{id}/players/{name}/whitelist",
+            post(players::whitelist),
+        )
+        .route(
+            "/v0/servers/{id}/players/{name}/unwhitelist",
+            post(players::unwhitelist),
+        )
+        .route(
             "/v0/servers/{id}/players/{name}/gamemode",
             post(players::gamemode),
         )
