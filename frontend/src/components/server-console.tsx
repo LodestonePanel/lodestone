@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowDownIcon,
   ChevronRightIcon,
   CopyIcon,
   RotateCwIcon,
@@ -13,6 +14,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -185,6 +187,9 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const followOutput = useRef(true);
+  const lastScrollTop = useRef(0);
+  /** Mirrors `followOutput` for rendering the "jump to latest" button. */
+  const [following, setFollowing] = useState(true);
   const history = useRef<string[]>([]);
   const historyIndex = useRef(-1);
   const connectionRef = useRef<Connection>("connecting");
@@ -196,12 +201,37 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       spans: parseAnsi(value),
     }));
     setLines((previous) => [...previous, ...parsed].slice(-MAX_LINES));
-    requestAnimationFrame(() => {
-      if (!followOutput.current) return;
-      const element = scrollRef.current;
-      if (element) element.scrollTop = element.scrollHeight;
-    });
   }, []);
+
+  const setFollow = useCallback((value: boolean) => {
+    followOutput.current = value;
+    setFollowing(value);
+  }, []);
+
+  /** Pin the view to the newest line, after React has drawn it. */
+  const scrollToLatest = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    element.scrollTop = element.scrollHeight;
+    lastScrollTop.current = element.scrollTop;
+  }, []);
+
+  // Runs after the new lines are in the DOM, so the scroll height is final.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin on every new line
+  useLayoutEffect(() => {
+    if (followOutput.current) scrollToLatest();
+  }, [lines, scrollToLatest]);
+
+  // Keep following when the console is resized (window, sidebar, search bar).
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      if (followOutput.current) scrollToLatest();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [scrollToLatest]);
 
   const appendSystem = useCallback(
     (text: string) => append(`\x1b[90m${text}`),
@@ -303,14 +333,14 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       if (!trimmed || !socket || socket.readyState !== WebSocket.OPEN) return;
       socket.send(JSON.stringify({ type: "command", command: trimmed }));
       append(`\x1b[36m> ${trimmed}`);
-      followOutput.current = true;
+      setFollow(true);
       if (history.current[0] !== trimmed) {
         history.current = [trimmed, ...history.current].slice(0, MAX_HISTORY);
       }
       historyIndex.current = -1;
       setCommand("");
     },
-    [command, append],
+    [command, append, setFollow],
   );
 
   const handleKeyDown = useCallback(
@@ -486,41 +516,70 @@ export function ServerConsole({ serverId }: { serverId: number }) {
         </div>
       )}
 
-      <div
-        ref={scrollRef}
-        role="log"
-        aria-label="Server console output"
-        aria-live="polite"
-        className="terminal-scroll min-h-0 flex-1 overflow-auto bg-background px-3 py-2 font-mono text-[13px] leading-[1.6]"
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          followOutput.current =
-            element.scrollHeight - element.scrollTop - element.clientHeight <
-            24;
-        }}
-      >
-        {lines.map(({ id, spans }) => {
-          let offset = 0;
-          return (
-            <div
-              key={id}
-              data-line={id}
-              className="whitespace-pre-wrap break-all"
-            >
-              {spans.length === 0
-                ? "\u00a0"
-                : spans.map((span) => {
-                    const key = offset;
-                    offset += span.text.length;
-                    return (
-                      <span key={`s${key}`} style={span.style}>
-                        {withHighlight(span.text, searchTerm)}
-                      </span>
-                    );
-                  })}
-            </div>
-          );
-        })}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          role="log"
+          aria-label="Server console output"
+          aria-live="polite"
+          className="terminal-scroll min-h-0 flex-1 overflow-auto bg-background px-3 py-2 font-mono text-[13px] leading-[1.6]"
+          onScroll={(event) => {
+            // Only a scroll *up* away from the bottom pauses following. New
+            // lines arriving between our own scroll and this event make the
+            // view look "not at the bottom" without the user doing anything.
+            const element = event.currentTarget;
+            const atBottom =
+              element.scrollHeight - element.scrollTop - element.clientHeight <
+              32;
+            if (atBottom) {
+              if (!followOutput.current) setFollow(true);
+            } else if (
+              element.scrollTop < lastScrollTop.current &&
+              followOutput.current
+            ) {
+              setFollow(false);
+            }
+            lastScrollTop.current = element.scrollTop;
+          }}
+        >
+          {lines.map(({ id, spans }) => {
+            let offset = 0;
+            return (
+              <div
+                key={id}
+                data-line={id}
+                className="whitespace-pre-wrap break-all"
+              >
+                {spans.length === 0
+                  ? "\u00a0"
+                  : spans.map((span) => {
+                      const key = offset;
+                      offset += span.text.length;
+                      return (
+                        <span key={`s${key}`} style={span.style}>
+                          {withHighlight(span.text, searchTerm)}
+                        </span>
+                      );
+                    })}
+              </div>
+            );
+          })}
+        </div>
+        {!following && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="absolute right-4 bottom-3 shadow-md"
+            onClick={() => {
+              setFollow(true);
+              scrollToLatest();
+            }}
+          >
+            <ArrowDownIcon data-icon="inline-start" />
+            Jump to latest
+          </Button>
+        )}
       </div>
 
       <form
