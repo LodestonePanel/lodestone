@@ -2,9 +2,57 @@
 
 A wishlist of possible next steps, grouped by area. These are ideas, not commitments — pick whatever is useful. Notes reflect the state of the code as of this writing.
 
+## Production readiness & Pterodactyl parity
+
+The largest gaps between Lodestone and a production-ready, Pterodactyl-style panel. This builds on the current single-node Rust API + Podman runtime, the new `user`/`admin` roles, and the `/admin` dashboard.
+
+### Roles and administration
+
+- [ ] **Role management UI.** `users.role` and the `/admin` users tab exist, but there is no way to promote/demote accounts. Add guarded `PATCH /v1/admin/users/{id}/role` and delete-user endpoints with invariants: never demote or delete the last admin, never edit your own role, and revoke that user's sessions on demotion.
+- [ ] **Fill out the admin dashboard.** The Users and Servers tabs are a start; add tabs for Settings (registration open/closed, maintenance mode, `ALLOWED_IMAGE_PREFIXES`, port base), Activity/Audit log, and runtime health (DB, Podman, S3).
+- [ ] **Admin-created servers on behalf of users.** `POST /v1/servers` is admin-only now, but the owner dropdown only works when the admin can see the user. Add an explicit "create for" flow and record the actor separately from the owner in the activity log.
+- [ ] **Impersonation / support view.** Let an admin open a user's server view read-only for support, with an audit entry and a visible banner.
+- [ ] **Two-factor authentication (TOTP).** Add enrolment, backup codes, and enforced 2FA for admins; store secrets encrypted at rest.
+- [ ] **SSO / OIDC / LDAP.** Optional external identity providers with role mapping (e.g. an IdP group maps to `admin`), plus a break-glass local admin account.
+
+### Pterodactyl concepts
+
+- [ ] **Nests and eggs (service templates).** The create-server dialog hardcodes Minecraft/Docker/Blank. Introduce versioned egg definitions with a Docker image, startup command, install script, and user-editable variables, stored in the DB or YAML and selectable at creation.
+- [ ] **Allocations (IP:port pools).** Ports are auto-assigned from a single `MC_PORT_BASE`. Add an allocations table with IP + port ranges, assignment/unassignment, and unique-per-node enforcement.
+- [ ] **Nodes and a Wings-style daemon.** The API currently shells out to Podman on one host. Define a node model and an authenticated agent so servers can live on remote machines; expose node health and server transfer between nodes.
+- [ ] **Schedules / tasks.** Cron-like per-server tasks: backups, restarts, console commands, and power actions, with run history and failure notifications.
+- [ ] **Per-server databases.** Provision a database and credentials alongside a service and expose them in a server tab, with rotation and deletion on server removal.
+- [ ] **SFTP access.** Pterodactyl's file manager is complemented by SFTP; put a restricted SFTP gateway in front of the same container volume so users can use desktop clients.
+- [ ] **Application API and API keys.** A scoped, revocable token API for automation (list/create/power servers) distinct from the browser session cookie, with per-key permissions and rate limits.
+- [ ] **Startup command and egg variables editor.** Let users edit the startup command and egg variables from the panel with validation, instead of only `compose.yaml`/`server.properties`.
+- [ ] **Server transfer / duplicate across nodes.** Move or clone a server (including its volume) to another node, preserving allocation, sub-users, and activity history.
+
+### Identity, registration, and access
+
+- [ ] **Registration controls.** An admin setting for open / closed / invite-only registration, email-domain allowlists, and a per-user server quota enforced by the API before provisioning.
+- [ ] **Email verification and password reset transport.** The TODO item below needs an SMTP/HTTP mail provider, templated messages, verification tokens with expiry, and a resend flow.
+- [ ] **Session and API-key inventory in `/settings`.** Combine active browser sessions and API keys on one page with revoke buttons and "sign out everywhere".
+- [ ] **Re-authorize live console sockets.** The console handshake checks permissions once; re-check the session and per-server grants before each command, and close sockets whose user was demoted or removed.
+
+### Reliability and data protection
+
+- [ ] **Backups with retention and restore.** Scheduled and manual snapshots of the `<container>-data` volume into the existing S3 storage, with a retention policy, checksums, preview/restore confirmation, and download links.
+- [ ] **Soft-delete / archive before destroy.** `DELETE /v1/servers/{id}` exists but is permanent; add an `archived` flag and a trash/restore flow so a mistaken delete cannot lose a world.
+- [ ] **Migration safety and rollback.** Back up `granite.db` automatically before `sqlx::migrate!`, add a documented restore drill, and keep migrations backward-compatible during rolling upgrades.
+- [ ] **Database-level invariants.** Enforce one-admin-minimum and unique allocation ports with triggers/constraints, not only handler checks, so direct DB edits cannot break the panel.
+- [ ] **Health, readiness, and liveness.** Extend `/v1/health` with DB, Podman, and S3 dependency checks and expose separate readiness/liveness endpoints for compose or Kubernetes probes.
+
+### Deployment and operations
+
+- [ ] **Official container image and compose stack.** Publish multi-arch images for the API and frontend with a single `compose.yaml`; document running rootless Podman, the S3 service, and backups together.
+- [ ] **Upgrade and versioning story.** A documented upgrade path (image tags, migration order, rollback), a `/v1/version` endpoint, and a build-time version shown in the UI.
+- [ ] **Structured logging and audit trail.** Replace `println!` with tracing, add request/correlation IDs, and persist a tamper-evident audit log for every admin and sensitive action.
+- [ ] **Configuration validation at startup.** Fail fast on invalid `PORT`, port base, allowed image prefixes, S3 credentials, and runtime paths, with a single documented env-var reference.
+- [ ] **Load and soak testing.** Stress the console WebSocket and provisioning path with many concurrent servers/clients; document resource limits and tuning knobs before calling the panel production-ready.
+
 ## Quick wins
 
-- [ ] **Delete / archive a server.** There is no `DELETE /v1/servers/{id}`. Add a guarded delete (owner/creator only, confirmation dialog, stop + remove container and named volume) or a soft-delete/archive flag so worlds are not lost by accident.
+- [ ] **Archive a server before permanent deletion.** `DELETE /v1/servers/{id}` exists and is permanent; add a soft-delete/archive flag with a confirmation dialog so worlds are not lost by accident.
 - [ ] **Search, filter, and sort the server list.** `/dashboard` currently renders the full list in one long `<ul>`; add text search plus status/software/owner filters and a sensible sort order (and pagination if lists grow).
 - [ ] **Account deletion and avatar upload.** `/settings` already covers display name, username, email and password; add a destructive "delete account" flow (with cascading servers/sessions) and a profile picture.
 - [ ] **Session management.** List active sessions and revoke individual ones or "sign out everywhere"; make the 7-day lifetime configurable.
