@@ -391,7 +391,9 @@ async fn write_file(
     path: &str,
     bytes: &[u8],
 ) -> Result<(), ApiError> {
-    let parent = path.rsplit_once('/').map_or(DATA_ROOT, |(parent, _)| parent);
+    let parent = path
+        .rsplit_once('/')
+        .map_or(DATA_ROOT, |(parent, _)| parent);
     let name = path.rsplit('/').next().unwrap_or("plugin");
     let temporary = format!(
         "{parent}/.{name}.granite-{:016x}.part",
@@ -454,7 +456,13 @@ async fn save_manifest(
     container: &str,
     entries: &[ManifestEntry],
 ) -> Result<(), ApiError> {
-    write_file(state, container, MANIFEST, manifest_yaml(entries).as_bytes()).await
+    write_file(
+        state,
+        container,
+        MANIFEST,
+        manifest_yaml(entries).as_bytes(),
+    )
+    .await
 }
 
 async fn jar_names(state: &AppState, container: &str) -> Vec<String> {
@@ -906,9 +914,12 @@ fn pick_jar(version: &Value) -> Option<String> {
             .ends_with(".jar")
             && file.get("url").and_then(Value::as_str).is_some()
     };
-    let primary = files
-        .iter()
-        .find(|file| file.get("primary").and_then(Value::as_bool).unwrap_or(false) && is_jar(file));
+    let primary = files.iter().find(|file| {
+        file.get("primary")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            && is_jar(file)
+    });
     let chosen = primary.or_else(|| files.iter().find(|file| is_jar(file)))?;
     json_str(chosen, "url").or_else(|| json_str(version, "url"))
 }
@@ -945,9 +956,10 @@ async fn modrinth_archive(
             .get("loaders")
             .and_then(Value::as_array)
             .is_none_or(|items| {
-                items
-                    .iter()
-                    .any(|item| item.as_str().is_some_and(|loader| loaders.contains(&loader)))
+                items.iter().any(|item| {
+                    item.as_str()
+                        .is_some_and(|loader| loaders.contains(&loader))
+                })
             });
         let versions_ok = versions.is_empty()
             || version
@@ -967,8 +979,8 @@ async fn modrinth_archive(
             continue;
         }
         if let Some(file_url) = pick_jar(version) {
-            let version_name = json_str(version, "version_number")
-                .or_else(|| json_str(version, "name"));
+            let version_name =
+                json_str(version, "version_number").or_else(|| json_str(version, "name"));
             return Ok((file_url, version_name));
         }
     }
@@ -1047,7 +1059,9 @@ async fn spiget_meta(client: &reqwest::Client, id: &str) -> PluginMeta {
     PluginMeta {
         name: json_str(&value, "name"),
         slug: Some(id.to_string()),
-        author: value.get("author").and_then(|author| json_str(author, "name")),
+        author: value
+            .get("author")
+            .and_then(|author| json_str(author, "name")),
         icon: value.get("icon").and_then(|icon| json_str(icon, "url")),
         downloads: json_u64(&value, "downloads"),
     }
@@ -1111,16 +1125,14 @@ pub async fn install(
     }
 
     let client = http_client()?;
-    let game_versions: Vec<String> = match input
-        .version
-        .filter(|version| !version.trim().is_empty())
-    {
-        Some(version) => vec![version.trim().to_string()],
-        None => detect_version(&state, &container)
-            .await
-            .map(|version| vec![version])
-            .unwrap_or_default(),
-    };
+    let game_versions: Vec<String> =
+        match input.version.filter(|version| !version.trim().is_empty()) {
+            Some(version) => vec![version.trim().to_string()],
+            None => detect_version(&state, &container)
+                .await
+                .map(|version| vec![version])
+                .unwrap_or_default(),
+        };
 
     let (download_url, version_name, fallback_name) = match source {
         PluginSource::Modrinth => {
@@ -1148,7 +1160,10 @@ pub async fn install(
     if !status.is_success() {
         return Err(internal(format!("Plugin download failed (HTTP {status}).")));
     }
-    if response.content_length().is_some_and(|len| len > MAX_JAR_BYTES) {
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_JAR_BYTES)
+    {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "That plugin is larger than 64 MiB.",
@@ -1312,7 +1327,10 @@ mod tests {
             "My_20Plugin.jar"
         );
         assert_eq!(
-            safe_jar_name("https://api.spiget.org/v2/resources/123/download", Some("123.jar")),
+            safe_jar_name(
+                "https://api.spiget.org/v2/resources/123/download",
+                Some("123.jar")
+            ),
             "123.jar"
         );
     }

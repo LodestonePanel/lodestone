@@ -1,0 +1,15 @@
+name = "Minecraft Paper"
+description = "A high-performance Paper Minecraft server."
+kind = "minecraft"
+software = "paper"
+image = "docker.io/itzg/minecraft-server:latest"
+startup_command = ""
+
+[resources]
+memory_mb = 2048
+cpu_cores = 4
+pids_limit = 512
+
+[env]
+EULA = "true"
+TYPE = "PAPER"

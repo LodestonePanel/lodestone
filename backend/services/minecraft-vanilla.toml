@@ -1,0 +1,15 @@
+name = "Minecraft Vanilla"
+description = "A plain vanilla Minecraft server."
+kind = "minecraft"
+software = "vanilla"
+image = "docker.io/itzg/minecraft-server:latest"
+startup_command = ""
+
+[resources]
+memory_mb = 1024
+cpu_cores = 2
+pids_limit = 256
+
+[env]
+EULA = "true"
+TYPE = "VANILLA"

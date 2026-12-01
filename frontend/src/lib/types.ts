@@ -181,3 +181,58 @@ export type ActivityEvent = {
 export type ActivityResponse = {
   events: ActivityEvent[];
 };
+
+/** A service definition ("egg") loaded from a TOML file under `services/`. */
+export type ServiceResources = {
+  /** Memory limit in MiB; 0 means the runtime default. */
+  memoryMb: number;
+  /** CPU limit in cores; 0 means the runtime default. */
+  cpuCores: number;
+  /** Process limit; 0 means the runtime default. */
+  pidsLimit: number;
+};
+
+export type ServiceDefinition = {
+  key: string;
+  name: string;
+  description: string;
+  kind: "minecraft" | "docker" | "blank";
+  software: string;
+  image: string;
+  startupCommand: string;
+  resources: ServiceResources;
+  env: Record<string, string>;
+};
+
+/** An administrator-managed group of service definitions. */
+export type Collection = {
+  id: number;
+  name: string;
+  description: string;
+  createdBy: number;
+  createdAt: number;
+  serviceCount: number;
+};
+
+export type CollectionDetail = {
+  collection: Collection;
+  services: string[];
+};
+
+export type CollectionsResponse = {
+  collections: Collection[];
+};
+
+export type CollectionCreateInput = {
+  name: string;
+  description?: string;
+};
+
+export type CollectionUpdateInput = {
+  name: string;
+  description: string;
+};
+
+export type CollectionServiceInput = {
+  serviceId: string;
+};

@@ -2,6 +2,7 @@ mod activity;
 mod admin;
 mod auth;
 mod avatars;
+mod collections;
 mod containers;
 mod db;
 mod files;
@@ -12,6 +13,7 @@ mod plugins;
 mod ratelimit;
 mod s3;
 mod servers;
+mod services;
 mod subusers;
 mod worlds;
 
@@ -83,6 +85,27 @@ async fn main() {
         .route(
             "/v0/admin/users/{id}/avatar",
             post(admin::upload_user_avatar),
+        )
+        .route("/v0/admin/users/{id}/role", patch(admin::update_user_role))
+        .route("/v0/admin/users/{id}", delete(admin::delete_user))
+        .route("/v0/services", get(collections::list_services))
+        .route(
+            "/v0/admin/collections",
+            get(collections::list_collections).post(collections::create_collection),
+        )
+        .route(
+            "/v0/admin/collections/{id}",
+            get(collections::get_collection)
+                .patch(collections::update_collection)
+                .delete(collections::delete_collection),
+        )
+        .route(
+            "/v0/admin/collections/{id}/services",
+            get(collections::list_collection_services).post(collections::add_collection_service),
+        )
+        .route(
+            "/v0/admin/collections/{id}/services/{service_id}",
+            delete(collections::remove_collection_service),
         )
         .route("/v0/invites/{token}", get(invites::view))
         .route("/v0/invites/{token}/accept", post(invites::accept))
