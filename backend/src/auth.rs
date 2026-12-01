@@ -175,7 +175,7 @@ fn verify_password(password: &str, stored: &str) -> Result<(), ApiError> {
         .map_err(|_| unauthorized())
 }
 
-fn validate_email(email: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_email(email: &str) -> Result<(), ApiError> {
     let valid = email.len() <= 254
         && !email.chars().any(char::is_control)
         && !email.chars().any(char::is_whitespace)
@@ -247,7 +247,7 @@ fn secure_cookie(uri: &Uri) -> bool {
     }
 }
 
-async fn start_session(
+pub(crate) async fn start_session(
     db: &SqlitePool,
     jar: CookieJar,
     user_id: i64,

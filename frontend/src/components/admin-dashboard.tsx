@@ -1,17 +1,19 @@
 "use client";
 
 import {
+  PlusIcon,
   ServerIcon,
   Shield01Icon,
   UsersIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import Link from "next/link";
-import { useState } from "react";
-import { CreateServerMenu } from "@/components/create-server-menu";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { CreateUserDialog } from "@/components/admin/create-user-dialog";
 import { ServerAvatar } from "@/components/server-avatar";
 import { ServerStatusBadge } from "@/components/server-status-badge";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { softwareLabel } from "@/lib/software";
 import type { ServerWithState, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -19,7 +21,6 @@ import { cn } from "@/lib/utils";
 type Tab = "users" | "servers";
 
 export function AdminDashboard({
-  currentUser,
   users,
   servers,
 }: {
@@ -27,7 +28,17 @@ export function AdminDashboard({
   users: User[];
   servers: ServerWithState[];
 }) {
-  const [tab, setTab] = useState<Tab>("users");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const tab: Tab = tabParam === "servers" ? "servers" : "users";
+
+  function selectTab(next: Tab) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", next);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }
 
   const tabs: Array<{
     value: Tab;
@@ -61,8 +72,13 @@ export function AdminDashboard({
             Manage users and every service on this panel.
           </p>
         </div>
-        {tab === "servers" && (
-          <CreateServerMenu currentUser={currentUser} users={users} />
+        {tab === "users" ? (
+          <CreateUserDialog />
+        ) : (
+          <Link href="/create" className={buttonVariants({ size: "sm" })}>
+            <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+            Create server
+          </Link>
         )}
       </div>
 
@@ -77,7 +93,7 @@ export function AdminDashboard({
             type="button"
             role="tab"
             aria-selected={tab === value}
-            onClick={() => setTab(value)}
+            onClick={() => selectTab(value)}
             className={cn(
               "relative inline-flex h-11 items-center gap-2 px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
               tab === value
@@ -152,6 +168,10 @@ export function AdminDashboard({
             <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
               Create a server to get started. Only administrators can do this.
             </p>
+            <Link href="/create" className={cn(buttonVariants(), "mt-5")}>
+              <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+              Create server
+            </Link>
           </div>
         ) : (
           <ul className="grid gap-2">

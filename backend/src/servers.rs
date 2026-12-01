@@ -26,7 +26,7 @@ use crate::{
         ApiError, User, UserSummary, bad_request, conflict, current_user, forbidden, internal,
         not_found,
     },
-    containers::{PowerAction, PowerError, ServerKind, Software, strip_formatting},
+    containers::{Limits, PowerAction, PowerError, ServerKind, Software, strip_formatting},
     permissions::{self, Permission},
 };
 
@@ -49,7 +49,7 @@ macro_rules! select_server {
             "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
                     s.created_by, s.container_name, s.port, s.software, s.kind, s.image,
                     s.status, s.error, s.icon, s.created_at, s.installing,
-                    s.avatar_key
+                    s.avatar_key, s.memory_mb, s.cpu_cores, s.pids_limit
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -76,6 +76,9 @@ pub(crate) struct ServerRow {
     created_at: i64,
     installing: i64,
     avatar_key: String,
+    memory_mb: i64,
+    cpu_cores: i64,
+    pids_limit: i64,
 }
 
 /// A server together with the caller's permissions on it.
@@ -137,6 +140,13 @@ pub struct Server {
     installing: bool,
     /// Object key of the service's profile picture in S3 storage.
     avatar_key: String,
+    /// Resource limits in MiB / cores / processes; 0 means runtime default.
+    #[serde(rename = "memoryMb")]
+    memory_mb: u32,
+    #[serde(rename = "cpuCores")]
+    cpu_cores: u32,
+    #[serde(rename = "pidsLimit")]
+    pids_limit: u32,
 }
 
 impl ServerRow {
@@ -172,6 +182,9 @@ impl From<ServerRow> for Server {
             created_at: row.created_at,
             installing: row.installing != 0,
             avatar_key: row.avatar_key,
+            memory_mb: row.memory_mb as u32,
+            cpu_cores: row.cpu_cores as u32,
+            pids_limit: row.pids_limit as u32,
         }
     }
 }
@@ -223,6 +236,15 @@ pub struct CreateServerInput {
     /// The itzg image refuses to start unless the Minecraft EULA is accepted.
     #[serde(default)]
     accept_eula: bool,
+    /// Memory limit in MiB; 0 or omitted uses the runtime default.
+    #[serde(default, rename = "memoryMb")]
+    memory_mb: Option<u32>,
+    /// CPU limit in cores; 0 or omitted uses the runtime default.
+    #[serde(default, rename = "cpuCores")]
+    cpu_cores: Option<u32>,
+    /// Process limit; 0 or omitted uses the runtime default.
+    #[serde(default, rename = "pidsLimit")]
+    pids_limit: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -272,6 +294,27 @@ fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
         return Err(bad_request(format!(
             "Description can be at most {MAX_DESCRIPTION_LENGTH} characters."
         )));
+    }
+    Ok(())
+}
+
+/// Resource limits are optional: 0 leaves the runtime default in place. Any
+/// other value must fall inside the range accepted by the container runtime.
+fn validate_limits(limits: Limits) -> Result<(), ApiError> {
+    if limits.memory_mb != 0 && !(128..=16384).contains(&limits.memory_mb) {
+        return Err(bad_request(
+            "memoryMb must be 0 (runtime default) or between 128 and 16384 MiB.",
+        ));
+    }
+    if limits.cpu_cores != 0 && !(1..=32).contains(&limits.cpu_cores) {
+        return Err(bad_request(
+            "cpuCores must be 0 (runtime default) or between 1 and 32.",
+        ));
+    }
+    if limits.pids_limit != 0 && !(64..=4096).contains(&limits.pids_limit) {
+        return Err(bad_request(
+            "pidsLimit must be 0 (runtime default) or between 64 and 4096.",
+        ));
     }
     Ok(())
 }
@@ -726,6 +769,13 @@ pub async fn create_server(
     let description = input.description.trim().to_string();
     validate_server(&name, &description)?;
 
+    let limits = Limits {
+        memory_mb: input.memory_mb.unwrap_or_default(),
+        cpu_cores: input.cpu_cores.unwrap_or_default(),
+        pids_limit: input.pids_limit.unwrap_or_default(),
+    };
+    validate_limits(limits)?;
+
     let image = input.image.trim().to_string();
     if input.kind == ServerKind::Minecraft && !input.accept_eula {
         return Err(bad_request(
@@ -769,8 +819,8 @@ pub async fn create_server(
         match sqlx::query(
             "INSERT INTO servers
                  (name, description, owner_id, created_by, container_name, port, software,
-                  kind, image, installing)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  kind, image, installing, memory_mb, cpu_cores, pids_limit)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&name)
         .bind(&description)
@@ -782,6 +832,9 @@ pub async fn create_server(
         .bind(input.kind.as_str())
         .bind(&image)
         .bind(i64::from(input.kind == ServerKind::Minecraft))
+        .bind(i64::from(limits.memory_mb))
+        .bind(i64::from(limits.cpu_cores))
+        .bind(i64::from(limits.pids_limit))
         .execute(&state.db)
         .await
         {
@@ -818,6 +871,7 @@ pub async fn create_server(
             software: input.software,
             kind: input.kind,
             image,
+            limits,
         },
     ));
 
@@ -840,6 +894,7 @@ struct Provision {
     software: Software,
     kind: ServerKind,
     image: String,
+    limits: Limits,
 }
 
 async fn provision(state: AppState, job: Provision) {
@@ -851,22 +906,23 @@ async fn provision(state: AppState, job: Provision) {
         software,
         kind,
         image,
+        limits,
     } = job;
     let result = match kind {
         ServerKind::Minecraft => {
             state
                 .runtime
-                .create_minecraft(&container, port, &motd, software, id)
+                .create_minecraft(&container, port, &motd, software, id, limits)
                 .await
         }
         ServerKind::Docker => {
             state
                 .runtime
-                .create_image(&container, port, &image, id)
+                .create_image(&container, port, &image, id, limits)
                 .await
         }
         ServerKind::Blank => {
-            let created = state.runtime.create_blank(&container, id).await;
+            let created = state.runtime.create_blank(&container, id, limits).await;
             match created {
                 Ok(()) => {
                     state
@@ -1338,6 +1394,39 @@ mod tests {
         assert!(validate_server(&"a".repeat(MAX_NAME_LENGTH + 1), "").is_err());
         assert!(validate_server("Bad\u{0}name", "").is_err());
         assert!(validate_server("ok", &"a".repeat(MAX_DESCRIPTION_LENGTH + 1)).is_err());
+    }
+
+    #[test]
+    fn validates_resource_limits() {
+        let limits = |memory_mb, cpu_cores, pids_limit| Limits {
+            memory_mb,
+            cpu_cores,
+            pids_limit,
+        };
+        assert!(validate_limits(limits(0, 0, 0)).is_ok());
+        assert!(validate_limits(limits(128, 1, 64)).is_ok());
+        assert!(validate_limits(limits(16384, 32, 4096)).is_ok());
+        assert!(validate_limits(limits(127, 0, 0)).is_err());
+        assert!(validate_limits(limits(16385, 0, 0)).is_err());
+        assert!(validate_limits(limits(0, 33, 0)).is_err());
+        assert!(validate_limits(limits(0, 0, 63)).is_err());
+        assert!(validate_limits(limits(0, 0, 4097)).is_err());
+    }
+
+    #[test]
+    fn parses_camel_case_limits() {
+        let input: CreateServerInput = serde_json::from_str(
+            r#"{"name":"x","accept_eula":true,"memoryMb":512,"cpuCores":2,"pidsLimit":128}"#,
+        )
+        .unwrap();
+        assert_eq!(input.memory_mb, Some(512));
+        assert_eq!(input.cpu_cores, Some(2));
+        assert_eq!(input.pids_limit, Some(128));
+
+        let omitted: CreateServerInput = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
+        assert_eq!(omitted.memory_mb, None);
+        assert_eq!(omitted.cpu_cores, None);
+        assert_eq!(omitted.pids_limit, None);
     }
 
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {

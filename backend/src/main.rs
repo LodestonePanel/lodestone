@@ -1,9 +1,11 @@
 mod activity;
+mod admin;
 mod auth;
 mod avatars;
 mod containers;
 mod db;
 mod files;
+mod invites;
 mod permissions;
 mod players;
 mod plugins;
@@ -77,6 +79,13 @@ async fn main() {
         .route("/v0/avatars/users/{id}", get(avatars::get_user))
         .route("/v0/avatars/servers/{id}", get(avatars::get_server))
         .route("/v0/users", get(auth::list_users))
+        .route("/v0/admin/users", post(admin::create_user))
+        .route(
+            "/v0/admin/users/{id}/avatar",
+            post(admin::upload_user_avatar),
+        )
+        .route("/v0/invites/{token}", get(invites::view))
+        .route("/v0/invites/{token}/accept", post(invites::accept))
         .route(
             "/v0/servers",
             get(servers::list_servers).post(servers::create_server),

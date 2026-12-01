@@ -2,92 +2,56 @@
 
 import {
   ArrowRight01Icon,
-  BoxIcon,
   CheckIcon,
-  ChevronLeftIcon,
-  DatabaseIcon,
-  LoaderCircleIcon,
-  ServerIcon,
   Shield01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { Brand } from "@/components/brand";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-type ProjectType = "blank" | "docker" | "minecraft";
-
-const projectTypes = [
-  {
-    value: "minecraft" as const,
-    label: "Minecraft Server",
-    hint: "Vanilla, Paper, Fabric, Forge...",
-    icon: ServerIcon,
-  },
-  {
-    value: "docker" as const,
-    label: "Docker Service",
-    hint: "Any container image",
-    icon: DatabaseIcon,
-  },
-  {
-    value: "blank" as const,
-    label: "Blank Project",
-    hint: "Start with compose.yaml",
-    icon: BoxIcon,
-  },
-] as const;
-
-const mcSoftwareOptions = [
-  { value: "paper", label: "Paper (Recommended)" },
-  { value: "purpur", label: "Purpur" },
-  { value: "fabric", label: "Fabric" },
-  { value: "forge", label: "Forge" },
-  { value: "neoforge", label: "NeoForge" },
-  { value: "vanilla", label: "Vanilla" },
-];
-
-type Step = "about" | "project" | "admin" | "complete";
+type Step = "about" | "admin" | "avatar" | "complete";
 
 const stepLabels: Record<Step, string> = {
   about: "About you",
-  project: "Project",
   admin: "You're the admin",
+  avatar: "Profile picture",
   complete: "Done",
 };
 
 type SetupFlowProps = {
   /** Whether the signed-up account is the panel administrator. */
   isAdmin: boolean;
+  /** Whether the account still needs a profile picture. */
+  needsAvatar: boolean;
 };
 
-export function SetupFlow({ isAdmin }: SetupFlowProps) {
+export function SetupFlow({ isAdmin, needsAvatar }: SetupFlowProps) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("about");
   const [pending, setPending] = useState(false);
 
-  // Administrators create their first project during setup, then get an extra
-  // step telling them they're the administrator. Regular users skip straight
-  // to "done" since only admins can create services.
-  const steps: Step[] = isAdmin
-    ? ["about", "project", "admin", "complete"]
-    : ["about", "complete"];
+  // Service creation lives on /create now, so setup only covers account info,
+  // an optional admin notice, and a profile picture when one is missing.
+  const steps: Step[] = [
+    "about",
+    ...(isAdmin ? (["admin"] as const) : []),
+    ...(needsAvatar ? (["avatar"] as const) : []),
+    "complete",
+  ];
+  const afterAbout: Step = isAdmin
+    ? "admin"
+    : needsAvatar
+      ? "avatar"
+      : "complete";
 
   // About you
   const [displayName, setDisplayName] = useState("");
@@ -97,16 +61,8 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
 
   useEffect(() => setMaxDate(new Date()), []);
 
-  // Project
-  const [projectType, setProjectType] = useState<ProjectType>("minecraft");
-  const [projectName, setProjectName] = useState("");
-  const [projectDescription, setProjectDescription] = useState("");
-  const [mcSoftware, setMcSoftware] = useState("paper");
-  const [mcPort, setMcPort] = useState("");
-  const [dockerImage, setDockerImage] = useState("");
-  const [dockerPort, setDockerPort] = useState("");
-  const [acceptEula, setAcceptEula] = useState(false);
-  const [projectError, setProjectError] = useState<string | null>(null);
+  // Profile picture
+  const [avatarUploaded, setAvatarUploaded] = useState(false);
 
   function validateAbout() {
     const today = new Date();
@@ -135,23 +91,6 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
     return true;
   }
 
-  function validateProject() {
-    if (!projectName.trim()) {
-      setProjectError("Enter a project name.");
-      return false;
-    }
-    if (projectType === "minecraft" && !acceptEula) {
-      setProjectError("You must accept the Minecraft EULA.");
-      return false;
-    }
-    if (projectType === "docker" && !dockerImage.trim()) {
-      setProjectError("Enter a container image.");
-      return false;
-    }
-    setProjectError(null);
-    return true;
-  }
-
   async function handleAboutSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validateAbout()) return;
@@ -167,7 +106,7 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error ?? "Could not save your display name.");
       }
-      setStep(isAdmin ? "project" : "complete");
+      setStep(afterAbout);
     } catch (cause) {
       setAboutError(
         cause instanceof Error
@@ -179,51 +118,12 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
     }
   }
 
-  async function handleProjectSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!validateProject()) return;
-
-    setPending(true);
-    try {
-      const response = await fetch("/v0/servers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: projectName.trim(),
-          description: projectDescription.trim(),
-          kind: projectType,
-          software: projectType === "minecraft" ? mcSoftware : undefined,
-          image: projectType === "docker" ? dockerImage.trim() : undefined,
-          port:
-            projectType === "minecraft" && mcPort
-              ? Number(mcPort)
-              : projectType === "docker" && dockerPort
-                ? Number(dockerPort)
-                : undefined,
-          accept_eula: projectType === "minecraft" ? acceptEula : true,
-        }),
-      });
-
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(body.error ?? "Could not create the project.");
-      }
-
-      toast.success("Project created!");
-      setStep(isAdmin ? "admin" : "complete");
-    } catch (cause) {
-      toast.error(
-        cause instanceof Error
-          ? cause.message
-          : "Could not create the project.",
-      );
-    } finally {
-      setPending(false);
+  function continueFromAvatar() {
+    if (!avatarUploaded) {
+      toast.error("Upload a profile picture to continue.");
+      return;
     }
-  }
-
-  function skipProject() {
-    setStep(isAdmin ? "admin" : "complete");
+    setStep("complete");
   }
 
   return (
@@ -343,225 +243,6 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
             </form>
           )}
 
-          {step === "project" && (
-            <form
-              method="post"
-              onSubmit={handleProjectSubmit}
-              className="grid gap-5"
-            >
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h2 className="text-2xl font-semibold tracking-[-0.03em]">
-                    Let's setup your first project!
-                  </h2>
-                  <p className="text-sm leading-6 text-muted-foreground">
-                    This creates your first server. You can skip and do it
-                    later.
-                  </p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={skipProject}>
-                  Skip
-                </Button>
-              </div>
-
-              <div className="grid gap-2">
-                <Label>Type</Label>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {projectTypes.map(({ value, label, hint, icon: Icon }) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      variant="outline"
-                      aria-pressed={projectType === value}
-                      onClick={() => setProjectType(value)}
-                      className={cn(
-                        "relative h-auto flex-col items-center gap-2 rounded-xl border p-4 text-left transition-all",
-                        projectType === value
-                          ? "border-primary bg-primary/5"
-                          : "border-muted hover:border-foreground/20",
-                      )}
-                    >
-                      <span className="grid size-10 place-items-center rounded-lg bg-muted/50 text-muted-foreground">
-                        <HugeiconsIcon icon={Icon} className="size-5" />
-                      </span>
-                      <span className="font-medium">{label}</span>
-                      <span className="text-xs font-normal text-muted-foreground">
-                        {hint}
-                      </span>
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="project-name">
-                  Name <RequiredMark />
-                </Label>
-                <Input
-                  id="project-name"
-                  required
-                  maxLength={64}
-                  placeholder={
-                    projectType === "minecraft"
-                      ? "My server"
-                      : projectType === "docker"
-                        ? "My app"
-                        : "My project"
-                  }
-                  value={projectName}
-                  onChange={(e) => setProjectName(e.target.value)}
-                />
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="project-description">Description</Label>
-                <Textarea
-                  id="project-description"
-                  maxLength={500}
-                  placeholder="What is this for?"
-                  value={projectDescription}
-                  onChange={(e) => setProjectDescription(e.target.value)}
-                  rows={3}
-                />
-              </div>
-
-              {projectType === "minecraft" && (
-                <div className="space-y-4 border-t pt-4">
-                  <h3 className="font-medium">Minecraft settings</h3>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                      <Label htmlFor="mc-software">Software</Label>
-                      <Select
-                        items={mcSoftwareOptions}
-                        value={mcSoftware}
-                        onValueChange={(v) => v !== null && setMcSoftware(v)}
-                      >
-                        <SelectTrigger id="mc-software" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {mcSoftwareOptions.map((opt) => (
-                            <SelectItem key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="mc-port">Port</Label>
-                      <Input
-                        id="mc-port"
-                        type="number"
-                        inputMode="numeric"
-                        min={1024}
-                        max={65535}
-                        placeholder="Auto-assign"
-                        value={mcPort}
-                        onChange={(e) => setMcPort(e.target.value)}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Leave empty for auto-assign.
-                      </p>
-                    </div>
-                  </div>
-
-                  <Label className="flex items-start gap-2 font-normal leading-snug">
-                    <Checkbox
-                      checked={acceptEula}
-                      onCheckedChange={(checked) =>
-                        setAcceptEula(checked === true)
-                      }
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span>
-                      I accept the{" "}
-                      <a
-                        href="https://aka.ms/MinecraftEULA"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline underline-offset-3"
-                      >
-                        Minecraft EULA
-                      </a>{" "}
-                      for this server.
-                    </span>
-                  </Label>
-                </div>
-              )}
-
-              {projectType === "docker" && (
-                <div className="space-y-4 border-t pt-4">
-                  <h3 className="font-medium">Docker settings</h3>
-                  <div className="grid gap-2">
-                    <Label htmlFor="docker-image">
-                      Container image <RequiredMark />
-                    </Label>
-                    <Input
-                      id="docker-image"
-                      required
-                      maxLength={256}
-                      placeholder="docker.io/library/nginx:latest"
-                      value={dockerImage}
-                      onChange={(e) => setDockerImage(e.target.value)}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      The image is pulled when the service is created.
-                    </p>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="docker-port">Host port</Label>
-                    <Input
-                      id="docker-port"
-                      type="number"
-                      inputMode="numeric"
-                      min={1024}
-                      max={65535}
-                      placeholder="Auto-assign"
-                      value={dockerPort}
-                      onChange={(e) => setDockerPort(e.target.value)}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Leave empty to auto-assign.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {projectError && (
-                <p
-                  className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive outline-none"
-                  role="alert"
-                >
-                  {projectError}
-                </p>
-              )}
-
-              <div className="flex gap-3 pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setStep("about")}
-                >
-                  <HugeiconsIcon
-                    icon={ChevronLeftIcon}
-                    className="mr-2 size-4"
-                  />
-                  Back
-                </Button>
-                <Button type="submit" disabled={pending} className="flex-1">
-                  {pending && (
-                    <HugeiconsIcon
-                      icon={LoaderCircleIcon}
-                      className="mr-2 size-4 animate-spin"
-                    />
-                  )}
-                  Create project
-                </Button>
-              </div>
-            </form>
-          )}
-
           {step === "admin" && (
             <div className="grid gap-5">
               <div className="mx-auto grid size-16 place-items-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
@@ -586,9 +267,44 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
                 </ul>
               </div>
               <Button
-                onClick={() => setStep("complete")}
+                onClick={() => setStep(needsAvatar ? "avatar" : "complete")}
                 className="h-11 w-full"
               >
+                Continue
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  className="ml-2 size-4"
+                />
+              </Button>
+            </div>
+          )}
+
+          {step === "avatar" && (
+            <div className="grid gap-5">
+              <div className="text-center">
+                <h2 className="text-2xl font-semibold tracking-[-0.03em]">
+                  Add a profile picture
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  This picture appears next to your name across the panel. You
+                  can change it later in settings.
+                </p>
+              </div>
+              <div className="rounded-xl border bg-card p-4">
+                <AvatarPicker
+                  endpoint="me"
+                  name={displayName || "You"}
+                  canEdit
+                  onUploaded={() => setAvatarUploaded(true)}
+                  onRemoved={() => setAvatarUploaded(false)}
+                />
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {avatarUploaded
+                    ? "Picture saved. You're ready to continue."
+                    : "Upload a picture to continue."}
+                </p>
+              </div>
+              <Button onClick={continueFromAvatar} className="h-11 w-full">
                 Continue
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
@@ -611,7 +327,7 @@ export function SetupFlow({ isAdmin }: SetupFlowProps) {
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 {isAdmin
-                  ? "Your first project is ready. Head to the dashboard to start it."
+                  ? "Your account is ready. Head to the dashboard to create your first server."
                   : "Your account is ready. Servers are created by an administrator and shared with you."}
               </p>
               <Button

@@ -131,11 +131,55 @@ impl ServerKind {
     }
 }
 
+/// Per-service resource limits applied when a container is created. A value of
+/// `0` means "use the container runtime's default" for that resource.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Limits {
+    /// Memory in MiB, passed to the runtime as `--memory <mb>m`.
+    pub memory_mb: u32,
+    /// Number of CPUs, passed to the runtime as `--cpus <n>`.
+    pub cpu_cores: u32,
+    /// Maximum number of processes, passed as `--pids-limit <n>`.
+    pub pids_limit: u32,
+}
+
 /// Returned when another power action on the same container is still running.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PowerError {
     Busy,
     Failed(String),
+}
+
+/// Owned values for the resource-limit flags. The `run` argument vector borrows
+/// from these, so they must live at least as long as that vector.
+#[derive(Default)]
+struct LimitArgs {
+    memory: Option<String>,
+    cpus: Option<String>,
+    pids: Option<String>,
+}
+
+impl LimitArgs {
+    fn new(limits: Limits) -> Self {
+        Self {
+            memory: (limits.memory_mb > 0).then(|| format!("{}m", limits.memory_mb)),
+            cpus: (limits.cpu_cores > 0).then(|| limits.cpu_cores.to_string()),
+            pids: (limits.pids_limit > 0).then(|| limits.pids_limit.to_string()),
+        }
+    }
+
+    /// Append only the flags whose limit is non-zero.
+    fn append_to<'a>(&'a self, args: &mut Vec<&'a str>) {
+        if let Some(memory) = self.memory.as_deref() {
+            args.extend(["--memory", memory]);
+        }
+        if let Some(cpus) = self.cpus.as_deref() {
+            args.extend(["--cpus", cpus]);
+        }
+        if let Some(pids) = self.pids.as_deref() {
+            args.extend(["--pids-limit", pids]);
+        }
+    }
 }
 
 impl Runtime {
@@ -235,6 +279,7 @@ impl Runtime {
         motd: &str,
         software: Software,
         server_id: i64,
+        limits: Limits,
     ) -> Result<(), String> {
         // Written before the first start, so the image keeps it and only adds
         // its own settings (such as RCON) around it.
@@ -245,12 +290,19 @@ impl Runtime {
         )
         .await?;
         let publish = format!("{host_port}:25565");
+        // Match the JVM heap to a per-server container limit; otherwise the
+        // image's global default could exceed the new container's memory.
+        let memory = if limits.memory_mb > 0 {
+            format!("{}M", limits.memory_mb)
+        } else {
+            self.memory.clone()
+        };
         let env = [
             "EULA=TRUE".to_string(),
-            format!("MEMORY={}", self.memory),
+            format!("MEMORY={memory}"),
             format!("TYPE={}", software.image_type()),
         ];
-        self.run_minecraft(container, &publish, &env, server_id)
+        self.run_minecraft(container, &publish, &env, server_id, limits)
             .await
     }
 
@@ -260,9 +312,11 @@ impl Runtime {
         publish: &str,
         env: &[String],
         server_id: i64,
+        limits: Limits,
     ) -> Result<(), String> {
         let label = format!("granite.server-id={server_id}");
         let volume = format!("{container}-data:/data");
+        let limit_args = LimitArgs::new(limits);
         let mut args = vec![
             "run",
             "--detach",
@@ -278,6 +332,7 @@ impl Runtime {
             "--volume",
             &volume,
         ];
+        limit_args.append_to(&mut args);
         for value in env {
             args.extend(["--env", value.as_str()]);
         }
@@ -347,8 +402,10 @@ impl Runtime {
         self.run_checked(&["stop", "--time", STOP_TIMEOUT_SECS, container])
             .await?;
         self.run_checked(&["rename", container, &backup]).await?;
+        // This path only re-creates older containers: keep their environment
+        // (including MEMORY) and their original, unbounded runtime settings.
         if let Err(error) = self
-            .run_minecraft(container, &publish, &kept, server_id)
+            .run_minecraft(container, &publish, &kept, server_id, Limits::default())
             .await
         {
             let _ = self.run_checked(&["rm", "--force", container]).await;
@@ -368,11 +425,13 @@ impl Runtime {
         host_port: u16,
         image: &str,
         server_id: i64,
+        limits: Limits,
     ) -> Result<(), String> {
         let label = format!("granite.server-id={server_id}");
         let publish = format!("{host_port}:25565");
         let volume = format!("{container}-data:/data");
-        let args = [
+        let limit_args = LimitArgs::new(limits);
+        let mut args = vec![
             "run",
             "--detach",
             "--pull=missing",
@@ -386,18 +445,25 @@ impl Runtime {
             &publish,
             "--volume",
             &volume,
-            image,
         ];
+        limit_args.append_to(&mut args);
+        args.push(image);
         self.run_checked(&args).await.map(|_| ())
     }
 
     /// A blank project keeps a long-lived, idle container. It owns the data
     /// volume and the service label but runs no game process; the workload is
     /// described by the project's own compose.yaml instead.
-    pub async fn create_blank(&self, container: &str, server_id: i64) -> Result<(), String> {
+    pub async fn create_blank(
+        &self,
+        container: &str,
+        server_id: i64,
+        limits: Limits,
+    ) -> Result<(), String> {
         let label = format!("granite.server-id={server_id}");
         let volume = format!("{container}-data:/data");
-        let args = [
+        let limit_args = LimitArgs::new(limits);
+        let mut args = vec![
             "run",
             "--detach",
             "--pull=missing",
@@ -409,11 +475,9 @@ impl Runtime {
             "unless-stopped",
             "--volume",
             &volume,
-            "--entrypoint",
-            "sleep",
-            &self.file_image,
-            "infinity",
         ];
+        limit_args.append_to(&mut args);
+        args.extend(["--entrypoint", "sleep", &self.file_image, "infinity"]);
         self.run_checked(&args).await.map(|_| ())
     }
 
@@ -712,5 +776,25 @@ mod tests {
             "\\u00A76Gold\\nZwei Zeilen \\u00E4 \\\\"
         );
         assert_eq!(properties_value("tab\there"), "tab\\u0009here");
+    }
+
+    #[test]
+    fn builds_resource_limit_flags() {
+        let limits = LimitArgs::new(Limits {
+            memory_mb: 512,
+            cpu_cores: 2,
+            pids_limit: 128,
+        });
+        let mut args: Vec<&str> = Vec::new();
+        limits.append_to(&mut args);
+        assert_eq!(
+            args,
+            vec!["--memory", "512m", "--cpus", "2", "--pids-limit", "128"]
+        );
+
+        let defaults = LimitArgs::new(Limits::default());
+        let mut args: Vec<&str> = Vec::new();
+        defaults.append_to(&mut args);
+        assert!(args.is_empty());
     }
 }

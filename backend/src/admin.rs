@@ -1,0 +1,353 @@
+//! Administrator-only account provisioning.
+//!
+//! An admin can create an account before the invitee ever signs up. The new
+//! user gets a random password (which they will replace later) and a single
+//! invite link that signs them straight into their account.
+
+use argon2::{Argon2, password_hash::PasswordHasher};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use axum_extra::extract::{Multipart, cookie::CookieJar};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::{
+    AppState,
+    auth::{
+        ApiError, User, bad_request, conflict, current_user, forbidden, internal, not_found,
+        validate_email,
+    },
+};
+
+/// Invite links stay valid for a week.
+const INVITE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+pub struct CreateUserInput {
+    pub username: String,
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub role: String,
+    #[serde(rename = "avatarKey", default)]
+    pub avatar_key: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct CreateUserResponse {
+    pub user: User,
+    #[serde(rename = "inviteUrl")]
+    pub invite_url: String,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: i64,
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+/// Tokens and temporary passwords are stored hashed; this mirrors
+/// `auth::hash_token` without widening its visibility.
+fn hash_token(token: &str) -> String {
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// 32 random bytes encoded as 64 lowercase hex characters.
+fn random_hex() -> String {
+    format!(
+        "{:032x}{:032x}",
+        rand::random::<u128>(),
+        rand::random::<u128>()
+    )
+}
+
+fn validate_username(username: &str) -> Result<(), ApiError> {
+    let length = username.chars().count();
+    if !(3..=32).contains(&length)
+        || !username
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err(bad_request(
+            "Username must be 3-32 letters, numbers, or underscores.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_display_name(name: &str) -> Result<(), ApiError> {
+    if name.chars().count() > 50 {
+        return Err(bad_request("Display name can be at most 50 characters."));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(bad_request(
+            "Display name cannot contain control characters.",
+        ));
+    }
+    Ok(())
+}
+
+fn hash_password(password: &str) -> Result<String, ApiError> {
+    Argon2::default()
+        .hash_password(password.as_bytes())
+        .map(|hash| hash.to_string())
+        .map_err(|_| internal("Could not set a temporary password."))
+}
+
+/// `POST /v0/admin/users` — create a user and hand back a one-time invite URL.
+pub async fn create_user(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(input): Json<CreateUserInput>,
+) -> Result<(StatusCode, Json<CreateUserResponse>), ApiError> {
+    let caller = current_user(&state.db, &jar).await?;
+    if caller.role != "admin" {
+        return Err(forbidden("Only administrators can create users."));
+    }
+
+    let username = input.username.trim().to_string();
+    validate_username(&username)?;
+    let display_name = input.display_name.trim().to_string();
+    validate_display_name(&display_name)?;
+    let display_name = if display_name.is_empty() {
+        username.clone()
+    } else {
+        display_name
+    };
+
+    let role = match input.role.as_str() {
+        "user" | "admin" => input.role.clone(),
+        _ => return Err(bad_request("Role must be either 'user' or 'admin'.")),
+    };
+
+    let email = match input.email {
+        Some(value) => {
+            let value = value.trim().to_lowercase();
+            if value.is_empty() {
+                format!("{username}@invited.local")
+            } else {
+                validate_email(&value)?;
+                value
+            }
+        }
+        None => format!("{username}@invited.local"),
+    };
+    let avatar_key = input.avatar_key.unwrap_or_default();
+
+    let password_hash = hash_password(&random_hex())?;
+    let token = random_hex();
+    let token_hash = hash_token(&token);
+    let expires_at = now() + INVITE_TTL.as_secs() as i64;
+
+    // Create the user and its invite together so an account can never exist
+    // without a way for its owner to claim it.
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| internal("Could not create the user."))?;
+
+    let username_taken =
+        sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+            .bind(&username)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| internal("Could not check that username."))?
+            .is_some();
+    if username_taken {
+        return Err(conflict("That username is already taken."));
+    }
+
+    let email_taken = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email = ?")
+        .bind(&email)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| internal("Could not check that email address."))?
+        .is_some();
+    if email_taken {
+        return Err(conflict("That email address is already in use."));
+    }
+
+    let user_id = match sqlx::query(
+        "INSERT INTO users
+            (email, username, display_name, password_hash, role, avatar_key)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&email)
+    .bind(&username)
+    .bind(&display_name)
+    .bind(&password_hash)
+    .bind(&role)
+    .bind(&avatar_key)
+    .execute(&mut *tx)
+    .await
+    {
+        Ok(result) => result.last_insert_rowid(),
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+            return Err(conflict(
+                "That email address or username is already in use.",
+            ));
+        }
+        Err(_) => return Err(internal("Could not create the user.")),
+    };
+
+    sqlx::query("INSERT INTO invites (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+        .bind(&token_hash)
+        .bind(user_id)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| internal("Could not create the invite."))?;
+
+    tx.commit()
+        .await
+        .map_err(|_| internal("Could not create the user."))?;
+
+    let user = User {
+        id: user_id,
+        email,
+        username,
+        display_name,
+        avatar_key,
+        role,
+    };
+    Ok((
+        StatusCode::CREATED,
+        Json(CreateUserResponse {
+            user,
+            invite_url: format!("/invite/{token}"),
+            expires_at,
+        }),
+    ))
+}
+
+#[derive(Debug)]
+struct Image {
+    bytes: Vec<u8>,
+    extension: &'static str,
+    content_type: &'static str,
+}
+
+/// Same accepted formats as the regular avatar endpoints.
+fn image_type(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some(("png", "image/png"))
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some(("jpg", "image/jpeg"))
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some(("webp", "image/webp"))
+    } else if bytes.starts_with(b"GIF8") {
+        Some(("gif", "image/gif"))
+    } else if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && matches!(&bytes[8..12], b"avif" | b"avis")
+    {
+        Some(("avif", "image/avif"))
+    } else {
+        None
+    }
+}
+
+async fn read_image(mut multipart: Multipart) -> Result<Image, ApiError> {
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| bad_request("Could not read the uploaded image."))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|_| bad_request("Could not read the uploaded image."))?
+        {
+            bytes.extend_from_slice(&chunk);
+            if bytes.len() > MAX_AVATAR_BYTES {
+                return Err(bad_request("Choose an image smaller than 2 MiB."));
+            }
+        }
+        if bytes.is_empty() {
+            return Err(bad_request("Choose an image to upload."));
+        }
+        let Some((extension, content_type)) = image_type(&bytes) else {
+            return Err(bad_request("Use an AVIF, WebP, PNG, JPEG, or GIF image."));
+        };
+        return Ok(Image {
+            bytes,
+            extension,
+            content_type,
+        });
+    }
+    Err(bad_request("Choose an image to upload."))
+}
+
+fn object_key(id: i64, extension: &str) -> String {
+    format!(
+        "avatars/users/{id}/{}-{:016x}.{extension}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis(),
+        rand::random::<u64>()
+    )
+}
+
+/// `POST /v0/admin/users/{id}/avatar` — set a provisioned user's picture.
+pub async fn upload_user_avatar(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+    multipart: Multipart,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let caller = current_user(&state.db, &jar).await?;
+    if caller.role != "admin" {
+        return Err(forbidden(
+            "Only administrators can set another user's picture.",
+        ));
+    }
+
+    let previous: Option<String> = sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| internal("Could not look up that user."))?
+        .ok_or_else(|| not_found("That user does not exist."))?;
+
+    let image = read_image(multipart).await?;
+    let key = object_key(id, image.extension);
+    state
+        .storage
+        .put(&key, image.bytes, image.content_type)
+        .await
+        .map_err(|error| internal(format!("Could not upload the picture: {error}")))?;
+
+    sqlx::query("UPDATE users SET avatar_key = ? WHERE id = ?")
+        .bind(&key)
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| internal("Could not save the user's picture."))?;
+    if let Some(previous) = previous.filter(|value| !value.is_empty() && value != &key) {
+        match state.storage.delete(&previous).await {
+            Ok(()) => {}
+            Err(error) => eprintln!("Could not delete previous avatar {previous}: {error}"),
+        }
+    }
+
+    Ok(Json(json!({ "avatarKey": key })))
+}

@@ -2,6 +2,7 @@ import {
   BoxesIcon,
   ChevronRightIcon,
   PlugIcon,
+  PlusIcon,
   ServerIcon,
   UserIcon,
 } from "@hugeicons/core-free-icons";
@@ -10,14 +11,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { CreateServerMenu } from "@/components/create-server-menu";
 import { ServerAvatar } from "@/components/server-avatar";
 import { ServerStatusBadge } from "@/components/server-status-badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { softwareLabel } from "@/lib/software";
-import type { ServersResponse, UsersResponse } from "@/lib/types";
+import type { ServersResponse } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Servers" };
 
@@ -49,14 +50,12 @@ function DashboardSkeleton() {
 }
 
 async function Dashboard() {
-  const [user, serverData, userData] = await Promise.all([
+  const [user, serverData] = await Promise.all([
     getCurrentUser(),
     apiGet<ServersResponse>("/v0/servers"),
-    apiGet<UsersResponse>("/v0/users"),
   ]);
   if (!user) redirect("/login");
   const servers = serverData?.servers ?? [];
-  const users = userData?.users ?? [];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
@@ -74,7 +73,10 @@ async function Dashboard() {
           </p>
         </div>
         {user.role === "admin" && (
-          <CreateServerMenu currentUser={user} users={users} />
+          <Link href="/create" className={buttonVariants()}>
+            <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+            Create server
+          </Link>
         )}
       </div>
 
