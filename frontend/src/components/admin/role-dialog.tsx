@@ -1,10 +1,20 @@
 "use client";
 
-import { LoaderCircleIcon, Shield01Icon } from "@hugeicons/core-free-icons";
+import { LoaderCircleIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -13,143 +23,182 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { apiFetch } from "@/lib/api";
+import { apiRequest, causeMessage } from "@/lib/client-api";
 import type { User } from "@/lib/types";
 
 type Role = "user" | "admin";
 
-type RoleDialogProps = {
-  open: boolean;
-  user?: User;
-  currentUser: User;
-  adminCount: number;
-  onClose: () => void;
-  onOpenChange: (open: boolean) => void;
-};
+const roleOptions: Array<{ value: Role; label: string; description: string }> =
+  [
+    {
+      value: "user",
+      label: "User",
+      description: "Uses the servers they own or were added to.",
+    },
+    {
+      value: "admin",
+      label: "Admin",
+      description:
+        "Manages users, collections, services and every server on the panel.",
+    },
+  ];
 
-const roleOptions: Array<{ value: Role; label: string }> = [
-  { value: "user", label: "User" },
-  { value: "admin", label: "Admin" },
-];
-
+/** Promote or demote one account. `user === null` keeps the dialog closed. */
 export function RoleDialog({
-  open,
   user,
   currentUser,
   adminCount,
   onClose,
-  onOpenChange,
-}: RoleDialogProps) {
+}: {
+  user: User | null;
+  currentUser: User;
+  adminCount: number;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={user !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        {user && (
+          <RoleForm
+            key={user.id}
+            user={user}
+            currentUser={currentUser}
+            adminCount={adminCount}
+            onDone={onClose}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RoleForm({
+  user,
+  currentUser,
+  adminCount,
+  onDone,
+}: {
+  user: User;
+  currentUser: User;
+  adminCount: number;
+  onDone: () => void;
+}) {
+  const router = useRouter();
+  const currentRole: Role = user.role === "admin" ? "admin" : "user";
+  const [role, setRole] = useState<Role>(currentRole);
   const [pending, setPending] = useState(false);
-  const [role, setRole] = useState<Role>(user?.role === "admin" ? "admin" : "user");
 
-  if (!user) return null;
+  const isSelf = user.id === currentUser.id;
+  const isLastAdmin = currentRole === "admin" && adminCount <= 1;
+  const locked = isSelf || isLastAdmin;
+  const demoting = currentRole === "admin" && role === "user";
+  const name = user.display_name || user.username;
 
-  const cannotEditSelf = user.id === currentUser.id;
-  const isLastAdmin = user.role === "admin" && adminCount <= 1;
-
-  function handleOpenChange(nextOpen: boolean) {
-    onOpenChange(nextOpen);
-    if (nextOpen) {
-      setRole(user.role === "admin" ? "admin" : "user");
+  async function save() {
+    if (role === currentRole) {
+      onDone();
+      return;
     }
-  }
-
-  async function handleSubmit() {
-    if (!role) return;
     setPending(true);
     try {
-      const response = await apiFetch<User>(`/v0/admin/users/${user.id}/role`, {
+      await apiRequest<User>(`/v0/admin/users/${user.id}/role`, {
         method: "PATCH",
         body: { role },
+        fallbackError: "Could not change the role.",
       });
-      if (response === null) {
-        toast.error("Could not change the role. Try again.");
-        return;
-      }
-      toast.success("Role updated");
-      onClose();
-    } catch (cause) {
-      toast.error(
-        cause instanceof Error ? cause.message : "Could not change the role.",
+      toast.success(
+        role === "admin" ? `${name} is now an admin` : `${name} is now a user`,
       );
-    } finally {
+      onDone();
+      router.refresh();
+    } catch (cause) {
+      toast.error(causeMessage(cause, "Could not change the role."));
       setPending(false);
     }
   }
 
   return (
-    <DialogContent className="sm:max-w-sm">
+    <form
+      className="grid gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
       <DialogHeader>
         <DialogTitle>Change role</DialogTitle>
         <DialogDescription>
-          Set the global role for <b>{user.display_name || user.username}</b>
-          (@{user.username}).
+          Set the panel-wide role for {name} (@{user.username}).
         </DialogDescription>
       </DialogHeader>
 
-      <div className="grid gap-3 p-4">
-        <div className="grid gap-2">
-          <Label htmlFor="role-dialog-role">New role</Label>
-          <Select
-            value={role}
-            onValueChange={(value) => {
-              if (value === "user" || value === "admin") setRole(value);
-            }}
-            disabled={pending || cannotEditSelf || isLastAdmin}
-          >
-            <SelectTrigger id="role-dialog-role" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {roleOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {cannotEditSelf && (
-            <p className="text-xs text-muted-foreground">
-              You cannot change your own role.
-            </p>
-          )}
-          {isLastAdmin && (
-            <p className="text-xs text-muted-foreground">
-              At least one administrator must remain.
-            </p>
-          )}
-        </div>
-
-        <p className="text-xs text-muted-foreground">
-          Demoting an administrator signs them out of every session immediately.
-        </p>
-
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-2 rounded-md border border-input bg-transparent px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={pending || cannotEditSelf || isLastAdmin}
-            className="inline-flex items-center gap-2 rounded-md border bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
-          >
-            {pending && (
-              <HugeiconsIcon
-                icon={LoaderCircleIcon}
-                className="animate-spin"
-                data-icon="inline-start"
-              />
-            )}
-            Save role
-          </button>
-        </div>
+      <div className="grid gap-2">
+        <Label htmlFor="role-dialog-role">Role</Label>
+        <Select
+          items={roleOptions}
+          value={role}
+          disabled={pending || locked}
+          onValueChange={(value) => {
+            if (value === "user" || value === "admin") setRole(value);
+          }}
+        >
+          <SelectTrigger id="role-dialog-role" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {roleOptions.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                <span className="flex flex-col">
+                  <span>{option.label}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {option.description}
+                  </span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {isSelf ? (
+          <p className="text-xs text-muted-foreground">
+            You cannot change your own role.
+          </p>
+        ) : isLastAdmin ? (
+          <p className="text-xs text-muted-foreground">
+            This is the only administrator. Promote someone else first.
+          </p>
+        ) : null}
       </div>
-    </DialogContent>
+
+      {demoting && (
+        <p
+          role="alert"
+          className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {name} loses admin access and is signed out of every session
+          immediately.
+        </p>
+      )}
+
+      <DialogFooter>
+        <DialogClose render={<Button variant="outline" disabled={pending} />}>
+          Cancel
+        </DialogClose>
+        <Button type="submit" disabled={pending || locked}>
+          {pending && (
+            <HugeiconsIcon
+              icon={LoaderCircleIcon}
+              className="animate-spin"
+              data-icon="inline-start"
+            />
+          )}
+          Save role
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

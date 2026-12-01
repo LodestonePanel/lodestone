@@ -5,6 +5,7 @@ import {
   ChevronLeftIcon,
   ContainerIcon,
   FileCodeIcon,
+  Layers01Icon,
   LoaderCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
@@ -20,17 +21,22 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { serviceSummary } from "@/lib/services";
 import { softwareOptions } from "@/lib/software";
 import type {
   ApiErrorBody,
   PortSuggestion,
   ServerResponse,
   ServerSoftware,
+  ServiceDefinition,
   User,
   UserSummary,
 } from "@/lib/types";
@@ -46,6 +52,24 @@ const MIN_PIDS = 64;
 const MAX_PIDS = 4096;
 
 export type CreateMode = "minecraft" | "docker" | "blank";
+
+/** A collection and its (valid) services, offered as server templates. */
+export type TemplateGroup = {
+  id: number;
+  name: string;
+  services: ServiceDefinition[];
+};
+
+const NO_TEMPLATE = "none";
+
+/** Select values must be unique, but a service can sit in several collections. */
+function templateValue(groupId: number, key: string) {
+  return `${groupId}/${key}`;
+}
+
+function limitText(value: number) {
+  return value > 0 ? String(value) : "";
+}
 
 const modes: Array<{
   mode: CreateMode;
@@ -162,12 +186,15 @@ function LimitField({
 export function CreateServerForm({
   currentUser,
   users,
+  templates,
 }: {
   currentUser: User;
   users: UserSummary[];
+  templates: TemplateGroup[];
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<CreateMode>("minecraft");
+  const [templateChoice, setTemplateChoice] = useState(NO_TEMPLATE);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [ownerId, setOwnerId] = useState(String(currentUser.id));
@@ -199,6 +226,39 @@ export function CreateServerForm({
   const parsedCpu = parseOptionalInt(cpuCores, MIN_CPU, MAX_CPU);
   const parsedPids = parseOptionalInt(pidsLimit, MIN_PIDS, MAX_PIDS);
   const text = copy[mode];
+
+  const templateItems: Array<{
+    value: string;
+    label: string;
+    service: ServiceDefinition | null;
+  }> = [
+    { value: NO_TEMPLATE, label: "No template", service: null },
+    ...templates.flatMap((group) =>
+      group.services.map((service) => ({
+        value: templateValue(group.id, service.key),
+        label: `${service.name} (${group.name})`,
+        service,
+      })),
+    ),
+  ];
+  const template =
+    templateItems.find((item) => item.value === templateChoice)?.service ??
+    null;
+
+  /** Fill the form from a template; the API applies the template's settings. */
+  function chooseTemplate(value: string) {
+    setTemplateChoice(value);
+    setError(null);
+    const service = templateItems.find((item) => item.value === value)?.service;
+    if (!service) return;
+    setMode(service.kind);
+    if (service.software) setSoftware(service.software);
+    setImage(service.image);
+    setMemoryMb(limitText(service.resources.memoryMb));
+    setCpuCores(limitText(service.resources.cpuCores));
+    setPidsLimit(limitText(service.resources.pidsLimit));
+    if (!description.trim()) setDescription(service.description);
+  }
 
   useEffect(() => {
     const suggestPort = async () => {
@@ -250,9 +310,18 @@ export function CreateServerForm({
             ? { port: parsedPort }
             : {}),
           accept_eula: mode === "minecraft" ? acceptEula : true,
-          ...(parsedMemory !== null ? { memoryMb: parsedMemory } : {}),
-          ...(parsedCpu !== null ? { cpuCores: parsedCpu } : {}),
-          ...(parsedPids !== null ? { pidsLimit: parsedPids } : {}),
+          // With a template, an empty field means the runtime default (0)
+          // rather than the template's limit, matching the field hint.
+          ...(parsedMemory !== null || template
+            ? { memoryMb: parsedMemory ?? 0 }
+            : {}),
+          ...(parsedCpu !== null || template
+            ? { cpuCores: parsedCpu ?? 0 }
+            : {}),
+          ...(parsedPids !== null || template
+            ? { pidsLimit: parsedPids ?? 0 }
+            : {}),
+          ...(template ? { service: template.key } : {}),
         }),
       });
 
@@ -301,6 +370,93 @@ export function CreateServerForm({
       </p>
 
       <form method="post" onSubmit={handleSubmit} className="mt-8 grid gap-5">
+        {templates.length > 0 && (
+          <section className="grid gap-4 rounded-xl border bg-card p-4 shadow-xs sm:p-5">
+            <div>
+              <h2 className="flex items-center gap-2 font-medium">
+                <HugeiconsIcon
+                  icon={Layers01Icon}
+                  className="size-4 text-[var(--granite-clay)]"
+                />
+                Start from a template
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Services from your collections. A template sets the workload,
+                image and environment; you can still adjust name, port, owner
+                and limits.
+              </p>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="server-template">Template</Label>
+              <Select
+                items={templateItems}
+                value={templateChoice}
+                onValueChange={(value) => {
+                  if (value !== null) chooseTemplate(value);
+                }}
+              >
+                <SelectTrigger id="server-template" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_TEMPLATE}>No template</SelectItem>
+                  {templates.map((group) => (
+                    <SelectGroup key={group.id}>
+                      <SelectSeparator />
+                      <SelectLabel>{group.name}</SelectLabel>
+                      {group.services.map((service) => (
+                        <SelectItem
+                          key={service.key}
+                          value={templateValue(group.id, service.key)}
+                        >
+                          <span className="flex flex-col">
+                            <span>{service.name}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {serviceSummary(service)}
+                            </span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {template && (
+              <div className="grid gap-2 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
+                <p>
+                  <span className="font-medium text-foreground">
+                    {template.name}
+                  </span>{" "}
+                  · {serviceSummary(template)}
+                </p>
+                {template.description && <p>{template.description}</p>}
+                {template.startupCommand && (
+                  <p className="break-all">
+                    Startup:{" "}
+                    <code className="font-mono text-foreground">
+                      {template.startupCommand}
+                    </code>
+                  </p>
+                )}
+                {Object.keys(template.env).length > 0 && (
+                  <p className="break-all">
+                    Environment:{" "}
+                    {Object.entries(template.env).map(([key, value], index) => (
+                      <span key={key}>
+                        {index > 0 && ", "}
+                        <code className="font-mono text-foreground">
+                          {key}={value}
+                        </code>
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
         <section className="grid gap-4 rounded-xl border bg-card p-4 shadow-xs sm:p-5">
           <div>
             <h2 className="font-medium">What are you creating?</h2>
@@ -318,6 +474,10 @@ export function CreateServerForm({
                 onClick={() => {
                   setMode(option);
                   setError(null);
+                  // Picking a workload by hand leaves the template behind.
+                  if (template && template.kind !== option) {
+                    setTemplateChoice(NO_TEMPLATE);
+                  }
                 }}
                 className={cn(
                   "relative h-auto flex-col items-center gap-2 rounded-xl p-4 text-left",
@@ -413,6 +573,7 @@ export function CreateServerForm({
               <Select
                 items={softwareOptions}
                 value={software}
+                disabled={template !== null}
                 onValueChange={(value) => {
                   if (value !== null) setSoftware(value);
                 }}
@@ -433,6 +594,11 @@ export function CreateServerForm({
                   ))}
                 </SelectContent>
               </Select>
+              {template && (
+                <p className="text-xs text-muted-foreground">
+                  Set by the {template.name} template.
+                </p>
+              )}
             </div>
           )}
 
@@ -450,12 +616,14 @@ export function CreateServerForm({
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="docker.io/library/nginx:latest"
+                disabled={template !== null}
                 value={image}
                 onChange={(event) => setImage(event.target.value)}
               />
               <p className="text-xs text-muted-foreground">
+                {template ? `Set by the ${template.name} template. ` : ""}
                 The image is pulled when the service is created. The panel
-                publishes it on the chosen host port.
+                publishes the chosen host port to container port 25565.
               </p>
             </div>
           )}

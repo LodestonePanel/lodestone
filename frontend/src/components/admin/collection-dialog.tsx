@@ -2,9 +2,15 @@
 
 import { LoaderCircleIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
+import { RequiredMark } from "@/components/required-mark";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
+  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -14,140 +20,245 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { apiFetch } from "@/lib/api";
-import type { Collection } from "@/lib/types";
+import { apiRequest, causeMessage } from "@/lib/client-api";
+import { serviceSummary } from "@/lib/services";
+import type { Collection, ServiceDefinition } from "@/lib/types";
 
-type CollectionDialogProps = {
-  open: boolean;
-  collection?: Collection;
-  onSave: () => void;
-  onOpenChange: (open: boolean) => void;
-};
+const MAX_NAME = 100;
+const MAX_DESCRIPTION = 500;
 
+/**
+ * Create a collection (`collection === null`) or edit an existing one: name,
+ * description and which service definitions it groups.
+ */
 export function CollectionDialog({
   open,
   collection,
-  onSave,
-  onOpenChange,
-}: CollectionDialogProps) {
-  const [pending, setPending] = useState(false);
+  services,
+  onClose,
+}: {
+  open: boolean;
+  collection: Collection | null;
+  services: ServiceDefinition[];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        {open && (
+          <CollectionForm
+            key={collection?.id ?? "new"}
+            collection={collection}
+            services={services}
+            onDone={onClose}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CollectionForm({
+  collection,
+  services,
+  onDone,
+}: {
+  collection: Collection | null;
+  services: ServiceDefinition[];
+  onDone: () => void;
+}) {
+  const router = useRouter();
+  const available = new Set(services.map((service) => service.key));
+  const unavailable = (collection?.services ?? []).filter(
+    (key) => !available.has(key),
+  );
   const [name, setName] = useState(collection?.name ?? "");
   const [description, setDescription] = useState(collection?.description ?? "");
+  const [selected, setSelected] = useState<Set<string>>(
+    () =>
+      new Set((collection?.services ?? []).filter((key) => available.has(key))),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
-  function handleOpenChange(nextOpen: boolean) {
-    onOpenChange(nextOpen);
-    if (nextOpen) {
-      setName(collection?.name ?? "");
-      setDescription(collection?.description ?? "");
-    }
+  function toggle(key: string, checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   }
 
-  async function handleSubmit() {
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      toast.error("Give the collection a name.");
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError("Give the collection a name.");
       return;
     }
-    if (trimmedName.length > 100) {
-      toast.error("The collection name is too long.");
+    if (trimmed.length > MAX_NAME) {
+      setError(`Names can be at most ${MAX_NAME} characters.`);
       return;
     }
-    if (description.length > 500) {
-      toast.error("The description is too long.");
+    if (description.trim().length > MAX_DESCRIPTION) {
+      setError(`Descriptions can be at most ${MAX_DESCRIPTION} characters.`);
       return;
     }
 
+    setError(null);
     setPending(true);
+    const body = {
+      name: trimmed,
+      description: description.trim(),
+      services: [...selected],
+    };
     try {
       if (collection) {
-        await apiFetch<null>(`/v0/admin/collections/${collection.id}`, {
+        await apiRequest<Collection>(`/v0/admin/collections/${collection.id}`, {
           method: "PATCH",
-          body: { name: trimmedName, description },
+          body,
+          fallbackError: "Could not save the collection.",
         });
+        toast.success("Collection saved");
       } else {
-        await apiFetch<null>("/v0/admin/collections", {
+        await apiRequest<Collection>("/v0/admin/collections", {
           method: "POST",
-          body: { name: trimmedName, description },
+          body,
+          fallbackError: "Could not create the collection.",
         });
+        toast.success("Collection created");
       }
-      toast.success(collection ? "Collection updated" : "Collection created");
-      onSave();
+      onDone();
+      router.refresh();
     } catch (cause) {
-      toast.error(
-        cause instanceof Error
-          ? cause.message
-          : collection
-            ? "Could not update the collection."
-            : "Could not create the collection.",
-      );
-    } finally {
+      setError(causeMessage(cause, "Could not save the collection."));
       setPending(false);
     }
   }
 
   return (
-    <DialogContent className="sm:max-w-md">
+    <form onSubmit={handleSubmit} noValidate className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          {collection ? "Edit collection" : "Create collection"}
+          {collection ? "Edit collection" : "New collection"}
         </DialogTitle>
         <DialogDescription>
-          Group service definitions together so they are offered at server
-          creation time.
+          Collections group service templates. They are offered together when an
+          admin creates a server.
         </DialogDescription>
       </DialogHeader>
 
-      <form onSubmit={(event) => event.preventDefault()} className="grid gap-3 p-4">
-        <div className="grid gap-2">
-          <Label htmlFor="collection-dialog-name">Name</Label>
-          <Input
-            id="collection-dialog-name"
-            required
-            maxLength={100}
-            disabled={pending}
-            placeholder="e.g. Minecraft templates"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
+      <div className="grid gap-2">
+        <Label htmlFor="collection-name">
+          Name
+          <RequiredMark />
+        </Label>
+        <Input
+          id="collection-name"
+          required
+          maxLength={MAX_NAME}
+          autoComplete="off"
+          disabled={pending}
+          placeholder="Minecraft"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          aria-invalid={(error !== null && !name.trim()) || undefined}
+        />
+      </div>
 
-        <div className="grid gap-2">
-          <Label htmlFor="collection-dialog-description">Description</Label>
-          <Textarea
-            id="collection-dialog-description"
-            disabled={pending}
-            placeholder="What kinds of services belong here?"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            className="h-24"
-          />
-        </div>
+      <div className="grid gap-2">
+        <Label htmlFor="collection-description">Description</Label>
+        <Textarea
+          id="collection-description"
+          maxLength={MAX_DESCRIPTION}
+          disabled={pending}
+          placeholder="What kind of services belong here?"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          rows={2}
+        />
+      </div>
 
-        <DialogFooter>
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            className="ml-auto inline-flex items-center gap-2 rounded-md border border-input bg-transparent px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={pending}
-            className="inline-flex items-center gap-2 rounded-md border bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
-          >
-            {pending && (
-              <HugeiconsIcon
-                icon={LoaderCircleIcon}
-                className="animate-spin"
-                data-icon="inline-start"
-              />
-            )}
-            {collection ? "Save changes" : "Create collection"}
-          </button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
+      <fieldset className="grid gap-2" disabled={pending}>
+        <legend className="mb-2 text-sm font-medium">
+          Services{" "}
+          <span className="font-normal text-muted-foreground">
+            ({selected.size} selected)
+          </span>
+        </legend>
+        {services.length === 0 ? (
+          <p className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+            No valid service definitions yet. Add one under Services first.
+          </p>
+        ) : (
+          <div className="grid max-h-64 gap-1.5 overflow-y-auto pr-1">
+            {services.map((service) => (
+              <Label
+                key={service.key}
+                className="items-start gap-3 rounded-lg border px-3 py-2.5 font-normal transition-colors has-data-checked:border-[var(--granite-clay)]/40 has-data-checked:bg-[var(--granite-clay)]/5"
+              >
+                <Checkbox
+                  checked={selected.has(service.key)}
+                  onCheckedChange={(checked) =>
+                    toggle(service.key, checked === true)
+                  }
+                  className="mt-0.5"
+                />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="truncate font-medium">{service.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {serviceSummary(service)} ·{" "}
+                    <code className="font-mono">{service.key}</code>
+                  </span>
+                </span>
+              </Label>
+            ))}
+          </div>
+        )}
+        {unavailable.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Missing or invalid definitions are dropped when you save:{" "}
+            {unavailable.map((key, index) => (
+              <span key={key}>
+                {index > 0 && ", "}
+                <code className="font-mono">{key}</code>
+              </span>
+            ))}
+          </p>
+        )}
+      </fieldset>
+
+      {error && (
+        <p
+          role="alert"
+          aria-live="polite"
+          className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
+
+      <DialogFooter>
+        <DialogClose render={<Button variant="outline" disabled={pending} />}>
+          Cancel
+        </DialogClose>
+        <Button type="submit" disabled={pending}>
+          {pending && (
+            <HugeiconsIcon
+              icon={LoaderCircleIcon}
+              className="animate-spin"
+              data-icon="inline-start"
+            />
+          )}
+          {collection ? "Save collection" : "Create collection"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

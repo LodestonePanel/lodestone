@@ -182,26 +182,46 @@ export type ActivityResponse = {
   events: ActivityEvent[];
 };
 
-/** A service definition ("egg") loaded from a TOML file under `services/`. */
+/** Resource limits of a service template; 0 means the runtime default. */
 export type ServiceResources = {
-  /** Memory limit in MiB; 0 means the runtime default. */
   memoryMb: number;
-  /** CPU limit in cores; 0 means the runtime default. */
   cpuCores: number;
-  /** Process limit; 0 means the runtime default. */
   pidsLimit: number;
 };
 
+/** A service definition ("egg") loaded from a TOML file under `services/`. */
 export type ServiceDefinition = {
+  /** File stem of the TOML file, e.g. `minecraft-paper`. */
   key: string;
   name: string;
   description: string;
-  kind: "minecraft" | "docker" | "blank";
-  software: string;
+  kind: ServerKind;
+  /** Only set for `minecraft` services. */
+  software: ServerSoftware | null;
+  /** Only set for `docker` services. */
   image: string;
+  /** Only used by `docker` services; run with `sh -c`. */
   startupCommand: string;
   resources: ServiceResources;
   env: Record<string, string>;
+};
+
+/** A TOML file on disk that fails to parse or validate. */
+export type InvalidService = {
+  key: string;
+  error: string;
+};
+
+export type ServicesResponse = {
+  services: ServiceDefinition[];
+  invalid: InvalidService[];
+};
+
+export type ServiceSourceResponse = {
+  key: string;
+  source: string;
+  service?: ServiceDefinition;
+  error?: string;
 };
 
 /** An administrator-managed group of service definitions. */
@@ -211,28 +231,10 @@ export type Collection = {
   description: string;
   createdBy: number;
   createdAt: number;
-  serviceCount: number;
-};
-
-export type CollectionDetail = {
-  collection: Collection;
+  /** Member service keys; a key may name a file that no longer exists. */
   services: string[];
 };
 
 export type CollectionsResponse = {
   collections: Collection[];
-};
-
-export type CollectionCreateInput = {
-  name: string;
-  description?: string;
-};
-
-export type CollectionUpdateInput = {
-  name: string;
-  description: string;
-};
-
-export type CollectionServiceInput = {
-  serviceId: string;
 };

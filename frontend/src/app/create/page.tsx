@@ -1,12 +1,19 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { CreateServerForm } from "@/components/create-server-form";
+import {
+  CreateServerForm,
+  type TemplateGroup,
+} from "@/components/create-server-form";
 import { PanelShell } from "@/components/panel-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
-import type { UsersResponse } from "@/lib/types";
+import type {
+  CollectionsResponse,
+  ServicesResponse,
+  UsersResponse,
+} from "@/lib/types";
 
 export const metadata: Metadata = { title: "Create a service" };
 
@@ -40,8 +47,30 @@ async function Create() {
   if (!user) redirect("/login");
   if (user.role !== "admin") redirect("/dashboard");
 
-  const userData = await apiGet<UsersResponse>("/v0/users");
+  const [userData, collectionData, serviceData] = await Promise.all([
+    apiGet<UsersResponse>("/v0/users"),
+    apiGet<CollectionsResponse>("/v0/admin/collections"),
+    apiGet<ServicesResponse>("/v0/admin/services"),
+  ]);
   const users = userData?.users ?? [];
 
-  return <CreateServerForm currentUser={user} users={users} />;
+  // Collections become template groups; members whose definition is missing
+  // or invalid are left out, and empty groups are not offered.
+  const services = new Map(
+    (serviceData?.services ?? []).map((service) => [service.key, service]),
+  );
+  const templates: TemplateGroup[] = (collectionData?.collections ?? [])
+    .map((collection) => ({
+      id: collection.id,
+      name: collection.name,
+      services: collection.services.flatMap((key) => {
+        const service = services.get(key);
+        return service ? [service] : [];
+      }),
+    }))
+    .filter((group) => group.services.length > 0);
+
+  return (
+    <CreateServerForm currentUser={user} users={users} templates={templates} />
+  );
 }

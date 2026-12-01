@@ -12,6 +12,8 @@ Notes reflect the code at commit `0655614`: API `/v0`, single-node Rust/axum + P
 Reference for what is already done — new work should not re-do these.
 
 - [x] **RBAC and admin dashboard.** First signup becomes `admin`, later signups are `user`; `/admin?tab=users|servers`; roles chosen when an admin creates an account. (`backend/src/auth.rs`, `admin.rs`, `frontend/src/components/admin-dashboard.tsx`)
+- [x] **Role management.** Admins promote/demote and delete accounts from the Users tab via guarded `PATCH /v0/admin/users/{id}/role` and `DELETE /v0/admin/users/{id}`: never your own account, never the last admin, sessions revoked on demotion, created-by records handed to the acting admin, and every change written to the `admin_audit` table. (`backend/src/admin.rs`, `audit.rs`, `frontend/src/components/admin/users-panel.tsx`)
+- [x] **Collections and TOML service templates.** `/admin?tab=collections` manages collections of services; services are validated TOML files under `backend/services/` (kind, software, image, startup command, resources, env) editable in the panel, and `/create` can start from a template (`service` key on `POST /v0/servers`). (`backend/src/services.rs`, `collections.rs`, `frontend/src/components/admin/collections-panel.tsx`)
 - [x] **Single-use invite links.** Admin-generated `/invite/<token>` links, SHA-256 hashed, 7-day expiry, session set on accept, then `/setup` asks only for details that are actually missing. (`backend/src/invites.rs`, `migrations/0016_invites.sql`, `frontend/src/components/setup-flow.tsx`)
 - [x] **Admin-only server creation with limits.** Full-page `/create` form; RAM 128–16384 MiB, CPU 1–32, PIDs 64–4096 (`0` = runtime default), validated on both sides and applied as Podman `--memory` / `--cpus` / `--pids-limit`. (`create-server-form.tsx`, `servers.rs`, `containers.rs`)
 - [x] **Plugin management.** Modrinth + Spiget search with loader/version filtering, install, uninstall, manifest sync, and detection of JARs found on disk. (`backend/src/plugins.rs`, `frontend/src/components/plugins/`)
@@ -30,8 +32,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 
 ### Roles and administration
 
-- [ ] **P0 Role management UI.** The admin Users tab shows roles read-only; there is no promote/demote or delete-user endpoint. Add guarded `PATCH /v0/admin/users/{id}/role` and `DELETE /v0/admin/users/{id}` with invariants: never demote or delete the last admin, never edit your own role, revoke sessions on demotion, and audit the change. (`backend/src/admin.rs`, `frontend/src/components/admin-dashboard.tsx`)
-- [ ] **P1 Fill out the admin dashboard.** Only Users and Servers tabs exist. Add Settings (registration mode, maintenance mode, `ALLOWED_IMAGE_PREFIXES`, port base), Activity/Audit log, and runtime health (DB, Podman, S3).
+- [ ] **P1 Fill out the admin dashboard.** Users, Servers and Collections tabs exist. Add Settings (registration mode, maintenance mode, `ALLOWED_IMAGE_PREFIXES`, port base), Activity/Audit log (a viewer for the `admin_audit` table), and runtime health (DB, Podman, S3).
 - [~] **P1 Admin-created servers on behalf of users.** `POST /v0/servers` is admin-only and the create form has an owner dropdown, but there is no explicit "create for" flow and the activity log does not record actor separately from owner.
 - [ ] **P1 Registration controls.** Invite links exist, but there is no admin setting for open / closed / invite-only registration, no email-domain allowlist, and no per-user server quota enforced before provisioning.
 - [ ] **P1 Invite lifecycle management.** Links cannot be listed or revoked, and there is no resend or usage history — only a 7-day expiry and single-use consumption. (`backend/src/invites.rs`)
@@ -41,7 +42,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 
 ### Pterodactyl concepts
 
-- [ ] **P1 Nests and eggs (service templates).** The create form still offers fixed Minecraft / Docker / Blank modes. Introduce versioned eggs with image, startup command, install script, and editable variables.
+- [~] **P1 Nests and eggs (service templates).** TOML services grouped into collections exist (see Recently shipped). Still missing: versioning, install scripts, user-editable variables with validation, and remembering which template a server was created from.
 - [ ] **P1 Allocations (IP:port pools).** Ports are auto-assigned from one `MC_PORT_BASE`. Add an allocations table with IP + port ranges, assignment/unassignment, and unique-per-node enforcement.
 - [ ] **P2 Nodes and a Wings-style daemon.** The API shells out to Podman on one host. Define a node model and authenticated agent for remote machines, node health, and server transfer.
 - [ ] **P1 Schedules / tasks.** Cron-like per-server tasks: backups, restarts, console commands, power actions, with run history and failure notifications.
