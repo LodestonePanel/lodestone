@@ -1,5 +1,8 @@
 "use client";
 
+// Do not import this module statically from other components: Monaco needs
+// `window` at module evaluation. Use `@/components/lazy-code-editor` instead.
+
 import Editor from "@monaco-editor/react";
 import type * as MonacoNS from "monaco-editor";
 import {

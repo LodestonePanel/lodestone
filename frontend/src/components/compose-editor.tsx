@@ -8,7 +8,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CodeEditor } from "@/components/code-editor";
+import { CodeEditor } from "@/components/lazy-code-editor";
 import { Button } from "@/components/ui/button";
 import { errorMessage, filesUrl } from "@/lib/files";
 import type { FileContentResponse } from "@/lib/types";

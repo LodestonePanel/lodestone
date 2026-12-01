@@ -5,10 +5,10 @@ import {
   TriangleAlertIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { CodeEditor } from "@/components/lazy-code-editor";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,23 +25,6 @@ import { Label } from "@/components/ui/label";
 import { apiRequest, causeMessage } from "@/lib/client-api";
 import { SERVICE_TEMPLATE } from "@/lib/services";
 import type { ServiceDefinition, ServiceSourceResponse } from "@/lib/types";
-
-// Monaco touches `window` when its module is evaluated, so the editor must
-// never be part of the server render of the admin page.
-const CodeEditor = dynamic(
-  () => import("@/components/code-editor").then((mod) => mod.CodeEditor),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="grid h-full place-items-center text-sm text-muted-foreground">
-        <HugeiconsIcon
-          icon={LoaderCircleIcon}
-          className="size-5 animate-spin motion-reduce:animate-none"
-        />
-      </div>
-    ),
-  },
-);
 
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 

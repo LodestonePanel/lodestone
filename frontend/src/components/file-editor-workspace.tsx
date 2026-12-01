@@ -10,9 +10,9 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type KeyboardEvent, useCallback, useEffect, useRef } from "react";
-import { CodeEditor } from "@/components/code-editor";
 import { useFileEditor } from "@/components/file-editor-provider";
 import { FileTree } from "@/components/file-tree";
+import { CodeEditor } from "@/components/lazy-code-editor";
 import { Button } from "@/components/ui/button";
 import { fileName } from "@/lib/editor";
 import { cn } from "@/lib/utils";
