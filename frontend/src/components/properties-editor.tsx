@@ -59,6 +59,68 @@ const knownFields: KnownField[] = [
     options: ["survival", "creative", "adventure", "spectator"],
   },
   {
+    key: "hardcore",
+    label: "Hardcore",
+    kind: "select",
+    options: ["true", "false"],
+    hint: "Permanent death — the world is deleted when you die.",
+  },
+  {
+    key: "level-seed",
+    label: "Level seed",
+    kind: "text",
+    hint: "Leave empty for a randomly generated world.",
+  },
+  {
+    key: "level-type",
+    label: "World type",
+    kind: "select",
+    options: [
+      "minecraft:normal",
+      "minecraft:flat",
+      "minecraft:large_biomes",
+      "minecraft:amplified",
+    ],
+  },
+  {
+    key: "level-name",
+    label: "World name",
+    kind: "text",
+  },
+  {
+    key: "allow-nether",
+    label: "Allow Nether",
+    kind: "select",
+    options: ["true", "false"],
+  },
+  {
+    key: "generate-structures",
+    label: "Generate structures",
+    kind: "select",
+    options: ["true", "false"],
+  },
+  {
+    key: "spawn-protection",
+    label: "Spawn protection radius",
+    kind: "number",
+  },
+  {
+    key: "spawn-monsters",
+    label: "Spawn monsters",
+    kind: "select",
+    options: ["true", "false"],
+  },
+  {
+    key: "view-distance",
+    label: "View distance",
+    kind: "number",
+  },
+  {
+    key: "simulation-distance",
+    label: "Simulation distance",
+    kind: "number",
+  },
+  {
     key: "allow-flight",
     label: "Allow flight",
     kind: "select",
@@ -71,8 +133,23 @@ const knownFields: KnownField[] = [
     options: ["true", "false"],
   },
   { key: "pvp", label: "PvP", kind: "select", options: ["true", "false"] },
-  { key: "view-distance", label: "View distance", kind: "number" },
-  { key: "level-name", label: "World name", kind: "text" },
+  {
+    key: "enable-command-block",
+    label: "Command blocks",
+    kind: "select",
+    options: ["true", "false"],
+  },
+  {
+    key: "enforce-whitelist",
+    label: "Enforce whitelist",
+    kind: "select",
+    options: ["true", "false"],
+  },
+  {
+    key: "max-tick-time",
+    label: "Max tick time (ms)",
+    kind: "number",
+  },
 ];
 
 const defaultValues: Record<string, string> = {
@@ -80,11 +157,22 @@ const defaultValues: Record<string, string> = {
   "max-players": "20",
   difficulty: "easy",
   gamemode: "survival",
+  hardcore: "false",
+  "level-seed": "",
+  "level-type": "minecraft:normal",
+  "level-name": "world",
+  "allow-nether": "true",
+  "generate-structures": "true",
+  "spawn-protection": "16",
+  "spawn-monsters": "true",
+  "view-distance": "10",
+  "simulation-distance": "10",
   "allow-flight": "false",
   "online-mode": "true",
   pvp: "true",
-  "view-distance": "10",
-  "level-name": "world",
+  "enable-command-block": "false",
+  "enforce-whitelist": "false",
+  "max-tick-time": "60000",
 };
 
 const defaultRows: Array<Pick<Row, "key" | "value">> = Object.entries(

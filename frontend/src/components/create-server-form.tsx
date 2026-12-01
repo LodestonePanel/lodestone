@@ -320,13 +320,25 @@ export function CreateServerForm({
                   setError(null);
                 }}
                 className={cn(
-                  "h-auto flex-col items-center gap-2 rounded-xl p-4 text-left",
+                  "relative h-auto flex-col items-center gap-2 rounded-xl p-4 text-left",
                   mode === option
-                    ? "border-primary bg-primary/5"
+                    ? "border-[var(--granite-clay)] bg-[var(--granite-clay)]/5 ring-1 ring-[var(--granite-clay)]/25"
                     : "hover:border-foreground/20",
                 )}
               >
-                <span className="grid size-10 place-items-center rounded-lg bg-muted/50 text-muted-foreground">
+                {mode === option && (
+                  <span
+                    aria-hidden
+                    className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-[var(--granite-clay)]"
+                  />
+                )}
+                <span
+                  className={cn(
+                    "grid size-10 place-items-center rounded-lg bg-muted/50 text-muted-foreground",
+                    mode === option &&
+                      "bg-[var(--granite-clay)]/10 text-[var(--granite-clay)]",
+                  )}
+                >
                   <HugeiconsIcon icon={Icon} className="size-5" />
                 </span>
                 <span className="font-medium">{label}</span>
