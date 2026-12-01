@@ -437,6 +437,74 @@ pub async fn require_any_permission(
     Ok(user)
 }
 
+/// Setting that records that the panel has its first administrator.
+const FIRST_ADMIN_SETTING: &str = "setup.first_admin";
+
+/// Insert a self-registered account. The very first account gets the
+/// built-in admin role, every later one the default `user` role.
+///
+/// "First" is decided atomically: the account is created with the `user`
+/// role, then the same transaction tries to claim the `setup.first_admin`
+/// row in `panel_settings` with `ON CONFLICT DO NOTHING`. Its primary key
+/// lets exactly one transaction ever insert it; concurrent sign-ups wait for
+/// that transaction (PostgreSQL blocks on the conflicting key, SQLite on its
+/// single writer) and then insert nothing. Counting accounts instead would
+/// let two simultaneous first sign-ups both see zero and both become admin.
+async fn create_account(
+    db: &Db,
+    email: &str,
+    username: &str,
+    password_hash: &str,
+) -> Result<i64, ApiError> {
+    let failed = || internal("Could not create the account.");
+    let mut tx = db.begin().await.map_err(|_| failed())?;
+    let user_id = match sqlx::query_scalar::<_, i64>(
+        "INSERT INTO users (email, username, display_name, password_hash, role_id)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id",
+    )
+    .bind(email)
+    .bind(username)
+    .bind(username)
+    .bind(password_hash)
+    .bind(roles::USER_ROLE_ID)
+    .fetch_one(&mut *tx)
+    .await
+    {
+        Ok(id) => id,
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+            return Err(bad_request(
+                "That email address or username is already registered.",
+            ));
+        }
+        Err(_) => return Err(failed()),
+    };
+
+    let claimed = sqlx::query(
+        "INSERT INTO panel_settings (key, value, updated_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (key) DO NOTHING",
+    )
+    .bind(FIRST_ADMIN_SETTING)
+    .bind(user_id.to_string())
+    .bind(now())
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| failed())?
+    .rows_affected()
+        == 1;
+    if claimed {
+        sqlx::query("UPDATE users SET role_id = $1 WHERE id = $2")
+            .bind(roles::ADMIN_ROLE_ID)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| failed())?;
+    }
+    tx.commit().await.map_err(|_| failed())?;
+    Ok(user_id)
+}
+
 pub async fn register(
     State(state): State<AppState>,
     uri: Uri,
@@ -466,38 +534,7 @@ pub async fn register(
     }
 
     let password_hash = hash_password(&input.password)?;
-    // The very first account to sign up gets the built-in admin role; every
-    // account after that gets the default `user` role.
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(&state.db)
-        .await
-        .map_err(|_| internal("Could not create the account."))?;
-    let role_id = if count == 0 {
-        roles::ADMIN_ROLE_ID
-    } else {
-        roles::USER_ROLE_ID
-    };
-    let user_id = match sqlx::query_scalar::<_, i64>(
-        "INSERT INTO users (email, username, display_name, password_hash, role_id)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id",
-    )
-    .bind(&email)
-    .bind(&username)
-    .bind(&username)
-    .bind(&password_hash)
-    .bind(role_id)
-    .fetch_one(&state.db)
-    .await
-    {
-        Ok(id) => id,
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
-            return Err(bad_request(
-                "That email address or username is already registered.",
-            ));
-        }
-        Err(_) => return Err(internal("Could not create the account.")),
-    };
+    let user_id = create_account(&state.db, &email, &username, &password_hash).await?;
 
     let user = load_user(&state.db, user_id)
         .await
