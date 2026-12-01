@@ -44,7 +44,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 
 ### Pterodactyl concepts
 
-- [~] **P1 Nests and eggs (service templates).** TOML services grouped into collections exist (see Recently shipped). Still missing: versioning, install scripts, user-editable variables with validation, and remembering which template a server was created from.
+- [~] **P1 Nests and eggs (service templates).** TOML services grouped into collections exist (see Recently shipped). Servers remember the template (key, name and collection, migration 0020) they were created from, shown in Settings and on the console page, also after the template file is deleted. Still missing: versioning, install scripts, and user-editable variables with validation.
 - [ ] **P1 Allocations (IP:port pools).** Ports are auto-assigned from one `MC_PORT_BASE`. Add an allocations table with IP + port ranges, assignment/unassignment, and unique-per-node enforcement.
 - [ ] **P2 Nodes and a Wings-style daemon.** The API shells out to Podman on one host. Define a node model and authenticated agent for remote machines, node health, and server transfer.
 - [ ] **P1 Schedules / tasks.** Cron-like per-server tasks: backups, restarts, console commands, power actions, with run history and failure notifications.

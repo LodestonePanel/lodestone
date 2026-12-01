@@ -231,19 +231,27 @@ export function CreateServerForm({
     value: string;
     label: string;
     service: ServiceDefinition | null;
+    collectionId: number | null;
   }> = [
-    { value: NO_TEMPLATE, label: "No template", service: null },
+    {
+      value: NO_TEMPLATE,
+      label: "No template",
+      service: null,
+      collectionId: null,
+    },
     ...templates.flatMap((group) =>
       group.services.map((service) => ({
         value: templateValue(group.id, service.key),
         label: `${service.name} (${group.name})`,
         service,
+        collectionId: group.id,
       })),
     ),
   ];
-  const template =
-    templateItems.find((item) => item.value === templateChoice)?.service ??
-    null;
+  const templateItem = templateItems.find(
+    (item) => item.value === templateChoice,
+  );
+  const template = templateItem?.service ?? null;
 
   /** Fill the form from a template; the API applies the template's settings. */
   function chooseTemplate(value: string) {
@@ -321,7 +329,13 @@ export function CreateServerForm({
           ...(parsedPids !== null || template
             ? { pidsLimit: parsedPids ?? 0 }
             : {}),
-          ...(template ? { service: template.key } : {}),
+          ...(template
+            ? {
+                service: template.key,
+                // Recorded with the server so Settings can show it.
+                collection: templateItem?.collectionId ?? undefined,
+              }
+            : {}),
         }),
       });
 

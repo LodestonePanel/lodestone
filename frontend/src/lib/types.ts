@@ -139,6 +139,24 @@ export type Server = {
   /** `letter` for an initial tile, `logo` for the Lodestone mark. */
   icon: "letter" | "logo";
   created_at: number;
+  /** The service template the server was created from, if any. */
+  service?: ServiceOrigin;
+};
+
+/**
+ * Where a server came from. `name` and `collection` are copies taken at
+ * creation time, so they remain after the template is edited or deleted.
+ */
+export type ServiceOrigin = {
+  key: string;
+  name: string;
+  /** Collection the template was picked from, when known. */
+  collection?: string;
+  /**
+   * Whether the template file still exists and is valid. Only reported by
+   * `GET /v0/servers/{id}`, not in server lists.
+   */
+  available?: boolean;
 };
 
 /** A server with the live container state, when known. */

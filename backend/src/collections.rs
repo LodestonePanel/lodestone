@@ -177,6 +177,27 @@ async fn load_collection(db: &Db, id: i64) -> Result<Collection, ApiError> {
     Ok(collection_from(row, services))
 }
 
+/// Name of collection `id`, provided it contains the service `key`. Used to
+/// record where a new server's template was picked from.
+pub(crate) async fn member_collection_name(
+    db: &Db,
+    id: i64,
+    key: &str,
+) -> Result<String, ApiError> {
+    sqlx::query_scalar(
+        "SELECT c.name
+           FROM collections c
+           JOIN collection_members m ON m.collection_id = c.id
+          WHERE c.id = $1 AND m.service_id = $2",
+    )
+    .bind(id)
+    .bind(key)
+    .fetch_optional(db)
+    .await
+    .map_err(|_| internal("Could not look up that collection."))?
+    .ok_or_else(|| bad_request("That service is not part of the chosen collection."))
+}
+
 /// `GET /v0/admin/collections` — every collection with its member keys.
 pub async fn list(
     State(state): State<AppState>,

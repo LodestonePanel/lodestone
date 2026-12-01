@@ -52,7 +52,8 @@ macro_rules! select_server {
             "SELECT s.id, s.name, s.description, s.owner_id, o.username AS owner_username,
                     s.created_by, s.container_name, s.port, s.software, s.kind, s.image,
                     s.status, s.error, s.icon, s.created_at, s.installing,
-                    s.avatar_key, s.memory_mb, s.cpu_cores, s.pids_limit
+                    s.avatar_key, s.memory_mb, s.cpu_cores, s.pids_limit,
+                    s.service_key, s.service_name, s.service_collection
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -82,6 +83,9 @@ pub(crate) struct ServerRow {
     memory_mb: i64,
     cpu_cores: i64,
     pids_limit: i64,
+    service_key: String,
+    service_name: String,
+    service_collection: String,
 }
 
 /// A server together with the caller's permissions on it.
@@ -150,6 +154,45 @@ pub struct Server {
     cpu_cores: u32,
     #[serde(rename = "pidsLimit")]
     pids_limit: u32,
+    /// The service template the server was created from, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service: Option<ServiceOrigin>,
+}
+
+/// Which service template a server was created from. The name and collection
+/// are copies taken at creation time, so they survive later edits to or the
+/// deletion of the template.
+#[derive(Debug, Serialize)]
+pub struct ServiceOrigin {
+    key: String,
+    name: String,
+    /// Collection the template was picked from; empty when unknown.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    collection: String,
+    /// Whether the template still exists and is valid. Only reported for a
+    /// single server (`GET /v0/servers/{id}`), not in lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    available: Option<bool>,
+}
+
+impl Server {
+    /// Check whether the server's template still exists, and use its current
+    /// name when none was recorded (servers backfilled by migration 0020 only
+    /// know the key).
+    async fn resolve_service(&mut self) {
+        let Some(origin) = self.service.as_mut() else {
+            return;
+        };
+        match crate::services::find_definition(&origin.key).await {
+            Ok(definition) => {
+                if origin.name == origin.key {
+                    origin.name = definition.name;
+                }
+                origin.available = Some(true);
+            }
+            Err(_) => origin.available = Some(false),
+        }
+    }
 }
 
 impl ServerRow {
@@ -188,6 +231,16 @@ impl From<ServerRow> for Server {
             memory_mb: row.memory_mb as u32,
             cpu_cores: row.cpu_cores as u32,
             pids_limit: row.pids_limit as u32,
+            service: (!row.service_key.is_empty()).then(|| ServiceOrigin {
+                name: if row.service_name.is_empty() {
+                    row.service_key.clone()
+                } else {
+                    row.service_name
+                },
+                key: row.service_key,
+                collection: row.service_collection,
+                available: None,
+            }),
         }
     }
 }
@@ -253,6 +306,10 @@ pub struct CreateServerInput {
     /// command; omitted resource limits fall back to the template's.
     #[serde(default)]
     service: Option<String>,
+    /// Collection the template was picked from. Optional; when given, the
+    /// service must belong to it. Its name is stored with the server.
+    #[serde(default)]
+    collection: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -566,8 +623,11 @@ pub async fn get_server(
         None
     };
 
+    let mut server = Server::from(row);
+    server.resolve_service().await;
+
     Ok(Json(ServerResponse {
-        server: row.into(),
+        server,
         container_state,
         permissions: access.permissions,
     }))
@@ -782,6 +842,13 @@ pub async fn create_server(
         Some(key) if !key.is_empty() => Some(crate::services::find_definition(key).await?),
         _ => None,
     };
+    let collection = match (&template, input.collection) {
+        (Some(service), Some(collection)) => {
+            crate::collections::member_collection_name(&state.db, collection, &service.key).await?
+        }
+        (None, Some(_)) => return Err(bad_request("Choose a service from the collection.")),
+        _ => String::new(),
+    };
     let defaults = template
         .as_ref()
         .map(|service| service.resources.limits())
@@ -851,8 +918,9 @@ pub async fn create_server(
         match sqlx::query_scalar::<_, i64>(
             "INSERT INTO servers
                  (name, description, owner_id, created_by, container_name, port, software,
-                  kind, image, installing, memory_mb, cpu_cores, pids_limit)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                  kind, image, installing, memory_mb, cpu_cores, pids_limit,
+                  service_key, service_name, service_collection)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              RETURNING id",
         )
         .bind(&name)
@@ -868,6 +936,13 @@ pub async fn create_server(
         .bind(i64::from(limits.memory_mb))
         .bind(i64::from(limits.cpu_cores))
         .bind(i64::from(limits.pids_limit))
+        .bind(template.as_ref().map_or("", |service| service.key.as_str()))
+        .bind(
+            template
+                .as_ref()
+                .map_or("", |service| service.name.as_str()),
+        )
+        .bind(&collection)
         .fetch_one(&state.db)
         .await
         {

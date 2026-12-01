@@ -2,6 +2,7 @@ import {
   ArrowLeft01Icon,
   BoxesIcon,
   Calendar01Icon,
+  LayoutTemplateIcon,
   PlugIcon,
   UserIcon,
 } from "@hugeicons/core-free-icons";
@@ -14,6 +15,7 @@ import { LiveStatusBadge, ServerPowerControls } from "@/components/server-live";
 import { apiGet } from "@/lib/api";
 import { softwareLabel } from "@/lib/software";
 import type { ServerResponse } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 function Fact({
   icon: Icon,
@@ -87,7 +89,12 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
             </div>
             <ServerPowerControls />
           </div>
-          <dl className="mt-5 grid gap-x-6 gap-y-4 border-t pt-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <dl
+            className={cn(
+              "mt-5 grid gap-x-6 gap-y-4 border-t pt-4 text-xs sm:grid-cols-2",
+              server.service ? "lg:grid-cols-5" : "lg:grid-cols-4",
+            )}
+          >
             <Fact icon={PlugIcon} label="Address">
               <ServerAddress port={server.port} />
             </Fact>
@@ -105,6 +112,14 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
             <Fact icon={Calendar01Icon} label="Created">
               {created}
             </Fact>
+            {server.service && (
+              <Fact icon={LayoutTemplateIcon} label="Template">
+                <span title={server.service.key}>{server.service.name}</span>
+                {server.service.available === false && (
+                  <span className="text-muted-foreground"> (deleted)</span>
+                )}
+              </Fact>
+            )}
           </dl>
         </div>
       </section>

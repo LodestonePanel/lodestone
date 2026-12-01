@@ -4,10 +4,12 @@ import {
   ContainerIcon,
   FileCodeIcon,
   InfoIcon,
+  LayoutTemplateIcon,
   LoaderCircleIcon,
   LockKeyholeIcon,
   ServerIcon,
   TrashIcon,
+  TriangleAlertIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useRouter } from "next/navigation";
@@ -468,6 +470,55 @@ export function ServerSettings({
                 <dd className="font-mono tabular-nums">{server.port}</dd>
               </div>
             </dl>
+          </section>
+        )}
+
+        {server.service && (
+          <section
+            aria-labelledby="template-heading"
+            className="rounded-xl border bg-card p-5 shadow-xs"
+          >
+            <h3
+              id="template-heading"
+              className="flex items-center gap-2 text-sm font-medium tracking-tight"
+            >
+              <HugeiconsIcon
+                icon={LayoutTemplateIcon}
+                className="size-4 text-muted-foreground"
+              />
+              Template
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              The service template this server was created from.
+            </p>
+            <dl className="mt-4 grid gap-3 border-t pt-4 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Service</dt>
+                <dd className="truncate font-medium">{server.service.name}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Key</dt>
+                <dd className="truncate font-mono text-xs">
+                  {server.service.key}
+                </dd>
+              </div>
+              {server.service.collection && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">Collection</dt>
+                  <dd className="truncate">{server.service.collection}</dd>
+                </div>
+              )}
+            </dl>
+            {server.service.available === false && (
+              <p className="mt-4 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+                <HugeiconsIcon
+                  icon={TriangleAlertIcon}
+                  className="mt-0.5 size-4 shrink-0"
+                />
+                This template no longer exists or is invalid. The server keeps
+                the settings it was created with.
+              </p>
+            )}
           </section>
         )}
 
