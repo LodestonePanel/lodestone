@@ -567,7 +567,6 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           role="log"
           aria-label="Server console output"
           aria-live="polite"
-          hidden={offline}
           className="terminal-scroll min-h-0 flex-1 overflow-auto bg-background px-3 py-2 font-mono text-[13px] leading-[1.6]"
           onScroll={(event) => {
             // Only a scroll *up* away from the bottom pauses following. New
@@ -630,28 +629,12 @@ export function ServerConsole({ serverId }: { serverId: number }) {
       </div>
 
       {offline && (
-        <div
+        <p
           role="status"
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-background px-6 text-center"
+          className="shrink-0 border-t bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground"
         >
-          <span className="grid size-12 place-items-center rounded-full border bg-muted/50 text-muted-foreground">
-            <HugeiconsIcon icon={PlayIcon} className="size-5" />
-          </span>
-          <div>
-            <p className="font-medium">Server is offline</p>
-            <p className="mt-1 max-w-xs text-sm leading-6 text-muted-foreground">
-              A stopped server has no log stream. Start it to follow the console
-              and run commands.
-            </p>
-          </div>
-          <Button
-            onClick={() => void power("start")}
-            disabled={pending !== null}
-          >
-            <HugeiconsIcon icon={PlayIcon} data-icon="inline-start" />
-            {pending === "start" ? "Starting…" : "Start server"}
-          </Button>
-        </div>
+          Server is offline. Start it to follow the log and run commands.
+        </p>
       )}
 
       <form

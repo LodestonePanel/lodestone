@@ -32,29 +32,44 @@ type SetupFlowProps = {
   isAdmin: boolean;
   /** Whether the account still needs a profile picture. */
   needsAvatar: boolean;
+  /** Account values already supplied by an administrator (invite flow). */
+  initialDisplayName: string;
+  initialEmail: string;
 };
 
-export function SetupFlow({ isAdmin, needsAvatar }: SetupFlowProps) {
+export function SetupFlow({
+  isAdmin,
+  needsAvatar,
+  initialDisplayName,
+  initialEmail,
+}: SetupFlowProps) {
   const router = useRouter();
-  const [step, setStep] = useState<Step>("about");
   const [pending, setPending] = useState(false);
 
-  // Service creation lives on /create now, so setup only covers account info,
-  // an optional admin notice, and a profile picture when one is missing.
-  const steps: Step[] = [
-    "about",
-    ...(isAdmin ? (["admin"] as const) : []),
-    ...(needsAvatar ? (["avatar"] as const) : []),
-    "complete",
-  ];
+  // A generated address from the invite flow is a placeholder the invitee
+  // should replace; a real one means there is no need to ask again.
+  const needsEmail =
+    !initialEmail.trim() || initialEmail.trim().endsWith("@invited.local");
+  const hasDisplayName = Boolean(initialDisplayName.trim());
+  // Only ask for details that are actually missing.
+  const needsAbout = !hasDisplayName || needsEmail;
+
   const afterAbout: Step = isAdmin
     ? "admin"
     : needsAvatar
       ? "avatar"
       : "complete";
+  const steps: Step[] = [
+    ...(needsAbout ? (["about"] as const) : []),
+    ...(isAdmin ? (["admin"] as const) : []),
+    ...(needsAvatar ? (["avatar"] as const) : []),
+    "complete",
+  ];
+  const [step, setStep] = useState<Step>(needsAbout ? "about" : afterAbout);
 
   // About you
-  const [displayName, setDisplayName] = useState("");
+  const [displayName, setDisplayName] = useState(initialDisplayName);
+  const [email, setEmail] = useState(needsEmail ? "" : initialEmail);
   const [birthDate, setBirthDate] = useState<Date | undefined>(undefined);
   const [maxDate, setMaxDate] = useState<Date | undefined>(undefined);
   const [aboutError, setAboutError] = useState<string | null>(null);
@@ -67,8 +82,12 @@ export function SetupFlow({ isAdmin, needsAvatar }: SetupFlowProps) {
   function validateAbout() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    if (!displayName.trim()) {
+    if (!hasDisplayName && !displayName.trim()) {
       setAboutError("Enter a display name.");
+      return false;
+    }
+    if (needsEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setAboutError("Enter a valid email address.");
       return false;
     }
     if (birthDate) {
@@ -100,7 +119,10 @@ export function SetupFlow({ isAdmin, needsAvatar }: SetupFlowProps) {
       const response = await fetch("/v0/auth/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ display_name: displayName.trim() }),
+        body: JSON.stringify({
+          ...(!hasDisplayName ? { display_name: displayName.trim() } : {}),
+          ...(needsEmail ? { email: email.trim() } : {}),
+        }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -193,27 +215,59 @@ export function SetupFlow({ isAdmin, needsAvatar }: SetupFlowProps) {
                 This is how you'll appear in the panel.
               </p>
 
-              <div className="grid gap-2">
-                <Label htmlFor="display-name">
-                  Display name
-                  <RequiredMark />
-                </Label>
-                <Input
-                  id="display-name"
-                  required
-                  maxLength={50}
-                  autoComplete="nickname"
-                  placeholder="Your name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  aria-invalid={aboutError !== null && !displayName.trim()}
-                />
-                {aboutError && (
-                  <p className="text-sm text-destructive" role="alert">
-                    {aboutError}
+              {hasDisplayName ? (
+                <p className="text-sm text-muted-foreground">
+                  Display name:{" "}
+                  <span className="font-medium text-foreground">
+                    {initialDisplayName}
+                  </span>
+                </p>
+              ) : (
+                <div className="grid gap-2">
+                  <Label htmlFor="display-name">
+                    Display name
+                    <RequiredMark />
+                  </Label>
+                  <Input
+                    id="display-name"
+                    required
+                    maxLength={50}
+                    autoComplete="nickname"
+                    placeholder="Your name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    aria-invalid={aboutError !== null && !displayName.trim()}
+                  />
+                </div>
+              )}
+
+              {needsEmail && (
+                <div className="grid gap-2">
+                  <Label htmlFor="email">
+                    Email address
+                    <RequiredMark />
+                  </Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    required
+                    maxLength={254}
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    An administrator created this account without a real email.
                   </p>
-                )}
-              </div>
+                </div>
+              )}
+
+              {aboutError && (
+                <p className="text-sm text-destructive" role="alert">
+                  {aboutError}
+                </p>
+              )}
 
               <div className="grid gap-2">
                 <Label htmlFor="birth-date">Age (optional)</Label>

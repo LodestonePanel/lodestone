@@ -18,6 +18,11 @@ async function SetupGate() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   return (
-    <SetupFlow isAdmin={user.role === "admin"} needsAvatar={!user.avatar_key} />
+    <SetupFlow
+      isAdmin={user.role === "admin"}
+      needsAvatar={!user.avatar_key}
+      initialDisplayName={user.display_name}
+      initialEmail={user.email}
+    />
   );
 }
