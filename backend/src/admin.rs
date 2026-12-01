@@ -19,9 +19,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::{
     AppState, audit,
     auth::{
-        ApiError, User, bad_request, conflict, current_user, forbidden, internal, not_found,
-        require_admin, validate_email,
+        ApiError, User, bad_request, conflict, internal, load_user, not_found, require_permission,
+        validate_email,
     },
+    roles::{self, Permission, ensure_covers},
 };
 
 /// Invite links stay valid for a week.
@@ -35,7 +36,11 @@ pub struct CreateUserInput {
     pub display_name: String,
     #[serde(default)]
     pub email: Option<String>,
-    pub role: String,
+    /// Role id; `role` (a name such as `user`) is accepted for older clients.
+    #[serde(rename = "roleId", default)]
+    pub role_id: Option<i64>,
+    #[serde(default)]
+    pub role: Option<String>,
     #[serde(rename = "avatarKey", default)]
     pub avatar_key: Option<String>,
 }
@@ -107,87 +112,90 @@ fn hash_password(password: &str) -> Result<String, ApiError> {
         .map_err(|_| internal("Could not set a temporary password."))
 }
 
+/// Either a role id or, for older clients, a role name such as `admin`.
 #[derive(Debug, Deserialize)]
 pub struct UpdateRoleInput {
-    pub role: String,
+    #[serde(rename = "roleId", default)]
+    pub role_id: Option<i64>,
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 async fn find_user(state: &AppState, id: i64) -> Result<User, ApiError> {
-    sqlx::query_as::<_, User>(
-        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|_| internal("Could not look up that user."))?
-    .ok_or_else(|| not_found("That user does not exist."))
-}
-
-/// Serialize every change that could remove an administrator.
-///
-/// A conditional `UPDATE … WHERE (SELECT COUNT(*) …) > 1` is only atomic on
-/// SQLite, which runs one writer at a time. PostgreSQL evaluates the count
-/// against a snapshot, so two transactions demoting two different admins
-/// would both see two admins and leave none. Touching every admin row first
-/// takes PostgreSQL row locks (and SQLite's write lock): a concurrent change
-/// waits here and then re-counts with the committed result.
-async fn lock_admins(tx: &mut sqlx::Transaction<'_, sqlx::Any>) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE users SET role = role WHERE role = 'admin'")
-        .execute(&mut **tx)
+    load_user(&state.db, id)
         .await
-        .map(|_| ())
+        .map_err(|_| internal("Could not look up that user."))?
+        .ok_or_else(|| not_found("That user does not exist."))
 }
 
-/// `PATCH /v0/admin/users/{id}/role` — promote or demote an account.
+/// `PATCH /v0/admin/users/{id}/role` — move an account to another role.
 ///
-/// Invariants: an administrator cannot change their own role, and the last
-/// administrator can never be demoted. Demoting an administrator revokes all
-/// of their sessions so they immediately lose admin access. Every change is
-/// written to the admin audit log.
+/// Invariants: nobody can change their own role, nobody can assign or take
+/// away a role with permissions they do not hold, and the last member of the
+/// built-in admin role keeps it. Losing any permission revokes all of the
+/// account's sessions. Every change is written to the admin audit log.
 pub async fn update_user_role(
     State(state): State<AppState>,
     jar: CookieJar,
     Path(id): Path<i64>,
     Json(input): Json<UpdateRoleInput>,
 ) -> Result<Json<User>, ApiError> {
-    let caller = require_admin(&state.db, &jar, "Only administrators can change roles.").await?;
+    let caller = require_permission(
+        &state.db,
+        &jar,
+        Permission::UsersAssignRoles,
+        "You are not allowed to change roles.",
+    )
+    .await?;
     if caller.id == id {
         return Err(bad_request("You cannot change your own role."));
     }
-    let role = match input.role.trim() {
-        role @ ("user" | "admin") => role.to_string(),
-        _ => return Err(bad_request("Role must be either 'user' or 'admin'.")),
-    };
+    let role = roles::resolve_role(&state.db, input.role_id, input.role.as_deref()).await?;
+    let granted = role.effective();
+    ensure_covers(
+        &caller,
+        &granted,
+        "You can only assign roles whose permissions you hold yourself.",
+    )?;
 
     let target = find_user(&state, id).await?;
-    if target.role == role {
+    if target.role_id == role.id {
         return Ok(Json(target));
     }
+    ensure_covers(
+        &caller,
+        &target.permissions,
+        "You cannot change the role of an account with permissions you do not hold.",
+    )?;
 
-    let demoting = target.role == "admin";
+    let loses_permissions = !roles::covers(&granted, &target.permissions);
     let failed = || internal("Could not change the role.");
     let mut tx = state.db.begin().await.map_err(|_| failed())?;
-    lock_admins(&mut tx).await.map_err(|_| failed())?;
+    roles::lock_admins(&mut tx).await.map_err(|_| failed())?;
     // The admin count is checked in the same statement as the update; with
     // the administrators locked above, two concurrent demotions cannot remove
     // the last administrator.
     let updated = sqlx::query(
-        "UPDATE users SET role = $1
+        "UPDATE users SET role_id = $1
           WHERE id = $2
-            AND ($3 = 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
+            AND ($3 = $4 OR role_id <> $5
+                 OR (SELECT COUNT(*) FROM users WHERE role_id = $6) > 1)",
     )
-    .bind(&role)
+    .bind(role.id)
     .bind(id)
-    .bind(&role)
+    .bind(role.id)
+    .bind(roles::ADMIN_ROLE_ID)
+    .bind(roles::ADMIN_ROLE_ID)
+    .bind(roles::ADMIN_ROLE_ID)
     .execute(&mut *tx)
     .await
     .map_err(|_| failed())?;
     if updated.rows_affected() == 0 {
         return Err(bad_request("Cannot demote the last administrator."));
     }
-    // Demoting ends every session they hold, including any cookie that still
-    // grants admin access.
-    if demoting {
+    // Losing a permission ends every session the account holds, so no open
+    // tab keeps showing controls it may no longer use.
+    if loses_permissions {
         sqlx::query("DELETE FROM sessions WHERE user_id = $1")
             .bind(id)
             .execute(&mut *tx)
@@ -201,7 +209,10 @@ pub async fn update_user_role(
         &caller,
         "user_role_changed",
         &format!("user:{id}"),
-        Some(&format!("{}: {} -> {role}", target.username, target.role)),
+        Some(&format!(
+            "{}: {} -> {}",
+            target.username, target.role, role.name
+        )),
     )
     .await;
 
@@ -210,8 +221,9 @@ pub async fn update_user_role(
 
 /// `DELETE /v0/admin/users/{id}` — remove an account.
 ///
-/// Invariants: an administrator cannot delete their own account, and the last
-/// administrator can never be deleted. An account that owns servers cannot be
+/// Invariants: nobody can delete their own account or an account with
+/// permissions they do not hold, and the last administrator can never be
+/// deleted. An account that owns servers cannot be
 /// deleted until those servers are reassigned (via `PATCH /v0/servers/{id}`),
 /// so a mistaken deletion can never destroy a world. Records that merely name
 /// the account as creator (servers it created for others, sub-users it added,
@@ -221,11 +233,22 @@ pub async fn delete_user(
     jar: CookieJar,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    let caller = require_admin(&state.db, &jar, "Only administrators can delete users.").await?;
+    let caller = require_permission(
+        &state.db,
+        &jar,
+        Permission::UsersDelete,
+        "You are not allowed to delete users.",
+    )
+    .await?;
     if caller.id == id {
         return Err(bad_request("You cannot delete your own account."));
     }
     let target = find_user(&state, id).await?;
+    ensure_covers(
+        &caller,
+        &target.permissions,
+        "You cannot delete an account with permissions you do not hold.",
+    )?;
 
     let owned_servers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servers WHERE owner_id = $1")
         .bind(id)
@@ -261,13 +284,15 @@ pub async fn delete_user(
         .execute(&mut *tx)
         .await
         .map_err(|_| failed())?;
-    lock_admins(&mut tx).await.map_err(|_| failed())?;
+    roles::lock_admins(&mut tx).await.map_err(|_| failed())?;
     let deleted = sqlx::query(
         "DELETE FROM users
           WHERE id = $1
-            AND (role <> 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
+            AND (role_id <> $2 OR (SELECT COUNT(*) FROM users WHERE role_id = $3) > 1)",
     )
     .bind(id)
+    .bind(roles::ADMIN_ROLE_ID)
+    .bind(roles::ADMIN_ROLE_ID)
     .execute(&mut *tx)
     .await
     .map_err(|_| failed())?;
@@ -294,10 +319,13 @@ pub async fn create_user(
     jar: CookieJar,
     Json(input): Json<CreateUserInput>,
 ) -> Result<(StatusCode, Json<CreateUserResponse>), ApiError> {
-    let caller = current_user(&state.db, &jar).await?;
-    if caller.role != "admin" {
-        return Err(forbidden("Only administrators can create users."));
-    }
+    let caller = require_permission(
+        &state.db,
+        &jar,
+        Permission::UsersInvite,
+        "You are not allowed to create users.",
+    )
+    .await?;
 
     let username = input.username.trim().to_string();
     validate_username(&username)?;
@@ -309,10 +337,16 @@ pub async fn create_user(
         display_name
     };
 
-    let role = match input.role.as_str() {
-        "user" | "admin" => input.role.clone(),
-        _ => return Err(bad_request("Role must be either 'user' or 'admin'.")),
+    let role = if input.role_id.is_none() && input.role.is_none() {
+        roles::resolve_role(&state.db, Some(roles::USER_ROLE_ID), None).await?
+    } else {
+        roles::resolve_role(&state.db, input.role_id, input.role.as_deref()).await?
     };
+    ensure_covers(
+        &caller,
+        &role.effective(),
+        "You can only assign roles whose permissions you hold yourself.",
+    )?;
 
     let email = match input.email {
         Some(value) => {
@@ -364,7 +398,7 @@ pub async fn create_user(
 
     let user_id = match sqlx::query_scalar::<_, i64>(
         "INSERT INTO users
-            (email, username, display_name, password_hash, role, avatar_key)
+            (email, username, display_name, password_hash, role_id, avatar_key)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id",
     )
@@ -372,7 +406,7 @@ pub async fn create_user(
     .bind(&username)
     .bind(&display_name)
     .bind(&password_hash)
-    .bind(&role)
+    .bind(role.id)
     .bind(&avatar_key)
     .fetch_one(&mut *tx)
     .await
@@ -398,14 +432,16 @@ pub async fn create_user(
         .await
         .map_err(|_| internal("Could not create the user."))?;
 
-    let user = User {
-        id: user_id,
-        email,
-        username,
-        display_name,
-        avatar_key,
-        role,
-    };
+    audit::record(
+        &state.db,
+        &caller,
+        "user_invited",
+        &format!("user:{user_id}"),
+        Some(&format!("{username} ({})", role.name)),
+    )
+    .await;
+
+    let user = find_user(&state, user_id).await?;
     Ok((
         StatusCode::CREATED,
         Json(CreateUserResponse {
@@ -496,12 +532,13 @@ pub async fn upload_user_avatar(
     Path(id): Path<i64>,
     multipart: Multipart,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let caller = current_user(&state.db, &jar).await?;
-    if caller.role != "admin" {
-        return Err(forbidden(
-            "Only administrators can set another user's picture.",
-        ));
-    }
+    require_permission(
+        &state.db,
+        &jar,
+        Permission::UsersInvite,
+        "You are not allowed to set another user's picture.",
+    )
+    .await?;
 
     let previous: Option<String> = sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = $1")
         .bind(id)

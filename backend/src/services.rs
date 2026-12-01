@@ -40,12 +40,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppState, audit,
-    auth::{ApiError, bad_request, conflict, internal, not_found, require_admin},
+    auth::{
+        ApiError, bad_request, conflict, internal, not_found, require_any_permission,
+        require_permission,
+    },
     containers::{Limits, ServerKind, Software},
+    roles::Permission,
     servers::{validate_image, validate_limits},
 };
 
 const DEFAULT_SERVICES_DIR: &str = "services";
+const MANAGE_FORBIDDEN: &str = "You are not allowed to manage services.";
 const MAX_KEY_LENGTH: usize = 64;
 const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const MAX_NAME_LENGTH: usize = 100;
@@ -502,7 +507,18 @@ pub async fn list(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<Json<ServicesResponse>, ApiError> {
-    require_admin(&state.db, &jar, "Only administrators can view services.").await?;
+    // Collections and the create-server page pick from this list too.
+    require_any_permission(
+        &state.db,
+        &jar,
+        &[
+            Permission::ServicesManage,
+            Permission::CollectionsManage,
+            Permission::ServersCreate,
+        ],
+        "You are not allowed to view services.",
+    )
+    .await?;
     let (services, invalid) = load_all().await?;
     Ok(Json(ServicesResponse { services, invalid }))
 }
@@ -513,7 +529,13 @@ pub async fn get(
     jar: CookieJar,
     Path(key): Path<String>,
 ) -> Result<Json<ServiceSourceResponse>, ApiError> {
-    require_admin(&state.db, &jar, "Only administrators can view services.").await?;
+    require_permission(
+        &state.db,
+        &jar,
+        Permission::ServicesManage,
+        "You are not allowed to view service definitions.",
+    )
+    .await?;
     let source = read_source(&key)
         .await?
         .ok_or_else(|| not_found("That service does not exist."))?;
@@ -535,7 +557,13 @@ pub async fn create(
     jar: CookieJar,
     Json(input): Json<CreateServiceInput>,
 ) -> Result<(StatusCode, Json<ServiceDefinition>), ApiError> {
-    let admin = require_admin(&state.db, &jar, "Only administrators can add services.").await?;
+    let admin = require_permission(
+        &state.db,
+        &jar,
+        Permission::ServicesManage,
+        MANAGE_FORBIDDEN,
+    )
+    .await?;
     let key = input.key.trim().to_string();
     validate_key(&key)?;
     check_source_size(&input.source)?;
@@ -559,7 +587,13 @@ pub async fn update(
     Path(key): Path<String>,
     Json(input): Json<UpdateServiceInput>,
 ) -> Result<Json<ServiceDefinition>, ApiError> {
-    let admin = require_admin(&state.db, &jar, "Only administrators can edit services.").await?;
+    let admin = require_permission(
+        &state.db,
+        &jar,
+        Permission::ServicesManage,
+        MANAGE_FORBIDDEN,
+    )
+    .await?;
     if read_source(&key).await?.is_none() {
         return Err(not_found("That service does not exist."));
     }
@@ -584,7 +618,13 @@ pub async fn delete(
     jar: CookieJar,
     Path(key): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let admin = require_admin(&state.db, &jar, "Only administrators can delete services.").await?;
+    let admin = require_permission(
+        &state.db,
+        &jar,
+        Permission::ServicesManage,
+        MANAGE_FORBIDDEN,
+    )
+    .await?;
     validate_key(&key)?;
     match tokio::fs::remove_file(services_dir().join(format!("{key}.toml"))).await {
         Ok(()) => {}

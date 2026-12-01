@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
     AppState,
-    auth::{ApiError, AuthResponse, User, internal, not_found, start_session},
+    auth::{ApiError, AuthResponse, internal, load_user, not_found, start_session},
 };
 
 /// Invitees get a normal, renewable 30-day session when they accept.
@@ -68,9 +68,10 @@ pub async fn view(
     Path(token): Path<String>,
 ) -> Result<Json<InviteViewResponse>, ApiError> {
     let row: Option<(String, String, String, String)> = sqlx::query_as(
-        "SELECT u.username, u.display_name, u.avatar_key, u.role
+        "SELECT u.username, u.display_name, u.avatar_key, COALESCE(r.name, '')
            FROM invites i
            JOIN users u ON u.id = i.user_id
+           LEFT JOIN roles r ON r.id = u.role_id
           WHERE i.token_hash = $1 AND i.used_at IS NULL AND i.expires_at > $2",
     )
     .bind(hash_token(&token))
@@ -133,14 +134,10 @@ pub async fn accept(
         return Err(not_found("This invite has already been used."));
     }
 
-    let user = sqlx::query_as::<_, User>(
-        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|_| internal("Could not look up the invited account."))?
-    .ok_or_else(|| not_found("The invited account no longer exists."))?;
+    let user = load_user(&state.db, user_id)
+        .await
+        .map_err(|_| internal("Could not look up the invited account."))?
+        .ok_or_else(|| not_found("The invited account no longer exists."))?;
 
     let jar = start_session(&state.db, jar, user.id, SESSION_TTL, secure_cookie(&uri)).await?;
     Ok((jar, Json(AuthResponse { user })))

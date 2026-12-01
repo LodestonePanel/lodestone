@@ -17,14 +17,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppState, audit,
-    auth::{ApiError, bad_request, conflict, internal, not_found, require_admin},
+    auth::{
+        ApiError, bad_request, conflict, internal, not_found, require_any_permission,
+        require_permission,
+    },
     db::Db,
+    roles::Permission,
     services,
 };
 
 const MAX_NAME_LENGTH: usize = 100;
 const MAX_DESCRIPTION_LENGTH: usize = 500;
-const FORBIDDEN: &str = "Only administrators can manage collections.";
+const FORBIDDEN: &str = "You are not allowed to manage collections.";
+/// Creating a server offers collections as template groups, so reading them
+/// is also allowed for roles that may create servers.
+const READ_PERMISSIONS: [Permission; 2] =
+    [Permission::CollectionsManage, Permission::ServersCreate];
 
 #[derive(Debug, Deserialize)]
 pub struct CreateCollectionInput {
@@ -174,7 +182,7 @@ pub async fn list(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<Json<CollectionsResponse>, ApiError> {
-    require_admin(&state.db, &jar, FORBIDDEN).await?;
+    require_any_permission(&state.db, &jar, &READ_PERMISSIONS, FORBIDDEN).await?;
 
     let rows: Vec<CollectionRow> = sqlx::query_as(
         "SELECT id, name, description, created_by, created_at
@@ -216,7 +224,8 @@ pub async fn create(
     jar: CookieJar,
     Json(input): Json<CreateCollectionInput>,
 ) -> Result<(StatusCode, Json<Collection>), ApiError> {
-    let admin = require_admin(&state.db, &jar, FORBIDDEN).await?;
+    let admin =
+        require_permission(&state.db, &jar, Permission::CollectionsManage, FORBIDDEN).await?;
     let name = clean_name(&input.name)?;
     let description = clean_description(&input.description)?;
     let members = clean_services(&input.services).await?;
@@ -270,7 +279,7 @@ pub async fn get(
     jar: CookieJar,
     Path(id): Path<i64>,
 ) -> Result<Json<Collection>, ApiError> {
-    require_admin(&state.db, &jar, FORBIDDEN).await?;
+    require_any_permission(&state.db, &jar, &READ_PERMISSIONS, FORBIDDEN).await?;
     Ok(Json(load_collection(&state.db, id).await?))
 }
 
@@ -282,7 +291,8 @@ pub async fn update(
     Path(id): Path<i64>,
     Json(input): Json<UpdateCollectionInput>,
 ) -> Result<Json<Collection>, ApiError> {
-    let admin = require_admin(&state.db, &jar, FORBIDDEN).await?;
+    let admin =
+        require_permission(&state.db, &jar, Permission::CollectionsManage, FORBIDDEN).await?;
     let current = load_collection(&state.db, id).await?;
 
     let name = match &input.name {
@@ -353,7 +363,8 @@ pub async fn delete(
     jar: CookieJar,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    let admin = require_admin(&state.db, &jar, FORBIDDEN).await?;
+    let admin =
+        require_permission(&state.db, &jar, Permission::CollectionsManage, FORBIDDEN).await?;
     let current = load_collection(&state.db, id).await?;
 
     let failed = || internal("Could not delete the collection.");
@@ -389,7 +400,8 @@ pub async fn add_service(
     Path(id): Path<i64>,
     Json(input): Json<AddServiceInput>,
 ) -> Result<Json<Collection>, ApiError> {
-    let admin = require_admin(&state.db, &jar, FORBIDDEN).await?;
+    let admin =
+        require_permission(&state.db, &jar, Permission::CollectionsManage, FORBIDDEN).await?;
     load_collection(&state.db, id).await?;
     let key = input.service_key.trim().to_string();
     if key.is_empty() {
@@ -427,7 +439,8 @@ pub async fn remove_service(
     jar: CookieJar,
     Path((id, key)): Path<(i64, String)>,
 ) -> Result<Json<Collection>, ApiError> {
-    let admin = require_admin(&state.db, &jar, FORBIDDEN).await?;
+    let admin =
+        require_permission(&state.db, &jar, Permission::CollectionsManage, FORBIDDEN).await?;
     let removed =
         sqlx::query("DELETE FROM collection_members WHERE collection_id = $1 AND service_id = $2")
             .bind(id)

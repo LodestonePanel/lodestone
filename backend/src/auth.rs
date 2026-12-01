@@ -16,7 +16,11 @@ use sqlx::FromRow;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::{Duration as CookieDuration, OffsetDateTime};
 
-use crate::{AppState, db::Db};
+use crate::{
+    AppState,
+    db::Db,
+    roles::{self, Permission},
+};
 
 pub const SESSION_COOKIE: &str = "granite_session";
 /// Default session lifetime. Active sessions are renewed on use, so staying
@@ -46,14 +50,82 @@ fn default_remember() -> bool {
     true
 }
 
-#[derive(Debug, Serialize, FromRow)]
+/// A signed-in account with its role and the panel permissions it grants.
+#[derive(Debug, Serialize)]
 pub struct User {
     pub id: i64,
     pub email: String,
     pub username: String,
     pub display_name: String,
     pub avatar_key: String,
+    pub role_id: i64,
+    /// Name of the role, e.g. `admin` or `user`.
     pub role: String,
+    /// Effective panel permissions (see `roles.rs`).
+    pub permissions: Vec<Permission>,
+}
+
+impl User {
+    pub fn can(&self, permission: Permission) -> bool {
+        self.permissions.contains(&permission)
+    }
+
+    pub fn can_any(&self, permissions: &[Permission]) -> bool {
+        permissions.iter().any(|permission| self.can(*permission))
+    }
+}
+
+/// Database shape of [`User`]; see [`select_user!`].
+#[derive(Debug, FromRow)]
+pub struct UserRow {
+    id: i64,
+    email: String,
+    username: String,
+    display_name: String,
+    avatar_key: String,
+    role_id: i64,
+    role_name: String,
+    role_permissions: String,
+}
+
+impl From<UserRow> for User {
+    fn from(row: UserRow) -> Self {
+        Self {
+            permissions: roles::effective(row.role_id, &row.role_permissions),
+            id: row.id,
+            email: row.email,
+            username: row.username,
+            display_name: row.display_name,
+            avatar_key: row.avatar_key,
+            role_id: row.role_id,
+            role: row.role_name,
+        }
+    }
+}
+
+/// Base query for [`UserRow`]; the argument (joins, filters, ordering) is
+/// appended at compile time so the SQL stays a static string. A missing role
+/// grants nothing instead of hiding the account.
+macro_rules! select_user {
+    ($tail:literal) => {
+        concat!(
+            "SELECT u.id, u.email, u.username, u.display_name, u.avatar_key, u.role_id,
+                    COALESCE(r.name, '') AS role_name,
+                    COALESCE(r.permissions, '[]') AS role_permissions
+               FROM users u
+               LEFT JOIN roles r ON r.id = u.role_id ",
+            $tail
+        )
+    };
+}
+
+/// Load one account with its role.
+pub async fn load_user(db: &Db, id: i64) -> Result<Option<User>, sqlx::Error> {
+    sqlx::query_as::<_, UserRow>(select_user!("WHERE u.id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await
+        .map(|row| row.map(User::from))
 }
 
 /// Public view of a user, safe to show to other signed-in users (no email).
@@ -66,11 +138,7 @@ pub struct UserSummary {
 #[derive(Debug, FromRow)]
 struct UserRecord {
     id: i64,
-    email: String,
-    username: String,
-    display_name: String,
     password_hash: String,
-    role: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -300,18 +368,17 @@ pub async fn current_user(db: &Db, jar: &CookieJar) -> Result<User, ApiError> {
     };
 
     let token_hash = hash_token(cookie.value());
-    let user = sqlx::query_as::<_, User>(
-        "SELECT u.id, u.email, u.username, u.display_name, u.avatar_key, u.role
-           FROM sessions s
-           JOIN users u ON u.id = s.user_id
-          WHERE s.token_hash = $1 AND s.expires_at > $2",
-    )
+    let user: User = sqlx::query_as::<_, UserRow>(select_user!(
+        "JOIN sessions s ON s.user_id = u.id
+          WHERE s.token_hash = $1 AND s.expires_at > $2"
+    ))
     .bind(&token_hash)
     .bind(now())
     .fetch_optional(db)
     .await
     .map_err(|_| internal("Could not look up the session."))?
-    .ok_or_else(unauthorized)?;
+    .ok_or_else(unauthorized)?
+    .into();
 
     // Sliding renewal only for sessions whose chosen lifetime allows it: a
     // short "do not keep me signed in" session must stay short.
@@ -342,10 +409,29 @@ pub async fn current_user(db: &Db, jar: &CookieJar) -> Result<User, ApiError> {
     Ok(user)
 }
 
-/// The signed-in user, provided they are an administrator.
-pub async fn require_admin(db: &Db, jar: &CookieJar, message: &str) -> Result<User, ApiError> {
+/// The signed-in user, provided their role grants `permission`.
+pub async fn require_permission(
+    db: &Db,
+    jar: &CookieJar,
+    permission: Permission,
+    message: &str,
+) -> Result<User, ApiError> {
     let user = current_user(db, jar).await?;
-    if user.role != "admin" {
+    if !user.can(permission) {
+        return Err(forbidden(message));
+    }
+    Ok(user)
+}
+
+/// The signed-in user, provided their role grants any of `permissions`.
+pub async fn require_any_permission(
+    db: &Db,
+    jar: &CookieJar,
+    permissions: &[Permission],
+    message: &str,
+) -> Result<User, ApiError> {
+    let user = current_user(db, jar).await?;
+    if !user.can_any(permissions) {
         return Err(forbidden(message));
     }
     Ok(user)
@@ -380,16 +466,19 @@ pub async fn register(
     }
 
     let password_hash = hash_password(&input.password)?;
-    // The very first account to sign up becomes the administrator; every
-    // account after that is a regular user. The migration backfills any
-    // accounts that already exist when this column is added.
+    // The very first account to sign up gets the built-in admin role; every
+    // account after that gets the default `user` role.
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(&state.db)
         .await
         .map_err(|_| internal("Could not create the account."))?;
-    let role = if count == 0 { "admin" } else { "user" };
+    let role_id = if count == 0 {
+        roles::ADMIN_ROLE_ID
+    } else {
+        roles::USER_ROLE_ID
+    };
     let user_id = match sqlx::query_scalar::<_, i64>(
-        "INSERT INTO users (email, username, display_name, password_hash, role)
+        "INSERT INTO users (email, username, display_name, password_hash, role_id)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING id",
     )
@@ -397,7 +486,7 @@ pub async fn register(
     .bind(&username)
     .bind(&username)
     .bind(&password_hash)
-    .bind(role)
+    .bind(role_id)
     .fetch_one(&state.db)
     .await
     {
@@ -410,14 +499,10 @@ pub async fn register(
         Err(_) => return Err(internal("Could not create the account.")),
     };
 
-    let user = User {
-        id: user_id,
-        email,
-        display_name: username.clone(),
-        username,
-        avatar_key: String::new(),
-        role: role.to_string(),
-    };
+    let user = load_user(&state.db, user_id)
+        .await
+        .map_err(|_| internal("Could not load the new account."))?
+        .ok_or_else(|| internal("Could not load the new account."))?;
     let jar = start_session(&state.db, jar, user_id, SESSION_TTL, secure_cookie(&uri)).await?;
     Ok((jar, Json(AuthResponse { user })))
 }
@@ -434,13 +519,12 @@ pub async fn login(
     }
     state.login_limit.check(&format!("login:{email}"))?;
 
-    let record: Option<UserRecord> = sqlx::query_as(
-        "SELECT id, email, username, display_name, password_hash, role FROM users WHERE email = $1",
-    )
-    .bind(&email)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|_| internal("Could not look up the account."))?;
+    let record: Option<UserRecord> =
+        sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|_| internal("Could not look up the account."))?;
 
     let Some(record) = record else {
         return Err(unauthorized());
@@ -448,14 +532,10 @@ pub async fn login(
 
     verify_password(&input.password, &record.password_hash)?;
 
-    let user = User {
-        id: record.id,
-        email: record.email,
-        username: record.username,
-        display_name: record.display_name,
-        avatar_key: String::new(),
-        role: record.role,
-    };
+    let user = load_user(&state.db, record.id)
+        .await
+        .map_err(|_| internal("Could not look up the account."))?
+        .ok_or_else(unauthorized)?;
     let ttl = if input.remember {
         REMEMBER_TTL
     } else {
@@ -617,24 +697,25 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> (CookieJar
     (jar.remove(removal), StatusCode::NO_CONTENT)
 }
 
-/// All registered users, used e.g. to pick a server owner. Administrators see
-/// every account (with email and role); everyone else only sees people they
-/// already share a service with, so signups cannot enumerate the directory.
+/// All registered users, used e.g. to pick a server owner. Accounts allowed to
+/// view users see every account (with email and role); everyone else only
+/// sees people they already share a service with, so signups cannot
+/// enumerate the directory.
 pub async fn list_users(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
 
-    if user.role == "admin" {
-        let users: Vec<User> = sqlx::query_as::<_, User>(
-            "SELECT id, email, username, display_name, avatar_key, role
-               FROM users
-           ORDER BY LOWER(username), id",
-        )
-        .fetch_all(&state.db)
-        .await
-        .map_err(|_| internal("Could not list users."))?;
+    if user.can(Permission::UsersView) {
+        let users: Vec<User> =
+            sqlx::query_as::<_, UserRow>(select_user!("ORDER BY LOWER(u.username), u.id"))
+                .fetch_all(&state.db)
+                .await
+                .map_err(|_| internal("Could not list users."))?
+                .into_iter()
+                .map(User::from)
+                .collect();
         return Ok(Json(json!({ "users": users })));
     }
 

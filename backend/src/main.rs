@@ -12,6 +12,7 @@ mod permissions;
 mod players;
 mod plugins;
 mod ratelimit;
+mod roles;
 mod s3;
 mod servers;
 mod services;
@@ -88,6 +89,11 @@ async fn main() {
         )
         .route("/v0/admin/users/{id}/role", patch(admin::update_user_role))
         .route("/v0/admin/users/{id}", delete(admin::delete_user))
+        .route("/v0/admin/roles", get(roles::list).post(roles::create))
+        .route(
+            "/v0/admin/roles/{id}",
+            patch(roles::update).delete(roles::delete),
+        )
         .route(
             "/v0/admin/services",
             get(services::list).post(services::create),

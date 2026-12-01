@@ -30,6 +30,7 @@ use crate::{
         Limits, PowerAction, PowerError, ServerKind, Software, TemplateSettings, strip_formatting,
     },
     permissions::{self, Permission},
+    roles,
 };
 
 const MAX_NAME_LENGTH: usize = 64;
@@ -511,8 +512,8 @@ pub async fn list_servers(
 ) -> Result<Json<ServersResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
 
-    let rows: Vec<ServerRow> = if user.role == "admin" {
-        // Administrators see every service on the panel.
+    let rows: Vec<ServerRow> = if user.can(roles::Permission::ServersViewAll) {
+        // Roles with this permission see every service on the panel.
         sqlx::query_as::<_, ServerRow>(select_server!("ORDER BY s.id DESC"))
             .fetch_all(&state.db)
             .await
@@ -768,8 +769,8 @@ pub async fn create_server(
     Json(input): Json<CreateServerInput>,
 ) -> Result<(StatusCode, Json<ServerResponse>), ApiError> {
     let user = current_user(&state.db, &jar).await?;
-    if user.role != "admin" {
-        return Err(forbidden("Only administrators can create services."));
+    if !user.can(roles::Permission::ServersCreate) {
+        return Err(forbidden("You are not allowed to create services."));
     }
 
     let name = input.name.trim().to_string();
