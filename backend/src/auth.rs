@@ -109,6 +109,10 @@ impl ApiError {
             message: message.into(),
         }
     }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
 }
 
 impl IntoResponse for ApiError {
@@ -335,6 +339,19 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
         }
     }
 
+    Ok(user)
+}
+
+/// The signed-in user, provided they are an administrator.
+pub async fn require_admin(
+    db: &SqlitePool,
+    jar: &CookieJar,
+    message: &str,
+) -> Result<User, ApiError> {
+    let user = current_user(db, jar).await?;
+    if user.role != "admin" {
+        return Err(forbidden(message));
+    }
     Ok(user)
 }
 

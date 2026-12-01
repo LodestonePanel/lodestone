@@ -1,0 +1,14 @@
+# Service definition ("egg"). The file name without `.toml` is the service key.
+# See backend/src/services.rs for every supported field.
+name = "Nginx web server"
+description = "Serves static files with the official nginx image."
+kind = "docker"
+image = "docker.io/library/nginx:stable-alpine"
+# The panel publishes the chosen host port to container port 25565, so nginx is
+# told to listen there. The command runs with `sh -c` inside the container.
+startup_command = "sed -i '/listen/s/80;/25565;/' /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"
+
+[resources]
+memory_mb = 256
+cpu_cores = 1
+pids_limit = 128

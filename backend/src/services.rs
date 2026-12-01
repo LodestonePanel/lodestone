@@ -1,247 +1,771 @@
 //! Service definitions ("eggs").
 //!
 //! Each service is a Pterodactyl-style template defined by a TOML file under
-//! the `services/` directory (configurable with `LODSTONE_SERVICES_DIR`).
-//! Collections (see `collections.rs`) group multiple service definitions
-//! together so administrators can present curated template sets when creating
+//! the `services/` directory (configurable with `LODESTONE_SERVICES_DIR`). The
+//! file stem is the service key, e.g. `services/minecraft-paper.toml` is the
+//! service `minecraft-paper`. Collections (see `collections.rs`) group several
+//! services so administrators can offer curated template sets when creating
 //! servers.
+//!
+//! ```toml
+//! name = "Minecraft Paper"            # required
+//! description = "Fast Paper server."  # optional
+//! kind = "minecraft"                  # required: minecraft | docker | blank
+//! software = "paper"                  # minecraft only (vanilla, paper, ...)
+//! image = "nginx:latest"              # docker only, required there
+//! startup_command = "nginx -g 'daemon off;'"  # docker only, run with `sh -c`
+//!
+//! [resources]                         # optional; 0 = runtime default
+//! memory_mb = 2048
+//! cpu_cores = 2
+//! pids_limit = 512
+//!
+//! [env]                               # optional extra container variables
+//! DIFFICULTY = "hard"
+//! ```
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::{
+    collections::BTreeMap,
+    io::ErrorKind,
+    path::{Path as FsPath, PathBuf},
+};
 
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{ApiError, bad_request, internal};
+use crate::{
+    AppState, audit,
+    auth::{ApiError, bad_request, conflict, internal, not_found, require_admin},
+    containers::{Limits, ServerKind, Software},
+    servers::{validate_image, validate_limits},
+};
 
 const DEFAULT_SERVICES_DIR: &str = "services";
+const MAX_KEY_LENGTH: usize = 64;
+const MAX_SOURCE_BYTES: usize = 64 * 1024;
+const MAX_NAME_LENGTH: usize = 100;
+const MAX_DESCRIPTION_LENGTH: usize = 500;
+const MAX_COMMAND_LENGTH: usize = 1024;
+const MAX_ENV_ENTRIES: usize = 64;
+const MAX_ENV_KEY_LENGTH: usize = 128;
+const MAX_ENV_VALUE_LENGTH: usize = 4096;
+/// Variables the panel itself sets on Minecraft containers. A template must not
+/// override them, or the console, port mapping, or memory sizing would break.
+const RESERVED_MINECRAFT_ENV: [&str; 7] = [
+    "EULA",
+    "MEMORY",
+    "TYPE",
+    "ENABLE_RCON",
+    "RCON_PASSWORD",
+    "RCON_PORT",
+    "SERVER_PORT",
+];
 
-/// Where service TOML files live. Defaults to `services/` next to the working
-/// directory; override with `LODSTONE_SERVICES_DIR`.
-fn services_dir() -> PathBuf {
-    std::env::var("LODSTONE_SERVICES_DIR")
+/// Where service TOML files live. Defaults to `services/` relative to the
+/// working directory; override with `LODESTONE_SERVICES_DIR`.
+pub fn services_dir() -> PathBuf {
+    std::env::var("LODESTONE_SERVICES_DIR")
         .ok()
         .filter(|value| !value.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SERVICES_DIR))
 }
 
-/// One parsed service definition. `key` is the file stem without `.toml`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// One parsed and validated service definition.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceDefinition {
+    /// File stem of the TOML file; stable identifier used by collections.
     pub key: String,
     pub name: String,
     pub description: String,
-    /// `minecraft`, `docker`, or `blank`.
-    pub kind: String,
-    /// Minecraft software (`vanilla`, `paper`, …) when `kind == "minecraft"`.
-    pub software: String,
-    /// Container image for `docker` (and the default Minecraft image).
+    pub kind: ServerKind,
+    /// Minecraft software; only set when `kind == "minecraft"`.
+    pub software: Option<Software>,
+    /// Container image; only set when `kind == "docker"`.
     pub image: String,
-    /// Startup command passed to the container.
+    /// Command run with `sh -c` inside a Docker service; empty keeps the
+    /// image's own entrypoint.
     pub startup_command: String,
     pub resources: ServiceResources,
-    /// Environment variables injected into the container.
-    pub env: HashMap<String, String>,
+    /// Extra environment variables injected into the container.
+    pub env: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl ServiceDefinition {
+    /// `KEY=value` pairs as passed to the container runtime.
+    pub fn env_pairs(&self) -> Vec<String> {
+        self.env
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceResources {
-    #[serde(rename = "memoryMb")]
     pub memory_mb: u32,
-    #[serde(rename = "cpuCores")]
     pub cpu_cores: u32,
-    #[serde(rename = "pidsLimit")]
     pub pids_limit: u32,
 }
 
-#[derive(Debug, Deserialize)]
-struct ServiceToml {
-    name: String,
-    description: String,
-    kind: String,
-    software: String,
-    image: String,
-    startup_command: String,
-    resources: ServiceResourcesToml,
-    env: HashMap<String, String>,
+impl ServiceResources {
+    pub fn limits(self) -> Limits {
+        Limits {
+            memory_mb: self.memory_mb,
+            cpu_cores: self.cpu_cores,
+            pids_limit: self.pids_limit,
+        }
+    }
 }
 
-#[derive(Debug, Deserialize, Default)]
-struct ServiceResourcesToml {
+/// A TOML file that exists on disk but does not describe a valid service.
+#[derive(Debug, Clone, Serialize)]
+pub struct InvalidService {
+    pub key: String,
+    pub error: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ServiceToml {
+    name: String,
+    #[serde(default)]
+    description: String,
+    kind: ServerKind,
+    #[serde(default)]
+    software: Option<Software>,
+    #[serde(default)]
+    image: String,
+    #[serde(default)]
+    startup_command: String,
+    #[serde(default)]
+    resources: ResourcesToml,
+    #[serde(default)]
+    env: BTreeMap<String, toml::Value>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResourcesToml {
+    #[serde(default)]
     memory_mb: u32,
+    #[serde(default)]
     cpu_cores: u32,
+    #[serde(default)]
     pids_limit: u32,
 }
 
-/// List every service definition found on disk.
-pub fn list_service_definitions() -> Result<Vec<ServiceDefinition>, ApiError> {
-    let dir = services_dir();
-    let entries = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Vec::new());
-        }
-        Err(error) => {
-            return Err(internal(format!(
-                "Could not read the services directory {dir:?}: {error}"
-            )));
-        }
-    };
+/// Keys become file names, so only a conservative character set is allowed.
+pub fn validate_key(key: &str) -> Result<(), ApiError> {
+    let valid = !key.is_empty()
+        && key.len() <= MAX_KEY_LENGTH
+        && key
+            .chars()
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
+        && key
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_');
+    if valid {
+        Ok(())
+    } else {
+        Err(bad_request(format!(
+            "Service keys must be 1-{MAX_KEY_LENGTH} lowercase letters, digits, '-' or '_', starting with a letter or digit."
+        )))
+    }
+}
 
-    let mut definitions = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("toml") {
-            continue;
+fn has_control(value: &str) -> bool {
+    value.chars().any(char::is_control)
+}
+
+fn env_value(key: &str, value: toml::Value) -> Result<String, String> {
+    match value {
+        toml::Value::String(text) => Ok(text),
+        toml::Value::Integer(number) => Ok(number.to_string()),
+        toml::Value::Float(number) => Ok(number.to_string()),
+        toml::Value::Boolean(flag) => Ok(flag.to_string()),
+        _ => Err(format!("env.{key} must be a string, number, or boolean.")),
+    }
+}
+
+/// Parse and validate the TOML source of one service definition.
+pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, String> {
+    let raw: ServiceToml = toml::from_str(source).map_err(|error| error.to_string())?;
+
+    let name = raw.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > MAX_NAME_LENGTH {
+        return Err(format!("name must be 1-{MAX_NAME_LENGTH} characters."));
+    }
+    if has_control(&name) {
+        return Err("name cannot contain control characters.".into());
+    }
+    let description = raw.description.trim().to_string();
+    if description.chars().count() > MAX_DESCRIPTION_LENGTH {
+        return Err(format!(
+            "description can be at most {MAX_DESCRIPTION_LENGTH} characters."
+        ));
+    }
+
+    let image = raw.image.trim().to_string();
+    let startup_command = raw.startup_command.trim().to_string();
+    match raw.kind {
+        ServerKind::Minecraft => {
+            if raw.software.is_none() {
+                return Err(
+                    "Minecraft services need software = \"vanilla\", \"paper\", \"purpur\", \"fabric\", \"forge\" or \"neoforge\"."
+                        .into(),
+                );
+            }
+            if !image.is_empty() {
+                return Err(
+                    "image only applies to docker services; Minecraft services use the panel's Minecraft image."
+                        .into(),
+                );
+            }
+            if !startup_command.is_empty() {
+                return Err(
+                    "startup_command only applies to docker services; the Minecraft image starts the server itself."
+                        .into(),
+                );
+            }
         }
-        let Some(key) = path.file_stem().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        match parse_service_file(&path, key) {
-            Ok(definition) => definitions.push(definition),
-            Err(error) => {
-                eprintln!("Skipping malformed service {key}: {error:?}");
+        ServerKind::Docker => {
+            if raw.software.is_some() {
+                return Err("software only applies to minecraft services.".into());
+            }
+            if image.is_empty() {
+                return Err("Docker services need an image.".into());
+            }
+            validate_image(&image).map_err(|error| error.message().to_string())?;
+            if startup_command.chars().count() > MAX_COMMAND_LENGTH {
+                return Err(format!(
+                    "startup_command can be at most {MAX_COMMAND_LENGTH} characters."
+                ));
+            }
+            if has_control(&startup_command) {
+                return Err("startup_command cannot contain control characters.".into());
+            }
+        }
+        ServerKind::Blank => {
+            if raw.software.is_some() || !image.is_empty() || !startup_command.is_empty() {
+                return Err(
+                    "Blank services only take name, description and resources; their workload lives in compose.yaml."
+                        .into(),
+                );
+            }
+            if !raw.env.is_empty() {
+                return Err("Blank services cannot set env; use compose.yaml instead.".into());
             }
         }
     }
 
-    definitions.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(definitions)
-}
-
-/// Look up a single service definition by its key.
-#[allow(dead_code)]
-pub fn get_service_definition(key: &str) -> Result<Option<ServiceDefinition>, ApiError> {
-    let path = services_dir().join(format!("{key}.toml"));
-    if !path.exists() {
-        return Ok(None);
-    }
-    parse_service_file(&path, key).map(Some)
-}
-
-fn parse_service_file(path: &std::path::Path, key: &str) -> Result<ServiceDefinition, ApiError> {
-    let contents = std::fs::read_to_string(path)
-        .map_err(|error| internal(format!("Could not read service definition {key}: {error}")))?;
-    let parsed: ServiceToml = toml::from_str(&contents).map_err(|error| {
-        bad_request(format!(
-            "Service definition {key} is not valid TOML: {error}"
-        ))
+    let resources = ServiceResources {
+        memory_mb: raw.resources.memory_mb,
+        cpu_cores: raw.resources.cpu_cores,
+        pids_limit: raw.resources.pids_limit,
+    };
+    validate_limits(resources.limits()).map_err(|error| {
+        // The shared validator speaks in API field names; translate them to
+        // the TOML keys used in service files.
+        error
+            .message()
+            .replace("memoryMb", "resources.memory_mb")
+            .replace("cpuCores", "resources.cpu_cores")
+            .replace("pidsLimit", "resources.pids_limit")
     })?;
 
-    let kind = parsed.kind.trim().to_lowercase();
-    if !matches!(kind.as_str(), "minecraft" | "docker" | "blank") {
-        return Err(bad_request(format!(
-            "Service definition {key} has an invalid kind '{kind}'."
-        )));
+    if raw.env.len() > MAX_ENV_ENTRIES {
+        return Err(format!(
+            "A service can set at most {MAX_ENV_ENTRIES} env variables."
+        ));
+    }
+    let mut env = BTreeMap::new();
+    for (env_key, value) in raw.env {
+        let valid_key = !env_key.is_empty()
+            && env_key.len() <= MAX_ENV_KEY_LENGTH
+            && env_key
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+            && env_key
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if !valid_key {
+            return Err(format!(
+                "env.{env_key} is not a valid variable name (letters, digits and '_', not starting with a digit)."
+            ));
+        }
+        if raw.kind == ServerKind::Minecraft
+            && RESERVED_MINECRAFT_ENV.contains(&env_key.to_ascii_uppercase().as_str())
+        {
+            return Err(format!(
+                "env.{env_key} is managed by the panel and cannot be set."
+            ));
+        }
+        let value = env_value(&env_key, value)?;
+        if value.chars().count() > MAX_ENV_VALUE_LENGTH || value.contains('\0') {
+            return Err(format!("env.{env_key} is too long or contains a NUL byte."));
+        }
+        env.insert(env_key, value);
     }
 
     Ok(ServiceDefinition {
         key: key.to_string(),
-        name: parsed.name,
-        description: parsed.description,
-        kind,
-        software: parsed.software.trim().to_lowercase(),
-        image: parsed.image.trim().to_string(),
-        startup_command: parsed.startup_command,
-        resources: ServiceResources {
-            memory_mb: parsed.resources.memory_mb,
-            cpu_cores: parsed.resources.cpu_cores,
-            pids_limit: parsed.resources.pids_limit,
-        },
-        env: parsed.env,
+        name,
+        description,
+        kind: raw.kind,
+        software: raw.software,
+        image,
+        startup_command,
+        resources,
+        env,
     })
+}
+
+/// The key for a directory entry, if it looks like a service file.
+fn key_for_path(path: &FsPath) -> Option<String> {
+    if path.extension().and_then(|ext| ext.to_str()) != Some("toml") {
+        return None;
+    }
+    let stem = path.file_stem()?.to_str()?;
+    validate_key(stem).ok()?;
+    Some(stem.to_string())
+}
+
+/// Every service file in `dir`, split into valid and invalid definitions.
+pub(crate) async fn load_all_in(
+    dir: &FsPath,
+) -> std::io::Result<(Vec<ServiceDefinition>, Vec<InvalidService>)> {
+    let mut entries = match tokio::fs::read_dir(dir).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        Err(error) => return Err(error),
+    };
+
+    let mut services = Vec::new();
+    let mut invalid = Vec::new();
+    while let Some(entry) = entries.next_entry().await? {
+        let path = entry.path();
+        let Some(key) = key_for_path(&path) else {
+            continue;
+        };
+        let result = match tokio::fs::read_to_string(&path).await {
+            Ok(source) => parse_service(&key, &source),
+            Err(error) => Err(format!("Could not read the file: {error}")),
+        };
+        match result {
+            Ok(service) => services.push(service),
+            Err(error) => invalid.push(InvalidService { key, error }),
+        }
+    }
+
+    services.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    invalid.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok((services, invalid))
+}
+
+pub(crate) async fn load_all() -> Result<(Vec<ServiceDefinition>, Vec<InvalidService>), ApiError> {
+    load_all_in(&services_dir()).await.map_err(|error| {
+        eprintln!("Could not read the services directory: {error}");
+        internal("Could not read the service definitions.")
+    })
+}
+
+/// Raw TOML of one service, or `None` when no such file exists.
+async fn read_source(key: &str) -> Result<Option<String>, ApiError> {
+    validate_key(key)?;
+    match tokio::fs::read_to_string(services_dir().join(format!("{key}.toml"))).await {
+        Ok(source) => Ok(Some(source)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => {
+            eprintln!("Could not read service {key}: {error}");
+            Err(internal("Could not read that service definition."))
+        }
+    }
+}
+
+/// A valid service definition by key. Missing files are 404, broken ones 400.
+pub(crate) async fn find_definition(key: &str) -> Result<ServiceDefinition, ApiError> {
+    let source = read_source(key)
+        .await?
+        .ok_or_else(|| not_found(format!("The service \"{key}\" does not exist.")))?;
+    parse_service(key, &source)
+        .map_err(|error| bad_request(format!("The service \"{key}\" is invalid: {error}")))
+}
+
+async fn write_source(key: &str, source: &str, create: bool) -> Result<(), ApiError> {
+    let dir = services_dir();
+    tokio::fs::create_dir_all(&dir).await.map_err(|error| {
+        eprintln!("Could not create the services directory: {error}");
+        internal("Could not create the services directory.")
+    })?;
+    let path = dir.join(format!("{key}.toml"));
+
+    if create {
+        // `create_new` makes two concurrent creations of the same key safe.
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .await
+            .map_err(|error| {
+                if error.kind() == ErrorKind::AlreadyExists {
+                    conflict(format!("A service with the key \"{key}\" already exists."))
+                } else {
+                    eprintln!("Could not create service {key}: {error}");
+                    internal("Could not save the service definition.")
+                }
+            })?;
+        use tokio::io::AsyncWriteExt;
+        let written = async {
+            file.write_all(source.as_bytes()).await?;
+            file.sync_all().await
+        }
+        .await;
+        if let Err(error) = written {
+            let _ = tokio::fs::remove_file(&path).await;
+            eprintln!("Could not write service {key}: {error}");
+            return Err(internal("Could not save the service definition."));
+        }
+        return Ok(());
+    }
+
+    // Replace atomically so readers never see a half-written definition.
+    let temporary = dir.join(format!(".{key}.{:016x}.tmp", rand::random::<u64>()));
+    let result = async {
+        tokio::fs::write(&temporary, source.as_bytes()).await?;
+        tokio::fs::rename(&temporary, &path).await
+    }
+    .await;
+    if let Err(error) = result {
+        let _ = tokio::fs::remove_file(&temporary).await;
+        eprintln!("Could not write service {key}: {error}");
+        return Err(internal("Could not save the service definition."));
+    }
+    Ok(())
+}
+
+fn check_source_size(source: &str) -> Result<(), ApiError> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(bad_request("Service definitions can be at most 64 KiB."));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct ServicesResponse {
+    services: Vec<ServiceDefinition>,
+    /// Files that exist but fail to parse or validate, so admins can fix them.
+    invalid: Vec<InvalidService>,
+}
+
+#[derive(Serialize)]
+pub struct ServiceSourceResponse {
+    key: String,
+    source: String,
+    /// Present when the source is valid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service: Option<ServiceDefinition>,
+    /// Present when the source is invalid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateServiceInput {
+    key: String,
+    source: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateServiceInput {
+    source: String,
+}
+
+/// `GET /v0/admin/services` — every service definition on disk.
+pub async fn list(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<ServicesResponse>, ApiError> {
+    require_admin(&state.db, &jar, "Only administrators can view services.").await?;
+    let (services, invalid) = load_all().await?;
+    Ok(Json(ServicesResponse { services, invalid }))
+}
+
+/// `GET /v0/admin/services/{key}` — the raw TOML of one service, for editing.
+pub async fn get(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(key): Path<String>,
+) -> Result<Json<ServiceSourceResponse>, ApiError> {
+    require_admin(&state.db, &jar, "Only administrators can view services.").await?;
+    let source = read_source(&key)
+        .await?
+        .ok_or_else(|| not_found("That service does not exist."))?;
+    let (service, error) = match parse_service(&key, &source) {
+        Ok(service) => (Some(service), None),
+        Err(error) => (None, Some(error)),
+    };
+    Ok(Json(ServiceSourceResponse {
+        key,
+        source,
+        service,
+        error,
+    }))
+}
+
+/// `POST /v0/admin/services` — add a new service definition from TOML.
+pub async fn create(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(input): Json<CreateServiceInput>,
+) -> Result<(StatusCode, Json<ServiceDefinition>), ApiError> {
+    let admin = require_admin(&state.db, &jar, "Only administrators can add services.").await?;
+    let key = input.key.trim().to_string();
+    validate_key(&key)?;
+    check_source_size(&input.source)?;
+    let service = parse_service(&key, &input.source).map_err(bad_request)?;
+    write_source(&key, &input.source, true).await?;
+    audit::record(
+        &state.db,
+        &admin,
+        "service_created",
+        &key,
+        Some(&service.name),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(service)))
+}
+
+/// `PUT /v0/admin/services/{key}` — replace the TOML of an existing service.
+pub async fn update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(key): Path<String>,
+    Json(input): Json<UpdateServiceInput>,
+) -> Result<Json<ServiceDefinition>, ApiError> {
+    let admin = require_admin(&state.db, &jar, "Only administrators can edit services.").await?;
+    if read_source(&key).await?.is_none() {
+        return Err(not_found("That service does not exist."));
+    }
+    check_source_size(&input.source)?;
+    let service = parse_service(&key, &input.source).map_err(bad_request)?;
+    write_source(&key, &input.source, false).await?;
+    audit::record(
+        &state.db,
+        &admin,
+        "service_updated",
+        &key,
+        Some(&service.name),
+    )
+    .await;
+    Ok(Json(service))
+}
+
+/// `DELETE /v0/admin/services/{key}` — delete a service file and drop it from
+/// every collection. Servers created from it are not affected.
+pub async fn delete(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(key): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let admin = require_admin(&state.db, &jar, "Only administrators can delete services.").await?;
+    validate_key(&key)?;
+    match tokio::fs::remove_file(services_dir().join(format!("{key}.toml"))).await {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Err(not_found("That service does not exist."));
+        }
+        Err(error) => {
+            eprintln!("Could not delete service {key}: {error}");
+            return Err(internal("Could not delete the service definition."));
+        }
+    }
+    if let Err(error) = sqlx::query("DELETE FROM collection_members WHERE service_id = ?")
+        .bind(&key)
+        .execute(&state.db)
+        .await
+    {
+        eprintln!("Could not remove service {key} from collections: {error}");
+    }
+    audit::record(&state.db, &admin, "service_deleted", &key, None).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
-    fn write_temp_service(dir: &std::path::Path, key: &str, contents: &str) {
-        fs::create_dir_all(dir).ok();
-        fs::write(dir.join(format!("{key}.toml")), contents).ok();
-    }
-
-    const GOOD: &str = r#"
-name = "Demo Service"
+    const PAPER: &str = r#"
+name = "Demo Paper"
 description = "A demo template."
 kind = "minecraft"
-software = "vanilla"
-image = "docker.io/itzg/minecraft-server:latest"
-startup_command = ""
+software = "paper"
+
 [resources]
-memory_mb = 1024
+memory_mb = 2048
 cpu_cores = 2
-pids_limit = 256
+pids_limit = 512
+
 [env]
-EULA = "true"
-TYPE = "VANILLA"
+DIFFICULTY = "hard"
+MAX_PLAYERS = 20
+ONLINE_MODE = true
 "#;
 
     #[test]
-    fn lists_and_gets_service_definitions() {
-        let dir = std::env::temp_dir().join("lodestone-services-test");
-        let _ = fs::remove_dir_all(&dir);
-        write_temp_service(&dir, "demo", GOOD);
-        write_temp_service(
-            &dir,
-            "web",
-            r#"
-name = "Web App"
-description = "x"
-kind = "docker"
-software = ""
-image = "nginx:latest"
-startup_command = ""
-[resources]
-memory_mb = 0
-cpu_cores = 0
-pids_limit = 0
-[env]
-"#,
+    fn parses_a_minecraft_service() {
+        let service = parse_service("demo", PAPER).unwrap();
+        assert_eq!(service.name, "Demo Paper");
+        assert_eq!(service.kind, ServerKind::Minecraft);
+        assert_eq!(service.software, Some(Software::Paper));
+        assert_eq!(service.resources.memory_mb, 2048);
+        assert_eq!(
+            service.env.get("MAX_PLAYERS").map(String::as_str),
+            Some("20")
         );
-
-        unsafe {
-            std::env::set_var("LODSTONE_SERVICES_DIR", &dir);
-        }
-        let all = list_service_definitions().unwrap();
-        unsafe {
-            std::env::remove_var("LODSTONE_SERVICES_DIR");
-        }
-
-        assert_eq!(all.len(), 2);
-        let keys: Vec<&str> = all.iter().map(|d| d.key.as_str()).collect();
-        assert!(keys.contains(&"demo"));
-        assert!(keys.contains(&"web"));
-
-        let demo = all.iter().find(|d| d.key == "demo").unwrap();
-        assert_eq!(demo.name, "Demo Service");
-        assert_eq!(demo.kind, "minecraft");
-        assert_eq!(demo.software, "vanilla");
-        assert_eq!(demo.resources.memory_mb, 1024);
-        assert_eq!(demo.env.get("EULA"), Some(&"true".to_string()));
-
-        // A missing key returns None.
-        assert!(get_service_definition("does-not-exist").unwrap().is_none());
+        assert_eq!(
+            service.env.get("ONLINE_MODE").map(String::as_str),
+            Some("true")
+        );
+        assert!(service.env_pairs().contains(&"DIFFICULTY=hard".to_string()));
     }
 
     #[test]
-    fn ignores_non_toml_files() {
-        let dir = std::env::temp_dir().join("lodestone-services-test2");
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).ok();
-        fs::write(dir.join("README.md"), "# not a service").ok();
-        write_temp_service(&dir, "only", GOOD);
+    fn parses_a_minimal_docker_service() {
+        let service = parse_service(
+            "web",
+            "name = \"Web\"\nkind = \"docker\"\nimage = \"nginx:latest\"\n",
+        )
+        .unwrap();
+        assert_eq!(service.kind, ServerKind::Docker);
+        assert_eq!(service.image, "nginx:latest");
+        assert_eq!(service.resources, ServiceResources::default());
+        assert!(service.env.is_empty());
+    }
 
-        unsafe {
-            std::env::set_var("LODSTONE_SERVICES_DIR", &dir);
+    #[test]
+    fn rejects_invalid_definitions() {
+        let cases = [
+            ("not toml", "name ="),
+            ("unknown kind", "name = \"x\"\nkind = \"vm\""),
+            (
+                "unknown field",
+                "name = \"x\"\nkind = \"blank\"\nflavour = 1",
+            ),
+            ("missing software", "name = \"x\"\nkind = \"minecraft\""),
+            (
+                "unknown software",
+                "name = \"x\"\nkind = \"minecraft\"\nsoftware = \"bukkit2\"",
+            ),
+            ("docker without image", "name = \"x\"\nkind = \"docker\""),
+            (
+                "bad image",
+                "name = \"x\"\nkind = \"docker\"\nimage = \"-v /:/host\"",
+            ),
+            (
+                "image on minecraft",
+                "name = \"x\"\nkind = \"minecraft\"\nsoftware = \"paper\"\nimage = \"a\"",
+            ),
+            ("empty name", "name = \"  \"\nkind = \"blank\""),
+            (
+                "memory out of range",
+                "name = \"x\"\nkind = \"blank\"\n[resources]\nmemory_mb = 64",
+            ),
+            (
+                "reserved env",
+                "name = \"x\"\nkind = \"minecraft\"\nsoftware = \"paper\"\n[env]\nEULA = \"true\"",
+            ),
+            (
+                "bad env key",
+                "name = \"x\"\nkind = \"docker\"\nimage = \"a\"\n[env]\n\"1X\" = \"y\"",
+            ),
+            (
+                "table env value",
+                "name = \"x\"\nkind = \"docker\"\nimage = \"a\"\n[env.X]\ny = 1",
+            ),
+            (
+                "env on blank",
+                "name = \"x\"\nkind = \"blank\"\n[env]\nA = \"b\"",
+            ),
+        ];
+        for (label, source) in cases {
+            assert!(
+                parse_service("x", source).is_err(),
+                "{label} should be rejected"
+            );
         }
-        let all = list_service_definitions().unwrap();
-        unsafe {
-            std::env::remove_var("LODSTONE_SERVICES_DIR");
-        }
+    }
 
-        assert_eq!(all.len(), 1);
-        assert_eq!(all[0].key, "only");
+    #[test]
+    fn validates_keys() {
+        assert!(validate_key("minecraft-paper").is_ok());
+        assert!(validate_key("web_2").is_ok());
+        for key in [
+            "",
+            "../etc",
+            "Upper",
+            "-dash",
+            "a/b",
+            "a.b",
+            &"x".repeat(65),
+        ] {
+            assert!(validate_key(key).is_err(), "{key:?} should be rejected");
+        }
+    }
+
+    #[tokio::test]
+    async fn lists_valid_and_invalid_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "lodestone-services-test-{:016x}",
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("paper.toml"), PAPER).unwrap();
+        std::fs::write(dir.join("broken.toml"), "name = \"x\"").unwrap();
+        std::fs::write(dir.join("README.md"), "# not a service").unwrap();
+        std::fs::write(dir.join(".paper.0000.tmp"), PAPER).unwrap();
+        std::fs::write(dir.join("Bad Key.toml"), PAPER).unwrap();
+
+        let (services, invalid) = load_all_in(&dir).await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0].key, "paper");
+        assert_eq!(invalid.len(), 1);
+        assert_eq!(invalid[0].key, "broken");
+
+        let (none, _) = load_all_in(&dir).await.unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn bundled_services_are_valid() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("services");
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let Some(key) = key_for_path(&path) else {
+                continue;
+            };
+            let source = std::fs::read_to_string(&path).unwrap();
+            if let Err(error) = parse_service(&key, &source) {
+                panic!("{key} is invalid: {error}");
+            }
+        }
     }
 }

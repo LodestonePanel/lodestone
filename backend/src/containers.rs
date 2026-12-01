@@ -64,7 +64,7 @@ pub enum PowerAction {
 }
 
 /// Server software, passed to the itzg image as `TYPE`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Software {
     #[default]
@@ -129,6 +129,15 @@ impl ServerKind {
             _ => Self::Minecraft,
         }
     }
+}
+
+/// Container settings that come from a service template (see `services.rs`).
+#[derive(Debug, Clone, Default)]
+pub struct TemplateSettings {
+    /// Extra `KEY=value` environment variables.
+    pub env: Vec<String>,
+    /// Startup command for image-based services, run with `sh -c`.
+    pub command: Option<String>,
 }
 
 /// Per-service resource limits applied when a container is created. A value of
@@ -272,6 +281,7 @@ impl Runtime {
 
     /// Create and start a Minecraft server container (pulling the image if needed).
     /// World data lives in a named volume so it survives container re-creation.
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_minecraft(
         &self,
         container: &str,
@@ -280,6 +290,7 @@ impl Runtime {
         software: Software,
         server_id: i64,
         limits: Limits,
+        template: &TemplateSettings,
     ) -> Result<(), String> {
         // Written before the first start, so the image keeps it and only adds
         // its own settings (such as RCON) around it.
@@ -297,11 +308,14 @@ impl Runtime {
         } else {
             self.memory.clone()
         };
-        let env = [
+        // Template variables come first; the panel's own settings follow and
+        // win if a key is repeated (service validation already rejects that).
+        let mut env = template.env.clone();
+        env.extend([
             "EULA=TRUE".to_string(),
             format!("MEMORY={memory}"),
             format!("TYPE={}", software.image_type()),
-        ];
+        ]);
         self.run_minecraft(container, &publish, &env, server_id, limits)
             .await
     }
@@ -426,6 +440,7 @@ impl Runtime {
         image: &str,
         server_id: i64,
         limits: Limits,
+        template: &TemplateSettings,
     ) -> Result<(), String> {
         let label = format!("granite.server-id={server_id}");
         let publish = format!("{host_port}:25565");
@@ -447,7 +462,13 @@ impl Runtime {
             &volume,
         ];
         limit_args.append_to(&mut args);
+        for value in &template.env {
+            args.extend(["--env", value.as_str()]);
+        }
         args.push(image);
+        if let Some(command) = template.command.as_deref() {
+            args.extend(["sh", "-c", command]);
+        }
         self.run_checked(&args).await.map(|_| ())
     }
 

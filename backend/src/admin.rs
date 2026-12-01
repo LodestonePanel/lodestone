@@ -17,10 +17,10 @@ use sha2::{Digest, Sha256};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    AppState,
+    AppState, audit,
     auth::{
         ApiError, User, bad_request, conflict, current_user, forbidden, internal, not_found,
-        validate_email,
+        require_admin, validate_email,
     },
 };
 
@@ -107,80 +107,88 @@ fn hash_password(password: &str) -> Result<String, ApiError> {
         .map_err(|_| internal("Could not set a temporary password."))
 }
 
-/// `PATCH /v0/admin/users/{id}/role` — promote or demote an account.
-///
-/// Invariants: an administrator cannot change their own role, and the last
-/// administrator can never be demoted. Demoting an administrator revokes all
-/// of their sessions so they immediately lose admin access.
 #[derive(Debug, Deserialize)]
 pub struct UpdateRoleInput {
     pub role: String,
 }
 
-pub async fn update_user_role(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(id): Path<i64>,
-    Json(input): Json<UpdateRoleInput>,
-) -> Result<Json<User>, ApiError> {
-    let caller = current_user(&state.db, &jar).await?;
-    if caller.role != "admin" {
-        return Err(forbidden("Only administrators can change roles."));
-    }
-    if caller.id == id {
-        return Err(bad_request("You cannot change your own role."));
-    }
-
-    let role = match input.role.as_str() {
-        "user" | "admin" => input.role.to_string(),
-        _ => return Err(bad_request("Role must be either 'user' or 'admin'.")),
-    };
-
-    let target = sqlx::query_as::<_, User>(
+async fn find_user(state: &AppState, id: i64) -> Result<User, ApiError> {
+    sqlx::query_as::<_, User>(
         "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| internal("Could not look up that user."))?
-    .ok_or_else(|| not_found("That user does not exist."))?;
+    .ok_or_else(|| not_found("That user does not exist."))
+}
 
-    if target.role == "admin" && role == "user" {
-        let admin_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
-                .fetch_one(&state.db)
-                .await
-                .map_err(|_| internal("Could not count administrators."))?;
-        if admin_count <= 1 {
-            return Err(bad_request("Cannot demote the last administrator."));
-        }
+/// `PATCH /v0/admin/users/{id}/role` — promote or demote an account.
+///
+/// Invariants: an administrator cannot change their own role, and the last
+/// administrator can never be demoted. Demoting an administrator revokes all
+/// of their sessions so they immediately lose admin access. Every change is
+/// written to the admin audit log.
+pub async fn update_user_role(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+    Json(input): Json<UpdateRoleInput>,
+) -> Result<Json<User>, ApiError> {
+    let caller = require_admin(&state.db, &jar, "Only administrators can change roles.").await?;
+    if caller.id == id {
+        return Err(bad_request("You cannot change your own role."));
+    }
+    let role = match input.role.trim() {
+        role @ ("user" | "admin") => role.to_string(),
+        _ => return Err(bad_request("Role must be either 'user' or 'admin'.")),
+    };
+
+    let target = find_user(&state, id).await?;
+    if target.role == role {
+        return Ok(Json(target));
     }
 
-    sqlx::query("UPDATE users SET role = ? WHERE id = ?")
-        .bind(&role)
-        .bind(id)
-        .execute(&state.db)
-        .await
-        .map_err(|_| internal("Could not change the role."))?;
-
-    // Demoting an administrator ends every session they hold, including any
-    // cookies that still grant admin access.
-    if target.role == "admin" && role == "user" {
-        let _ = sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-            .bind(id)
-            .execute(&state.db)
-            .await;
-    }
-
-    let updated = sqlx::query_as::<_, User>(
-        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = ?",
+    let demoting = target.role == "admin";
+    let failed = || internal("Could not change the role.");
+    let mut tx = state.db.begin().await.map_err(|_| failed())?;
+    // The admin count is checked in the same statement as the update, so two
+    // concurrent demotions cannot remove the last administrator.
+    let updated = sqlx::query(
+        "UPDATE users SET role = ?
+          WHERE id = ?
+            AND (? = 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
     )
+    .bind(&role)
     .bind(id)
-    .fetch_one(&state.db)
+    .bind(&role)
+    .execute(&mut *tx)
     .await
-    .map_err(|_| internal("Could not reload the user."))?;
+    .map_err(|_| failed())?;
+    if updated.rows_affected() == 0 {
+        return Err(bad_request("Cannot demote the last administrator."));
+    }
+    // Demoting ends every session they hold, including any cookie that still
+    // grants admin access.
+    if demoting {
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| failed())?;
+    }
+    tx.commit().await.map_err(|_| failed())?;
 
-    Ok(Json(updated))
+    audit::record(
+        &state.db,
+        &caller,
+        "user_role_changed",
+        &format!("user:{id}"),
+        Some(&format!("{}: {} -> {role}", target.username, target.role)),
+    )
+    .await;
+
+    Ok(Json(find_user(&state, id).await?))
 }
 
 /// `DELETE /v0/admin/users/{id}` — remove an account.
@@ -188,39 +196,19 @@ pub async fn update_user_role(
 /// Invariants: an administrator cannot delete their own account, and the last
 /// administrator can never be deleted. An account that owns servers cannot be
 /// deleted until those servers are reassigned (via `PATCH /v0/servers/{id}`),
-/// so a mistaken deletion can never destroy a world.
+/// so a mistaken deletion can never destroy a world. Records that merely name
+/// the account as creator (servers it created for others, sub-users it added,
+/// collections) are handed over to the deleting administrator.
 pub async fn delete_user(
     State(state): State<AppState>,
     jar: CookieJar,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    let caller = current_user(&state.db, &jar).await?;
-    if caller.role != "admin" {
-        return Err(forbidden("Only administrators can delete users."));
-    }
+    let caller = require_admin(&state.db, &jar, "Only administrators can delete users.").await?;
     if caller.id == id {
         return Err(bad_request("You cannot delete your own account."));
     }
-
-    let target = sqlx::query_as::<_, User>(
-        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|_| internal("Could not look up that user."))?
-    .ok_or_else(|| not_found("That user does not exist."))?;
-
-    if target.role == "admin" {
-        let admin_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
-                .fetch_one(&state.db)
-                .await
-                .map_err(|_| internal("Could not count administrators."))?;
-        if admin_count <= 1 {
-            return Err(bad_request("Cannot delete the last administrator."));
-        }
-    }
+    let target = find_user(&state, id).await?;
 
     let owned_servers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servers WHERE owner_id = ?")
         .bind(id)
@@ -233,18 +221,51 @@ pub async fn delete_user(
         ));
     }
 
-    // Audit rows that name this user as the actor would otherwise block the
-    // deletion; remove them together with the account.
-    let _ = sqlx::query("DELETE FROM server_activity WHERE actor_id = ?")
+    let failed = || internal("Could not delete the user.");
+    let mut tx = state.db.begin().await.map_err(|_| failed())?;
+    // `servers.created_by` cascades on delete, which would destroy servers
+    // this account created for other people; keep them with the caller.
+    for statement in [
+        "UPDATE servers SET created_by = ? WHERE created_by = ?",
+        "UPDATE server_subusers SET added_by = ? WHERE added_by = ?",
+        "UPDATE collections SET created_by = ? WHERE created_by = ?",
+    ] {
+        sqlx::query(statement)
+            .bind(caller.id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| failed())?;
+    }
+    // Per-server activity rows reference the actor without a cascade. The
+    // deletion itself is recorded in the admin audit log below.
+    sqlx::query("DELETE FROM server_activity WHERE actor_id = ?")
         .bind(id)
-        .execute(&state.db)
-        .await;
-
-    sqlx::query("DELETE FROM users WHERE id = ?")
-        .bind(id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await
-        .map_err(|_| internal("Could not delete the user."))?;
+        .map_err(|_| failed())?;
+    let deleted = sqlx::query(
+        "DELETE FROM users
+          WHERE id = ?
+            AND (role <> 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| failed())?;
+    if deleted.rows_affected() == 0 {
+        return Err(bad_request("Cannot delete the last administrator."));
+    }
+    tx.commit().await.map_err(|_| failed())?;
+
+    audit::record(
+        &state.db,
+        &caller,
+        "user_deleted",
+        &format!("user:{id}"),
+        Some(&format!("{} ({})", target.username, target.role)),
+    )
+    .await;
 
     Ok(StatusCode::NO_CONTENT)
 }

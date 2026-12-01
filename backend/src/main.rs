@@ -1,5 +1,6 @@
 mod activity;
 mod admin;
+mod audit;
 mod auth;
 mod avatars;
 mod collections;
@@ -88,24 +89,33 @@ async fn main() {
         )
         .route("/v0/admin/users/{id}/role", patch(admin::update_user_role))
         .route("/v0/admin/users/{id}", delete(admin::delete_user))
-        .route("/v0/services", get(collections::list_services))
+        .route(
+            "/v0/admin/services",
+            get(services::list).post(services::create),
+        )
+        .route(
+            "/v0/admin/services/{key}",
+            get(services::get)
+                .put(services::update)
+                .delete(services::delete),
+        )
         .route(
             "/v0/admin/collections",
-            get(collections::list_collections).post(collections::create_collection),
+            get(collections::list).post(collections::create),
         )
         .route(
             "/v0/admin/collections/{id}",
-            get(collections::get_collection)
-                .patch(collections::update_collection)
-                .delete(collections::delete_collection),
+            get(collections::get)
+                .patch(collections::update)
+                .delete(collections::delete),
         )
         .route(
             "/v0/admin/collections/{id}/services",
-            get(collections::list_collection_services).post(collections::add_collection_service),
+            post(collections::add_service),
         )
         .route(
-            "/v0/admin/collections/{id}/services/{service_id}",
-            delete(collections::remove_collection_service),
+            "/v0/admin/collections/{id}/services/{key}",
+            delete(collections::remove_service),
         )
         .route("/v0/invites/{token}", get(invites::view))
         .route("/v0/invites/{token}/accept", post(invites::accept))

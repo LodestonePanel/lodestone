@@ -26,7 +26,9 @@ use crate::{
         ApiError, User, UserSummary, bad_request, conflict, current_user, forbidden, internal,
         not_found,
     },
-    containers::{Limits, PowerAction, PowerError, ServerKind, Software, strip_formatting},
+    containers::{
+        Limits, PowerAction, PowerError, ServerKind, Software, TemplateSettings, strip_formatting,
+    },
     permissions::{self, Permission},
 };
 
@@ -245,6 +247,11 @@ pub struct CreateServerInput {
     /// Process limit; 0 or omitted uses the runtime default.
     #[serde(default, rename = "pidsLimit")]
     pids_limit: Option<u32>,
+    /// Key of a service definition (see `services.rs`). When set, the
+    /// template decides kind, software, image, environment and startup
+    /// command; omitted resource limits fall back to the template's.
+    #[serde(default)]
+    service: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -300,7 +307,7 @@ fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
 
 /// Resource limits are optional: 0 leaves the runtime default in place. Any
 /// other value must fall inside the range accepted by the container runtime.
-fn validate_limits(limits: Limits) -> Result<(), ApiError> {
+pub(crate) fn validate_limits(limits: Limits) -> Result<(), ApiError> {
     if limits.memory_mb != 0 && !(128..=16384).contains(&limits.memory_mb) {
         return Err(bad_request(
             "memoryMb must be 0 (runtime default) or between 128 and 16384 MiB.",
@@ -321,7 +328,7 @@ fn validate_limits(limits: Limits) -> Result<(), ApiError> {
 
 /// Validate a user-supplied container image reference. It is passed as a single
 /// CLI argument, but a leading dash could still be read as a runtime option.
-fn validate_image(image: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_image(image: &str) -> Result<(), ApiError> {
     let image = image.trim();
     if image.is_empty() {
         return Err(bad_request("Enter a container image."));
@@ -769,20 +776,44 @@ pub async fn create_server(
     let description = input.description.trim().to_string();
     validate_server(&name, &description)?;
 
+    // A service template is authoritative for what runs in the container.
+    let template = match input.service.as_deref().map(str::trim) {
+        Some(key) if !key.is_empty() => Some(crate::services::find_definition(key).await?),
+        _ => None,
+    };
+    let defaults = template
+        .as_ref()
+        .map(|service| service.resources.limits())
+        .unwrap_or_default();
+    let kind = template.as_ref().map_or(input.kind, |service| service.kind);
+    let software = template.as_ref().map_or(input.software, |service| {
+        service.software.unwrap_or_default()
+    });
+    let image = template
+        .as_ref()
+        .map_or(input.image.trim(), |service| service.image.as_str())
+        .to_string();
+    let settings = template
+        .as_ref()
+        .map(|service| TemplateSettings {
+            env: service.env_pairs(),
+            command: Some(service.startup_command.clone()).filter(|command| !command.is_empty()),
+        })
+        .unwrap_or_default();
+
     let limits = Limits {
-        memory_mb: input.memory_mb.unwrap_or_default(),
-        cpu_cores: input.cpu_cores.unwrap_or_default(),
-        pids_limit: input.pids_limit.unwrap_or_default(),
+        memory_mb: input.memory_mb.unwrap_or(defaults.memory_mb),
+        cpu_cores: input.cpu_cores.unwrap_or(defaults.cpu_cores),
+        pids_limit: input.pids_limit.unwrap_or(defaults.pids_limit),
     };
     validate_limits(limits)?;
 
-    let image = input.image.trim().to_string();
-    if input.kind == ServerKind::Minecraft && !input.accept_eula {
+    if kind == ServerKind::Minecraft && !input.accept_eula {
         return Err(bad_request(
             "You must accept the Minecraft EULA to create a server.",
         ));
     }
-    if input.kind == ServerKind::Docker {
+    if kind == ServerKind::Docker {
         validate_image(&image)?;
     }
 
@@ -828,10 +859,10 @@ pub async fn create_server(
         .bind(user.id)
         .bind(&container)
         .bind(i64::from(port))
-        .bind(input.software.as_str())
-        .bind(input.kind.as_str())
+        .bind(software.as_str())
+        .bind(kind.as_str())
         .bind(&image)
-        .bind(i64::from(input.kind == ServerKind::Minecraft))
+        .bind(i64::from(kind == ServerKind::Minecraft))
         .bind(i64::from(limits.memory_mb))
         .bind(i64::from(limits.cpu_cores))
         .bind(i64::from(limits.pids_limit))
@@ -857,7 +888,11 @@ pub async fn create_server(
         return Err(internal("Could not allocate a port for the server."));
     };
 
-    crate::activity::record(&state.db, id, user.id, "server_created", Some(&name)).await;
+    let detail = match &template {
+        Some(service) => format!("{name} (from service {})", service.key),
+        None => name.clone(),
+    };
+    crate::activity::record(&state.db, id, user.id, "server_created", Some(&detail)).await;
 
     // Pulling the image can take minutes, so the container is created in the
     // background; the console reports progress via the server status.
@@ -868,10 +903,11 @@ pub async fn create_server(
             container,
             port,
             motd: name,
-            software: input.software,
-            kind: input.kind,
+            software,
+            kind,
             image,
             limits,
+            settings,
         },
     ));
 
@@ -895,6 +931,7 @@ struct Provision {
     kind: ServerKind,
     image: String,
     limits: Limits,
+    settings: TemplateSettings,
 }
 
 async fn provision(state: AppState, job: Provision) {
@@ -907,18 +944,19 @@ async fn provision(state: AppState, job: Provision) {
         kind,
         image,
         limits,
+        settings,
     } = job;
     let result = match kind {
         ServerKind::Minecraft => {
             state
                 .runtime
-                .create_minecraft(&container, port, &motd, software, id, limits)
+                .create_minecraft(&container, port, &motd, software, id, limits, &settings)
                 .await
         }
         ServerKind::Docker => {
             state
                 .runtime
-                .create_image(&container, port, &image, id, limits)
+                .create_image(&container, port, &image, id, limits, &settings)
                 .await
         }
         ServerKind::Blank => {

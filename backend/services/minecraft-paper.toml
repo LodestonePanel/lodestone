@@ -1,15 +1,16 @@
+# Service definition ("egg"). The file name without `.toml` is the service key.
+# See backend/src/services.rs for every supported field.
 name = "Minecraft Paper"
-description = "A high-performance Paper Minecraft server."
+description = "A high-performance Paper server that runs Bukkit and Paper plugins."
 kind = "minecraft"
 software = "paper"
-image = "docker.io/itzg/minecraft-server:latest"
-startup_command = ""
 
 [resources]
 memory_mb = 2048
 cpu_cores = 4
 pids_limit = 512
 
+# Extra variables for the itzg/minecraft-server image. EULA, TYPE, MEMORY and
+# the RCON/port settings are managed by the panel.
 [env]
-EULA = "true"
-TYPE = "PAPER"
+USE_AIKAR_FLAGS = "true"
