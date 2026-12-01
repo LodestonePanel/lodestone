@@ -94,32 +94,6 @@ function timeAgo(seconds: number, now: number) {
   return "just now";
 }
 
-/** Stable hue per name so players are easy to tell apart at a glance. */
-function hue(name: string) {
-  let hash = 0;
-  for (const char of name.toLowerCase()) {
-    hash = (hash * 31 + char.charCodeAt(0)) % 360;
-  }
-  return hash;
-}
-
-function Avatar({ player }: { player: Player }) {
-  return (
-    <span
-      className="relative grid size-9 shrink-0 place-items-center rounded-lg font-mono text-sm font-bold text-white"
-      style={{ backgroundColor: `hsl(${hue(player.name)} 45% 45%)` }}
-    >
-      {player.name[0]?.toUpperCase() ?? "?"}
-      <span
-        className={cn(
-          "absolute -right-1 -bottom-1 size-3 rounded-full border-2 border-card",
-          player.online ? "bg-emerald-500" : "bg-muted-foreground/40",
-        )}
-      />
-    </span>
-  );
-}
-
 function PlayerRow({
   player,
   now,
@@ -150,7 +124,7 @@ function PlayerRow({
             <span className="truncate font-medium">{player.name}</span>
             {player.op && (
               <Badge variant="secondary">
-                <CrownIcon data-icon="inline-start" />
+                <HugeiconsIcon icon={CrownIcon} data-icon="inline-start" />
                 OP
               </Badge>
             )}
@@ -283,7 +257,11 @@ function AddPlayerDialog({
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        <HugeiconsIcon icon={UserPlusIcon} className="size-4" data-icon="inline-start" />
+        <HugeiconsIcon
+          icon={UserPlusIcon}
+          className="size-4"
+          data-icon="inline-start"
+        />
         Add player
       </Button>
       <DialogContent className="sm:max-w-md">
@@ -346,7 +324,11 @@ function AddPlayerDialog({
             disabled={!valid || pending}
             onClick={() => void run("op")}
           >
-            <HugeiconsIcon icon={CrownIcon} className="size-4" data-icon="inline-start" />
+            <HugeiconsIcon
+              icon={CrownIcon}
+              className="size-4"
+              data-icon="inline-start"
+            />
             Make OP
           </Button>
           <Button

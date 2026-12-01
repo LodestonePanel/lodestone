@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/files";
+import { syncMinecraftIcon } from "@/lib/minecraft-icon";
 import { softwareLabel } from "@/lib/software";
 import type { Server, ServerResponse, UserSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -74,6 +75,27 @@ export function ServerSettings({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  /** Mirror the panel icon into Minecraft's server list. */
+  async function updateMinecraftIcon(
+    source: Parameters<typeof syncMinecraftIcon>[0],
+  ) {
+    if (server.kind !== "minecraft") {
+      return;
+    }
+    try {
+      await syncMinecraftIcon(source);
+      toast.success("Minecraft server icon updated", {
+        description: "Players see it after the next server restart.",
+      });
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error
+          ? cause.message
+          : "Could not update the Minecraft icon.",
+      );
+    }
+  }
 
   const nameRef = useRef<HTMLInputElement>(null);
   const portRef = useRef<HTMLInputElement>(null);
@@ -142,6 +164,13 @@ export function ServerSettings({
       setOwnerId(String(updated.server.owner.id));
       setIcon(updated.server.icon);
       toast.success("Settings saved");
+      if (
+        !updated.server.avatar_key &&
+        (updated.server.icon !== server.icon ||
+          updated.server.name !== server.name)
+      ) {
+        void updateMinecraftIcon(updated.server);
+      }
       router.refresh();
     } catch (cause) {
       fail(
@@ -372,8 +401,14 @@ export function ServerSettings({
                   : undefined
               }
               canEdit={canManage}
-              onUploaded={() => router.refresh()}
-              onRemoved={() => router.refresh()}
+              onUploaded={(key) => {
+                router.refresh();
+                void updateMinecraftIcon({ ...server, avatar_key: key });
+              }}
+              onRemoved={() => {
+                router.refresh();
+                void updateMinecraftIcon({ ...server, avatar_key: undefined });
+              }}
             />
           </div>
         </section>
