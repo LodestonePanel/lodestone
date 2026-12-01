@@ -5,7 +5,7 @@ import { ServerLiveProvider } from "@/components/server-live";
 import { ServerSidebar } from "@/components/server-sidebar";
 import { ServerTabs } from "@/components/server-tabs";
 import { SessionExpired } from "@/components/session-expired";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PanelSkeleton } from "@/components/state-views";
 import { apiGet } from "@/lib/api";
 import type { ServerResponse } from "@/lib/types";
 
@@ -35,24 +35,7 @@ export default function ServerLayout({
 }
 
 function ServerLoading() {
-  return (
-    <>
-      <div className="hidden w-52 shrink-0 flex-col border-r bg-muted/20 md:flex">
-        <div className="flex h-12 items-center gap-2 border-b px-2.5">
-          <Skeleton className="size-9 rounded-lg" />
-          <Skeleton className="h-3.5 w-24" />
-        </div>
-        <div className="grid gap-1.5 p-2">
-          {[0, 1, 2, 3, 4].map((row) => (
-            <Skeleton key={row} className="h-9 w-full rounded-lg" />
-          ))}
-        </div>
-      </div>
-      <div className="min-h-0 min-w-0 flex-1 p-4 sm:p-6">
-        <Skeleton className="h-full w-full rounded-xl" />
-      </div>
-    </>
-  );
+  return <PanelSkeleton />;
 }
 
 async function ServerShell({

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageSkeleton } from "@/components/state-views";
 import { Worlds } from "@/components/worlds";
 
 export const metadata: Metadata = { title: "Worlds" };
@@ -16,16 +16,7 @@ export default function ServerWorldsPage({
 }
 
 function WorldsSkeleton() {
-  return (
-    <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
-      <Skeleton className="h-8 w-40" />
-      <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((item) => (
-          <Skeleton key={item} className="h-72 rounded-xl" />
-        ))}
-      </div>
-    </div>
-  );
+  return <PageSkeleton rows={3} />;
 }
 
 async function WorldsRoute({

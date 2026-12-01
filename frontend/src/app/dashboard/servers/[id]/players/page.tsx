@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Players } from "@/components/players";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageSkeleton } from "@/components/state-views";
 import { apiGet } from "@/lib/api";
 import type { PlayersResponse, ServerResponse } from "@/lib/types";
 
@@ -19,16 +19,7 @@ export default function PlayersPage({ params }: Route) {
 }
 
 function PlayersSkeleton() {
-  return (
-    <div className="p-4 sm:p-6">
-      <Skeleton className="h-8 w-32" />
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((item) => (
-          <Skeleton key={item} className="h-32 rounded-xl" />
-        ))}
-      </div>
-    </div>
-  );
+  return <PageSkeleton rows={3} />;
 }
 
 async function PlayersView({ params }: { params: Route["params"] }) {

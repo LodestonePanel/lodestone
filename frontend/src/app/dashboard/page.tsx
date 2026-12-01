@@ -13,8 +13,8 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ServerAvatar } from "@/components/server-avatar";
 import { ServerStatusBadge } from "@/components/server-status-badge";
+import { InlineError, PageSkeleton } from "@/components/state-views";
 import { buttonVariants } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { softwareLabel } from "@/lib/software";
@@ -31,22 +31,7 @@ export default function DashboardPage() {
 }
 
 function DashboardSkeleton() {
-  return (
-    <div>
-      <div className="flex items-end justify-between gap-4">
-        <div className="space-y-2">
-          <Skeleton className="h-9 w-40" />
-          <Skeleton className="h-4 w-56" />
-        </div>
-        <Skeleton className="h-9 w-32" />
-      </div>
-      <div className="mt-8 grid gap-2">
-        {[0, 1, 2].map((row) => (
-          <Skeleton key={row} className="h-[4.5rem] w-full rounded-xl" />
-        ))}
-      </div>
-    </div>
-  );
+  return <PageSkeleton rows={3} />;
 }
 
 async function Dashboard() {
@@ -79,6 +64,13 @@ async function Dashboard() {
           </Link>
         )}
       </div>
+
+      {!serverData && (
+        <InlineError
+          className="mt-6"
+          message="Couldn't load your servers. Refresh the page to try again."
+        />
+      )}
 
       {servers.length === 0 ? (
         <div className="mt-8 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
