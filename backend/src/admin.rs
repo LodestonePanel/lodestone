@@ -123,6 +123,21 @@ async fn find_user(state: &AppState, id: i64) -> Result<User, ApiError> {
     .ok_or_else(|| not_found("That user does not exist."))
 }
 
+/// Serialize every change that could remove an administrator.
+///
+/// A conditional `UPDATE … WHERE (SELECT COUNT(*) …) > 1` is only atomic on
+/// SQLite, which runs one writer at a time. PostgreSQL evaluates the count
+/// against a snapshot, so two transactions demoting two different admins
+/// would both see two admins and leave none. Touching every admin row first
+/// takes PostgreSQL row locks (and SQLite's write lock): a concurrent change
+/// waits here and then re-counts with the committed result.
+async fn lock_admins(tx: &mut sqlx::Transaction<'_, sqlx::Any>) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE users SET role = role WHERE role = 'admin'")
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
+}
+
 /// `PATCH /v0/admin/users/{id}/role` — promote or demote an account.
 ///
 /// Invariants: an administrator cannot change their own role, and the last
@@ -152,8 +167,10 @@ pub async fn update_user_role(
     let demoting = target.role == "admin";
     let failed = || internal("Could not change the role.");
     let mut tx = state.db.begin().await.map_err(|_| failed())?;
-    // The admin count is checked in the same statement as the update, so two
-    // concurrent demotions cannot remove the last administrator.
+    lock_admins(&mut tx).await.map_err(|_| failed())?;
+    // The admin count is checked in the same statement as the update; with
+    // the administrators locked above, two concurrent demotions cannot remove
+    // the last administrator.
     let updated = sqlx::query(
         "UPDATE users SET role = $1
           WHERE id = $2
@@ -244,6 +261,7 @@ pub async fn delete_user(
         .execute(&mut *tx)
         .await
         .map_err(|_| failed())?;
+    lock_admins(&mut tx).await.map_err(|_| failed())?;
     let deleted = sqlx::query(
         "DELETE FROM users
           WHERE id = $1
