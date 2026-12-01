@@ -627,43 +627,6 @@ export function ServerConsole({ serverId }: { serverId: number }) {
               : "Jump to latest"}
           </Button>
         )}
-        ||||||| parent of ffa0c3c (wip stuff do not finish)
-        <div
-          ref={scrollRef}
-          role="log"
-          aria-label="Server console output"
-          aria-live="polite"
-          className="terminal-scroll min-h-0 flex-1 overflow-auto bg-background px-3 py-2 font-mono text-[13px] leading-[1.6]"
-          onScroll={(event) => {
-            const element = event.currentTarget;
-            followOutput.current =
-              element.scrollHeight - element.scrollTop - element.clientHeight <
-              24;
-          }}
-        >
-          {lines.map(({ id, spans }) => {
-            let offset = 0;
-            return (
-              <div
-                key={id}
-                data-line={id}
-                className="whitespace-pre-wrap break-all"
-              >
-                {spans.length === 0
-                  ? "\u00a0"
-                  : spans.map((span) => {
-                      const key = offset;
-                      offset += span.text.length;
-                      return (
-                        <span key={`s${key}`} style={span.style}>
-                          {withHighlight(span.text, searchTerm)}
-                        </span>
-                      );
-                    })}
-              </div>
-            );
-          })}
-        </div>
       </div>
 
       {offline && (
