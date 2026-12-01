@@ -46,6 +46,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -140,6 +148,8 @@ export function FileManager({ serverId }: { serverId: number }) {
   const [listing, setListing] = useState<Listing>({ state: "loading" });
   const [reload, setReload] = useState(0);
   const [uploads, setUploads] = useState<Upload[]>([]);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [modalDragging, setModalDragging] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
   const [deleting, setDeleting] = useState<FileEntry | null>(null);
@@ -508,20 +518,35 @@ export function FileManager({ serverId }: { serverId: number }) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button
-              disabled={!ready}
-              onClick={() => fileInput.current?.click()}
-            >
+            <Button disabled={!ready} onClick={() => setUploadOpen(true)}>
               <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
               Upload
             </Button>
+            {uploads.length > 0 && !uploadOpen && (
+              <Button
+                variant="ghost"
+                onClick={() => setUploadOpen(true)}
+                aria-label="View upload progress"
+              >
+                <HugeiconsIcon
+                  icon={LoaderCircleIcon}
+                  className="animate-spin motion-reduce:animate-none"
+                  data-icon="inline-start"
+                />
+                Uploading {uploads.length}…
+              </Button>
+            )}
             <Input
               ref={fileInput}
               type="file"
               multiple
               className="hidden"
               onChange={(event) => {
-                startUpload(Array.from(event.target.files ?? []));
+                const files = Array.from(event.target.files ?? []);
+                if (files.length) {
+                  setUploadOpen(true);
+                  startUpload(files);
+                }
                 event.target.value = "";
               }}
             />
@@ -529,59 +554,124 @@ export function FileManager({ serverId }: { serverId: number }) {
         </div>
       </div>
 
-      {uploads.length > 0 && (
-        <ul aria-label="Uploads" className="divide-y border-b bg-muted/40">
-          {uploads.map((upload) => (
-            <li
-              key={upload.id}
-              className="flex items-center gap-3 px-4 py-2 text-sm"
+      <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Upload files</DialogTitle>
+            <DialogDescription>
+              Add files to{" "}
+              {path ? <code className="font-mono">{path}</code> : "this folder"}
+              . You can select several at once.
+            </DialogDescription>
+          </DialogHeader>
+
+          {uploads.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              onDragEnter={(event) => {
+                event.preventDefault();
+                setModalDragging(true);
+              }}
+              onDragOver={(event) => event.preventDefault()}
+              onDragLeave={() => setModalDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setModalDragging(false);
+                const files = Array.from(event.dataTransfer.files);
+                if (files.length) startUpload(files);
+              }}
+              className={cn(
+                "grid cursor-pointer place-items-center rounded-xl border border-dashed px-6 py-12 text-center outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                modalDragging
+                  ? "border-[var(--granite-clay)] bg-[var(--granite-clay)]/5"
+                  : "border-border hover:border-foreground/25 hover:bg-muted/30",
+              )}
             >
-              {upload.state === "done" ? (
-                <HugeiconsIcon
-                  icon={CheckIcon}
-                  className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                />
-              ) : upload.state === "error" ? (
-                <HugeiconsIcon
-                  icon={TriangleAlertIcon}
-                  className="size-4 shrink-0 text-destructive"
-                />
-              ) : (
-                <HugeiconsIcon
-                  icon={LoaderCircleIcon}
-                  className="size-4 shrink-0 animate-spin text-muted-foreground"
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{upload.name}</p>
-                {upload.state === "error" ? (
-                  <p className="truncate text-destructive">{upload.error}</p>
-                ) : (
-                  <Progress
-                    value={Math.round(upload.progress * 100)}
-                    aria-label={`Uploading ${upload.name}`}
-                    className="mt-1"
-                  />
-                )}
-              </div>
-              {upload.state === "error" && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Dismiss"
-                  onClick={() =>
-                    setUploads((previous) =>
-                      previous.filter((item) => item.id !== upload.id),
-                    )
-                  }
+              <span className="grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
+                <HugeiconsIcon icon={Upload01Icon} className="size-5" />
+              </span>
+              <span className="mt-3 block text-sm font-medium">
+                {modalDragging
+                  ? "Drop to upload"
+                  : "Drag files here or click to browse"}
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                Multiple files · up to 512 MiB each
+              </span>
+            </button>
+          ) : (
+            <ul aria-label="Uploads" className="grid gap-3">
+              {uploads.map((upload) => (
+                <li
+                  key={upload.id}
+                  className="flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm"
                 >
-                  <HugeiconsIcon icon={XIcon} />
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                  {upload.state === "done" ? (
+                    <HugeiconsIcon
+                      icon={CheckIcon}
+                      className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                    />
+                  ) : upload.state === "error" ? (
+                    <HugeiconsIcon
+                      icon={TriangleAlertIcon}
+                      className="size-4 shrink-0 text-destructive"
+                    />
+                  ) : (
+                    <HugeiconsIcon
+                      icon={LoaderCircleIcon}
+                      className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="truncate font-medium">{upload.name}</p>
+                      <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                        {upload.state === "done"
+                          ? "Done"
+                          : upload.state === "error"
+                            ? "Failed"
+                            : `${Math.round(upload.progress * 100)}%`}
+                      </span>
+                    </div>
+                    {upload.state === "error" ? (
+                      <p className="truncate text-xs text-destructive">
+                        {upload.error}
+                      </p>
+                    ) : (
+                      <Progress
+                        value={Math.round(upload.progress * 100)}
+                        aria-label={`Uploading ${upload.name}`}
+                        className="mt-1.5"
+                      />
+                    )}
+                  </div>
+                  {upload.state === "error" && (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Dismiss ${upload.name}`}
+                      onClick={() =>
+                        setUploads((previous) =>
+                          previous.filter((item) => item.id !== upload.id),
+                        )
+                      }
+                    >
+                      <HugeiconsIcon icon={XIcon} />
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUploadOpen(false)}>
+              {uploads.length > 0 ? "Close" : "Cancel"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Listing, also the drop target for uploads */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: drag and drop is an optional shortcut for the Upload button. */}
