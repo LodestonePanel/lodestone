@@ -114,7 +114,7 @@ pub struct UpdateRoleInput {
 
 async fn find_user(state: &AppState, id: i64) -> Result<User, ApiError> {
     sqlx::query_as::<_, User>(
-        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = ?",
+        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -155,9 +155,9 @@ pub async fn update_user_role(
     // The admin count is checked in the same statement as the update, so two
     // concurrent demotions cannot remove the last administrator.
     let updated = sqlx::query(
-        "UPDATE users SET role = ?
-          WHERE id = ?
-            AND (? = 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
+        "UPDATE users SET role = $1
+          WHERE id = $2
+            AND ($3 = 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
     )
     .bind(&role)
     .bind(id)
@@ -171,7 +171,7 @@ pub async fn update_user_role(
     // Demoting ends every session they hold, including any cookie that still
     // grants admin access.
     if demoting {
-        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        sqlx::query("DELETE FROM sessions WHERE user_id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await
@@ -210,7 +210,7 @@ pub async fn delete_user(
     }
     let target = find_user(&state, id).await?;
 
-    let owned_servers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servers WHERE owner_id = ?")
+    let owned_servers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM servers WHERE owner_id = $1")
         .bind(id)
         .fetch_one(&state.db)
         .await
@@ -226,9 +226,9 @@ pub async fn delete_user(
     // `servers.created_by` cascades on delete, which would destroy servers
     // this account created for other people; keep them with the caller.
     for statement in [
-        "UPDATE servers SET created_by = ? WHERE created_by = ?",
-        "UPDATE server_subusers SET added_by = ? WHERE added_by = ?",
-        "UPDATE collections SET created_by = ? WHERE created_by = ?",
+        "UPDATE servers SET created_by = $1 WHERE created_by = $2",
+        "UPDATE server_subusers SET added_by = $1 WHERE added_by = $2",
+        "UPDATE collections SET created_by = $1 WHERE created_by = $2",
     ] {
         sqlx::query(statement)
             .bind(caller.id)
@@ -239,14 +239,14 @@ pub async fn delete_user(
     }
     // Per-server activity rows reference the actor without a cascade. The
     // deletion itself is recorded in the admin audit log below.
-    sqlx::query("DELETE FROM server_activity WHERE actor_id = ?")
+    sqlx::query("DELETE FROM server_activity WHERE actor_id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await
         .map_err(|_| failed())?;
     let deleted = sqlx::query(
         "DELETE FROM users
-          WHERE id = ?
+          WHERE id = $1
             AND (role <> 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
     )
     .bind(id)
@@ -324,7 +324,7 @@ pub async fn create_user(
         .map_err(|_| internal("Could not create the user."))?;
 
     let username_taken =
-        sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+        sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE LOWER(username) = LOWER($1)")
             .bind(&username)
             .fetch_optional(&mut *tx)
             .await
@@ -334,7 +334,7 @@ pub async fn create_user(
         return Err(conflict("That username is already taken."));
     }
 
-    let email_taken = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email = ?")
+    let email_taken = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email = $1")
         .bind(&email)
         .fetch_optional(&mut *tx)
         .await
@@ -344,10 +344,11 @@ pub async fn create_user(
         return Err(conflict("That email address is already in use."));
     }
 
-    let user_id = match sqlx::query(
+    let user_id = match sqlx::query_scalar::<_, i64>(
         "INSERT INTO users
             (email, username, display_name, password_hash, role, avatar_key)
-         VALUES (?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id",
     )
     .bind(&email)
     .bind(&username)
@@ -355,10 +356,10 @@ pub async fn create_user(
     .bind(&password_hash)
     .bind(&role)
     .bind(&avatar_key)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     {
-        Ok(result) => result.last_insert_rowid(),
+        Ok(id) => id,
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
             return Err(conflict(
                 "That email address or username is already in use.",
@@ -367,7 +368,7 @@ pub async fn create_user(
         Err(_) => return Err(internal("Could not create the user.")),
     };
 
-    sqlx::query("INSERT INTO invites (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO invites (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
         .bind(&token_hash)
         .bind(user_id)
         .bind(expires_at)
@@ -484,7 +485,7 @@ pub async fn upload_user_avatar(
         ));
     }
 
-    let previous: Option<String> = sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = ?")
+    let previous: Option<String> = sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = $1")
         .bind(id)
         .fetch_optional(&state.db)
         .await
@@ -499,7 +500,7 @@ pub async fn upload_user_avatar(
         .await
         .map_err(|error| internal(format!("Could not upload the picture: {error}")))?;
 
-    sqlx::query("UPDATE users SET avatar_key = ? WHERE id = ?")
+    sqlx::query("UPDATE users SET avatar_key = $1 WHERE id = $2")
         .bind(&key)
         .bind(id)
         .execute(&state.db)

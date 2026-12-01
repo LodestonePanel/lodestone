@@ -109,12 +109,12 @@ pub async fn upload_me(
         .await
         .map_err(|error| internal(format!("Could not upload the picture: {error}")))?;
 
-    let previous: Option<String> = sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = ?")
+    let previous: Option<String> = sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = $1")
         .bind(user.id)
         .fetch_optional(&state.db)
         .await
         .map_err(|_| internal("Could not look up your profile."))?;
-    sqlx::query("UPDATE users SET avatar_key = ? WHERE id = ?")
+    sqlx::query("UPDATE users SET avatar_key = $1 WHERE id = $2")
         .bind(&key)
         .bind(user.id)
         .execute(&state.db)
@@ -166,12 +166,12 @@ pub async fn upload_server(
         .map_err(|error| internal(format!("Could not upload the picture: {error}")))?;
 
     let previous: Option<String> =
-        sqlx::query_scalar("SELECT avatar_key FROM servers WHERE id = ?")
+        sqlx::query_scalar("SELECT avatar_key FROM servers WHERE id = $1")
             .bind(id)
             .fetch_optional(&state.db)
             .await
             .map_err(|_| internal("Could not look up the service."))?;
-    sqlx::query("UPDATE servers SET avatar_key = ? WHERE id = ?")
+    sqlx::query("UPDATE servers SET avatar_key = $1 WHERE id = $2")
         .bind(&key)
         .bind(id)
         .execute(&state.db)
@@ -207,9 +207,9 @@ pub async fn remove_server(
 /// `true` for a user picture, `false` for a service picture.
 async fn current_key(state: &AppState, is_user: bool, id: i64) -> Result<Option<String>, ApiError> {
     let key = if is_user {
-        sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = ?")
+        sqlx::query_scalar("SELECT avatar_key FROM users WHERE id = $1")
     } else {
-        sqlx::query_scalar("SELECT avatar_key FROM servers WHERE id = ?")
+        sqlx::query_scalar("SELECT avatar_key FROM servers WHERE id = $1")
     }
     .bind(id)
     .fetch_optional(&state.db)
@@ -221,9 +221,9 @@ async fn current_key(state: &AppState, is_user: bool, id: i64) -> Result<Option<
 async fn clear_key(state: &AppState, is_user: bool, id: i64) -> Result<(), ApiError> {
     let key = current_key(state, is_user, id).await?;
     let result = if is_user {
-        sqlx::query("UPDATE users SET avatar_key = '' WHERE id = ?")
+        sqlx::query("UPDATE users SET avatar_key = '' WHERE id = $1")
     } else {
-        sqlx::query("UPDATE servers SET avatar_key = '' WHERE id = ?")
+        sqlx::query("UPDATE servers SET avatar_key = '' WHERE id = $1")
     }
     .bind(id)
     .execute(&state.db)

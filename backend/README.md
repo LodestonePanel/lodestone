@@ -1,6 +1,6 @@
 # Lodestone backend
 
-A small [axum](https://github.com/tokio-rs/axum) API written in Rust, backed by SQLite via [sqlx](https://github.com/launchbadge/sqlx).
+A small [axum](https://github.com/tokio-rs/axum) API written in Rust, backed by SQLite (default) or PostgreSQL via [sqlx](https://github.com/launchbadge/sqlx).
 
 ## Run
 
@@ -8,11 +8,47 @@ A small [axum](https://github.com/tokio-rs/axum) API written in Rust, backed by 
 cargo run
 ```
 
-The server listens on `http://localhost:3001` by default. Set `PORT` to override it. On startup it creates `data/granite.db` (override with `DATABASE_URL`) and applies the bundled migrations in `migrations/` automatically.
+The server listens on `http://localhost:3001` by default. Set `PORT` to override it. On startup it creates `data/granite.db` (override with `DATABASE_URL`) and applies the bundled migrations automatically.
+
+## Database
+
+The database is chosen by the scheme of `DATABASE_URL`; nothing else changes.
+
+| `DATABASE_URL`                                   | Database                                   |
+| ------------------------------------------------ | ------------------------------------------ |
+| unset (default) → `sqlite://data/granite.db`     | SQLite file, created on first start        |
+| `sqlite://path/to/file.db`                       | SQLite file, created if missing (add `?mode=rw` to refuse creating it) |
+| `postgres://user:password@host:5432/lodestone`   | PostgreSQL (`postgresql://` works too); the database must exist, tables are created by the migrations |
+
+`DATABASE_MAX_CONNECTIONS` sets the pool size (default `5`). PostgreSQL URLs accept the usual libpq-style parameters, e.g. `?sslmode=require` for TLS (verified against the system root certificates). Startup logs `Using SQLite database` or `Using PostgreSQL database`.
+
+For a local PostgreSQL, `deploy/postgres/compose.yaml` starts one on `127.0.0.1:5432`:
+
+```bash
+POSTGRES_PASSWORD=change-me docker compose -f deploy/postgres/compose.yaml up -d   # or podman compose
+DATABASE_URL=postgres://lodestone:change-me@127.0.0.1:5432/lodestone cargo run
+```
+
+Switching only selects the database; it does not copy data. An existing SQLite install keeps working unchanged — its migrations were moved to `migrations/sqlite/` without editing them, so their sqlx checksums still match.
+
+**Migrations** live in one directory per database, because DDL differs (`AUTOINCREMENT` vs identity columns, `strftime` vs `EXTRACT(EPOCH …)` defaults):
+
+- `migrations/sqlite/` — the full history, `0001`–`0018`. Never edit an applied file.
+- `migrations/postgres/` — `0001_initial_schema.sql` is the schema those 18 SQLite migrations produce.
+
+Add every new schema change to **both** directories with the same version number (`0019_…` and up); `cargo test` fails if they drift apart.
+
+**Queries** go through sqlx's `Any` driver, so the handlers are written once for both databases (`src/db.rs` has the `Db` pool type). Keep new SQL portable:
+
+- numbered placeholders `$1`, `$2`, … (SQLite understands them too), never `?`;
+- `INSERT … RETURNING id` instead of `last_insert_rowid()`, `ON CONFLICT … DO NOTHING` instead of `INSERT OR IGNORE`;
+- `LOWER(column) = LOWER($1)` / `ORDER BY LOWER(column)` instead of `COLLATE NOCASE`;
+- integers (`i64`, `BIGINT` in PostgreSQL) for flags and Unix-second timestamps — no `BOOLEAN`, `TIMESTAMPTZ` or `NUMERIC` columns, which the `Any` driver cannot decode portably; write timestamps from Rust or rely on the column defaults;
+- no database-specific functions (`strftime`, `datetime`, `IFNULL`, …); in PostgreSQL, `SELECT DISTINCT` requires `ORDER BY` expressions to be selected, and `GROUP BY` must list every non-aggregated column.
 
 ## Authentication
 
-Sessions are opaque random tokens stored hashed in SQLite and sent in an `httpOnly`, `SameSite=Lax` cookie named `granite_session`. "Keep me signed in" (on by default) issues a 365-day persistent cookie; opting out issues a 12-hour one. Active sessions are renewed on use, and the cookie is only marked `Secure` when the request is HTTPS, so an HTTP deployment on a LAN address still stays signed in. Passwords are hashed with Argon2id.
+Sessions are opaque random tokens stored hashed in the database and sent in an `httpOnly`, `SameSite=Lax` cookie named `granite_session`. "Keep me signed in" (on by default) issues a 365-day persistent cookie; opting out issues a 12-hour one. Active sessions are renewed on use, and the cookie is only marked `Secure` when the request is HTTPS, so an HTTP deployment on a LAN address still stays signed in. Passwords are hashed with Argon2id.
 
 | Method | Path                  | Body                                        | Response                                  |
 | ------ | --------------------- | ------------------------------------------- | ----------------------------------------- |
@@ -92,6 +128,8 @@ Owners can grant other registered accounts explicit permissions on a server. The
 
 | Variable            | Default                                    | Purpose                                              |
 | ------------------- | ------------------------------------------ | ---------------------------------------------------- |
+| `DATABASE_URL`      | `sqlite://data/granite.db`                 | `sqlite://…` or `postgres://…`, see [Database](#database) |
+| `DATABASE_MAX_CONNECTIONS` | `5`                                 | Database connection pool size                        |
 | `CONTAINER_RUNTIME` | `podman`                                   | Container CLI (`docker` works too, e.g. for testing) |
 | `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest`   | Server image                                         |
 | `MC_FILE_IMAGE`     | `MC_IMAGE`                                 | Image for short-lived file-management containers     |

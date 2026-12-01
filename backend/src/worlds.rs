@@ -446,7 +446,7 @@ async fn discover_worlds(state: &AppState, id: i64, container: &str) -> HashMap<
         directories.insert(world.slug.clone(), world.directory.clone());
 
         let stored: Option<String> =
-            sqlx::query_scalar("SELECT seed FROM worlds WHERE server_id = ? AND slug = ?")
+            sqlx::query_scalar("SELECT seed FROM worlds WHERE server_id = $1 AND slug = $2")
                 .bind(id)
                 .bind(&world.slug)
                 .fetch_optional(&state.db)
@@ -471,9 +471,10 @@ async fn discover_worlds(state: &AppState, id: i64, container: &str) -> HashMap<
 
         let created_at = now();
         let result = sqlx::query(
-            "INSERT OR IGNORE INTO worlds
+            "INSERT INTO worlds
                 (server_id, name, slug, seed, dimension, world_type, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (server_id, slug) DO NOTHING",
         )
         .bind(id)
         .bind(&world.name)
@@ -498,7 +499,7 @@ async fn discover_worlds(state: &AppState, id: i64, container: &str) -> HashMap<
         }
         if let (Some(seed), Some(_)) = (seed.as_deref(), stored.as_ref()) {
             let _ = sqlx::query(
-                "UPDATE worlds SET seed = ? WHERE server_id = ? AND slug = ? AND seed = ''",
+                "UPDATE worlds SET seed = $1 WHERE server_id = $2 AND slug = $3 AND seed = ''",
             )
             .bind(seed)
             .bind(id)
@@ -566,7 +567,7 @@ pub async fn list(
     require_permission(&access, Permission::FileRead)?;
 
     let runtime: Option<(String, String)> =
-        sqlx::query_as("SELECT kind, container_name FROM servers WHERE id = ?")
+        sqlx::query_as("SELECT kind, container_name FROM servers WHERE id = $1")
             .bind(id)
             .fetch_optional(&state.db)
             .await
@@ -578,8 +579,8 @@ pub async fn list(
 
     let rows = sqlx::query_as::<_, WorldRow>(
         "SELECT id, name, slug, seed, dimension, world_type, created_at
-           FROM worlds WHERE server_id = ?
-          ORDER BY name COLLATE NOCASE,
+           FROM worlds WHERE server_id = $1
+          ORDER BY LOWER(name),
                    CASE dimension WHEN 'overworld' THEN 0 WHEN 'nether' THEN 1
                                   WHEN 'end' THEN 2 ELSE 3 END,
                    dimension",
@@ -621,9 +622,10 @@ pub async fn create(
     let slug = slugify(&name);
     let created_at = now();
 
-    let result = sqlx::query(
+    let result = sqlx::query_scalar::<_, i64>(
         "INSERT INTO worlds (server_id, name, slug, seed, dimension, world_type, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id",
     )
     .bind(id)
     .bind(&name)
@@ -632,11 +634,11 @@ pub async fn create(
     .bind(&dimension)
     .bind(&world_type)
     .bind(created_at)
-    .execute(&state.db)
+    .fetch_one(&state.db)
     .await;
 
     let inserted = match result {
-        Ok(result) => result.last_insert_rowid(),
+        Ok(id) => id,
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
             return Err(forbidden("A world with that name already exists."));
         }
@@ -652,7 +654,7 @@ pub async fn create(
         .await
         .map_err(|_| internal("Could not reach the container runtime."))?;
     if !output.status.success() {
-        let _ = sqlx::query("DELETE FROM worlds WHERE id = ?")
+        let _ = sqlx::query("DELETE FROM worlds WHERE id = $1")
             .bind(inserted)
             .execute(&state.db)
             .await;

@@ -406,7 +406,7 @@ async fn check_requested_port(state: &AppState, port: u16) -> Result<(), ApiErro
             "Choose a port between {MIN_PORT} and 65535."
         )));
     }
-    let taken = sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE port = ?")
+    let taken = sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE port = $1")
         .bind(i64::from(port))
         .fetch_optional(&state.db)
         .await
@@ -436,7 +436,7 @@ pub async fn suggest_port(
 }
 
 async fn fetch_server(state: &AppState, id: i64) -> Result<Option<ServerRow>, ApiError> {
-    sqlx::query_as::<_, ServerRow>(select_server!("WHERE s.id = ?"))
+    sqlx::query_as::<_, ServerRow>(select_server!("WHERE s.id = $1"))
         .bind(id)
         .fetch_optional(&state.db)
         .await
@@ -464,7 +464,7 @@ pub(crate) async fn server_access(
     }
 
     let stored: Option<String> = sqlx::query_scalar(
-        "SELECT permissions FROM server_subusers WHERE server_id = ? AND user_id = ?",
+        "SELECT permissions FROM server_subusers WHERE server_id = $1 AND user_id = $2",
     )
     .bind(id)
     .bind(user.id)
@@ -519,9 +519,9 @@ pub async fn list_servers(
             .map_err(|_| internal("Could not list servers."))?
     } else {
         sqlx::query_as::<_, ServerRow>(select_server!(
-            "WHERE s.owner_id = ? OR s.created_by = ?
+            "WHERE s.owner_id = $1 OR s.created_by = $2
                 OR EXISTS (SELECT 1 FROM server_subusers su
-                            WHERE su.server_id = s.id AND su.user_id = ?)
+                            WHERE su.server_id = s.id AND su.user_id = $3)
                ORDER BY s.id DESC"
         ))
         .bind(user.id)
@@ -594,7 +594,7 @@ pub async fn update_server(
     let description = input.description.trim().to_string();
     validate_server(&name, &description)?;
 
-    let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = ?")
+    let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = $1")
         .bind(input.owner_id)
         .fetch_optional(&state.db)
         .await
@@ -611,8 +611,8 @@ pub async fn update_server(
 
     sqlx::query(
         "UPDATE servers
-            SET name = ?, description = ?, port = ?, owner_id = ?, icon = ?
-          WHERE id = ?",
+            SET name = $1, description = $2, port = $3, owner_id = $4, icon = $5
+          WHERE id = $6",
     )
     .bind(&name)
     .bind(&description)
@@ -634,7 +634,7 @@ pub async fn update_server(
     // The new owner has full access anyway; a leftover sub-user grant would
     // list them twice and come back into force if ownership moves on again.
     if input.owner_id != access.row.owner_id {
-        let _ = sqlx::query("DELETE FROM server_subusers WHERE server_id = ? AND user_id = ?")
+        let _ = sqlx::query("DELETE FROM server_subusers WHERE server_id = $1 AND user_id = $2")
             .bind(id)
             .bind(input.owner_id)
             .execute(&state.db)
@@ -676,7 +676,7 @@ async fn remove_server(state: &AppState, id: i64, jar: &CookieJar) -> Result<(),
     }
 
     // Activity and sub-user rows cascade with the server row.
-    sqlx::query("DELETE FROM servers WHERE id = ?")
+    sqlx::query("DELETE FROM servers WHERE id = $1")
         .bind(id)
         .execute(&state.db)
         .await
@@ -823,7 +823,7 @@ pub async fn create_server(
         return Err(forbidden("You can only create services you own."));
     }
     let owner_id = input.owner_id.unwrap_or(user.id);
-    let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = ?")
+    let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = $1")
         .bind(owner_id)
         .fetch_optional(&state.db)
         .await
@@ -847,11 +847,12 @@ pub async fn create_server(
         };
         let container = format!("granite-mc-{:016x}", rand::random::<u64>());
 
-        match sqlx::query(
+        match sqlx::query_scalar::<_, i64>(
             "INSERT INTO servers
                  (name, description, owner_id, created_by, container_name, port, software,
                   kind, image, installing, memory_mb, cpu_cores, pids_limit)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+             RETURNING id",
         )
         .bind(&name)
         .bind(&description)
@@ -866,11 +867,11 @@ pub async fn create_server(
         .bind(i64::from(limits.memory_mb))
         .bind(i64::from(limits.cpu_cores))
         .bind(i64::from(limits.pids_limit))
-        .execute(&state.db)
+        .fetch_one(&state.db)
         .await
         {
-            Ok(result) => {
-                created = Some((result.last_insert_rowid(), container, port));
+            Ok(id) => {
+                created = Some((id, container, port));
                 break;
             }
             Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
@@ -982,7 +983,7 @@ async fn provision(state: AppState, job: Provision) {
     };
 
     if let Err(error) =
-        sqlx::query("UPDATE servers SET status = ?, error = ?, installing = ? WHERE id = ?")
+        sqlx::query("UPDATE servers SET status = $1, error = $2, installing = $3 WHERE id = $4")
             .bind(status)
             .bind(error)
             .bind(i64::from(installing))
@@ -1021,7 +1022,7 @@ async fn watch_install(state: AppState, id: i64, container: String) {
         let running = state.runtime.state(&container).await.as_deref() == Some("running");
 
         if done || !running || started.elapsed() >= MAX_WAIT {
-            if let Err(error) = sqlx::query("UPDATE servers SET installing = 0 WHERE id = ?")
+            if let Err(error) = sqlx::query("UPDATE servers SET installing = 0 WHERE id = $1")
                 .bind(id)
                 .execute(&state.db)
                 .await
@@ -1046,7 +1047,7 @@ pub async fn recover_interrupted(state: &AppState) -> Result<(), sqlx::Error> {
             Some(_) => ("ready", None),
             None => ("failed", Some("Interrupted by an API restart.")),
         };
-        sqlx::query("UPDATE servers SET status = ?, error = ?, installing = 0 WHERE id = ?")
+        sqlx::query("UPDATE servers SET status = $1, error = $2, installing = 0 WHERE id = $3")
             .bind(status)
             .bind(error)
             .bind(id)
@@ -1277,7 +1278,7 @@ async fn wait_until_ready(
 
     loop {
         let row: Option<(String, Option<String>)> =
-            match sqlx::query_as("SELECT status, error FROM servers WHERE id = ?")
+            match sqlx::query_as("SELECT status, error FROM servers WHERE id = $1")
                 .bind(id)
                 .fetch_optional(&state.db)
                 .await

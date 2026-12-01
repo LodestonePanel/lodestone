@@ -12,11 +12,11 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, SqlitePool};
+use sqlx::FromRow;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::{Duration as CookieDuration, OffsetDateTime};
 
-use crate::AppState;
+use crate::{AppState, db::Db};
 
 pub const SESSION_COOKIE: &str = "granite_session";
 /// Default session lifetime. Active sessions are renewed on use, so staying
@@ -252,7 +252,7 @@ fn secure_cookie(uri: &Uri) -> bool {
 }
 
 pub(crate) async fn start_session(
-    db: &SqlitePool,
+    db: &Db,
     jar: CookieJar,
     user_id: i64,
     ttl: Duration,
@@ -268,7 +268,7 @@ pub(crate) async fn start_session(
     sqlx::query(
         "INSERT INTO sessions
             (token_hash, user_id, expires_at, max_expires_at, renewable)
-         VALUES (?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(hash_token(&token))
     .bind(user_id)
@@ -294,7 +294,7 @@ pub(crate) async fn start_session(
     Ok(jar.add(cookie))
 }
 
-pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiError> {
+pub async fn current_user(db: &Db, jar: &CookieJar) -> Result<User, ApiError> {
     let Some(cookie) = jar.get(SESSION_COOKIE) else {
         return Err(unauthorized());
     };
@@ -304,7 +304,7 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
         "SELECT u.id, u.email, u.username, u.display_name, u.avatar_key, u.role
            FROM sessions s
            JOIN users u ON u.id = s.user_id
-          WHERE s.token_hash = ? AND s.expires_at > ?",
+          WHERE s.token_hash = $1 AND s.expires_at > $2",
     )
     .bind(&token_hash)
     .bind(now())
@@ -316,7 +316,7 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
     // Sliding renewal only for sessions whose chosen lifetime allows it: a
     // short "do not keep me signed in" session must stay short.
     let session: Option<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT expires_at, renewable, max_expires_at FROM sessions WHERE token_hash = ?",
+        "SELECT expires_at, renewable, max_expires_at FROM sessions WHERE token_hash = $1",
     )
     .bind(&token_hash)
     .fetch_optional(db)
@@ -328,8 +328,8 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
         if renewable != 0 && expires_at < horizon {
             let renewed = (now() + SESSION_TTL.as_secs() as i64).min(max_expires_at);
             let _ = sqlx::query(
-                "UPDATE sessions SET expires_at = ?
-                  WHERE token_hash = ? AND expires_at < ?",
+                "UPDATE sessions SET expires_at = $1
+                  WHERE token_hash = $2 AND expires_at < $3",
             )
             .bind(renewed)
             .bind(&token_hash)
@@ -343,11 +343,7 @@ pub async fn current_user(db: &SqlitePool, jar: &CookieJar) -> Result<User, ApiE
 }
 
 /// The signed-in user, provided they are an administrator.
-pub async fn require_admin(
-    db: &SqlitePool,
-    jar: &CookieJar,
-    message: &str,
-) -> Result<User, ApiError> {
+pub async fn require_admin(db: &Db, jar: &CookieJar, message: &str) -> Result<User, ApiError> {
     let user = current_user(db, jar).await?;
     if user.role != "admin" {
         return Err(forbidden(message));
@@ -371,7 +367,7 @@ pub async fn register(
     // so names differing only in case would be ambiguous. The column's UNIQUE
     // constraint is case-sensitive, hence the explicit check.
     let username_taken =
-        sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+        sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE LOWER(username) = LOWER($1)")
             .bind(&username)
             .fetch_optional(&state.db)
             .await
@@ -392,18 +388,20 @@ pub async fn register(
         .await
         .map_err(|_| internal("Could not create the account."))?;
     let role = if count == 0 { "admin" } else { "user" };
-    let user_id = match sqlx::query(
-        "INSERT INTO users (email, username, display_name, password_hash, role) VALUES (?, ?, ?, ?, ?)",
+    let user_id = match sqlx::query_scalar::<_, i64>(
+        "INSERT INTO users (email, username, display_name, password_hash, role)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id",
     )
     .bind(&email)
     .bind(&username)
     .bind(&username)
     .bind(&password_hash)
     .bind(role)
-    .execute(&state.db)
+    .fetch_one(&state.db)
     .await
     {
-        Ok(result) => result.last_insert_rowid(),
+        Ok(id) => id,
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
             return Err(bad_request(
                 "That email address or username is already registered.",
@@ -437,7 +435,7 @@ pub async fn login(
     state.login_limit.check(&format!("login:{email}"))?;
 
     let record: Option<UserRecord> = sqlx::query_as(
-        "SELECT id, email, username, display_name, password_hash, role FROM users WHERE email = ?",
+        "SELECT id, email, username, display_name, password_hash, role FROM users WHERE email = $1",
     )
     .bind(&email)
     .fetch_optional(&state.db)
@@ -512,7 +510,7 @@ pub async fn update_profile(
 
     if let Some(value) = &email {
         let taken =
-            sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email = ? AND id <> ?")
+            sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email = $1 AND id <> $2")
                 .bind(value)
                 .bind(user.id)
                 .fetch_optional(&state.db)
@@ -525,7 +523,7 @@ pub async fn update_profile(
     }
     if let Some(value) = &username {
         let taken = sqlx::query_scalar::<_, i64>(
-            "SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id <> ?",
+            "SELECT id FROM users WHERE LOWER(username) = LOWER($1) AND id <> $2",
         )
         .bind(value)
         .bind(user.id)
@@ -540,10 +538,10 @@ pub async fn update_profile(
 
     sqlx::query(
         "UPDATE users
-            SET email = COALESCE(?, email),
-                username = COALESCE(?, username),
-                display_name = COALESCE(?, display_name)
-          WHERE id = ?",
+            SET email = COALESCE($1, email),
+                username = COALESCE($2, username),
+                display_name = COALESCE($3, display_name)
+          WHERE id = $4",
     )
     .bind(email)
     .bind(username)
@@ -571,7 +569,7 @@ pub async fn change_password(
         return Err(bad_request("Choose a different password."));
     }
 
-    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
         .bind(user.id)
         .fetch_one(&state.db)
         .await
@@ -580,7 +578,7 @@ pub async fn change_password(
         .map_err(|_| bad_request("Current password is incorrect."))?;
 
     let hash = hash_password(&input.new_password)?;
-    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+    sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
         .bind(hash)
         .bind(user.id)
         .execute(&state.db)
@@ -593,7 +591,7 @@ pub async fn change_password(
         .get(SESSION_COOKIE)
         .map(|cookie| hash_token(cookie.value()))
         .unwrap_or_default();
-    let _ = sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?")
+    let _ = sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2")
         .bind(user.id)
         .bind(current_hash)
         .execute(&state.db)
@@ -604,7 +602,7 @@ pub async fn change_password(
 
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> (CookieJar, StatusCode) {
     if let Some(cookie) = jar.get(SESSION_COOKIE) {
-        let _ = sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+        let _ = sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
             .bind(hash_token(cookie.value()))
             .execute(&state.db)
             .await;
@@ -632,7 +630,7 @@ pub async fn list_users(
         let users: Vec<User> = sqlx::query_as::<_, User>(
             "SELECT id, email, username, display_name, avatar_key, role
                FROM users
-           ORDER BY username COLLATE NOCASE",
+           ORDER BY LOWER(username), id",
         )
         .fetch_all(&state.db)
         .await
@@ -643,16 +641,16 @@ pub async fn list_users(
     // Only surface people the caller already shares a service with, plus
     // themselves, so signups cannot enumerate the full user directory.
     let users = sqlx::query_as::<_, UserSummary>(
-        "SELECT DISTINCT u.id, u.username FROM users u
-          WHERE u.id = ?
+        "SELECT u.id, u.username FROM users u
+          WHERE u.id = $1
              OR u.id IN (SELECT owner_id FROM servers
-                          WHERE owner_id = ? OR created_by = ?)
+                          WHERE owner_id = $2 OR created_by = $3)
              OR u.id IN (SELECT created_by FROM servers
-                          WHERE owner_id = ? OR created_by = ?)
+                          WHERE owner_id = $4 OR created_by = $5)
              OR u.id IN (SELECT su.user_id FROM server_subusers su
                           WHERE su.server_id IN (SELECT id FROM servers
-                              WHERE owner_id = ? OR created_by = ?))
-          ORDER BY u.username COLLATE NOCASE",
+                              WHERE owner_id = $6 OR created_by = $7))
+          ORDER BY LOWER(u.username), u.id",
     )
     .bind(user.id)
     .bind(user.id)

@@ -14,7 +14,8 @@ Reference for what is already done — new work should not re-do these.
 - [x] **RBAC and admin dashboard.** First signup becomes `admin`, later signups are `user`; `/admin?tab=users|servers`; roles chosen when an admin creates an account. (`backend/src/auth.rs`, `admin.rs`, `frontend/src/components/admin-dashboard.tsx`)
 - [x] **Role management.** Admins promote/demote and delete accounts from the Users tab via guarded `PATCH /v0/admin/users/{id}/role` and `DELETE /v0/admin/users/{id}`: never your own account, never the last admin, sessions revoked on demotion, created-by records handed to the acting admin, and every change written to the `admin_audit` table. (`backend/src/admin.rs`, `audit.rs`, `frontend/src/components/admin/users-panel.tsx`)
 - [x] **Collections and TOML service templates.** `/admin?tab=collections` manages collections of services; services are validated TOML files under `backend/services/` (kind, software, image, startup command, resources, env) editable in the panel, and `/create` can start from a template (`service` key on `POST /v0/servers`). (`backend/src/services.rs`, `collections.rs`, `frontend/src/components/admin/collections-panel.tsx`)
-- [x] **Single-use invite links.** Admin-generated `/invite/<token>` links, SHA-256 hashed, 7-day expiry, session set on accept, then `/setup` asks only for details that are actually missing. (`backend/src/invites.rs`, `migrations/0016_invites.sql`, `frontend/src/components/setup-flow.tsx`)
+- [x] **SQLite or PostgreSQL.** `DATABASE_URL` selects the database by scheme (`sqlite://` default, `postgres://`); queries run through sqlx `Any` in portable SQL, with per-database migrations in `backend/migrations/{sqlite,postgres}/`. (`backend/src/db.rs`, `deploy/postgres/compose.yaml`)
+- [x] **Single-use invite links.** Admin-generated `/invite/<token>` links, SHA-256 hashed, 7-day expiry, session set on accept, then `/setup` asks only for details that are actually missing. (`backend/src/invites.rs`, `migrations/sqlite/0016_invites.sql`, `frontend/src/components/setup-flow.tsx`)
 - [x] **Admin-only server creation with limits.** Full-page `/create` form; RAM 128–16384 MiB, CPU 1–32, PIDs 64–4096 (`0` = runtime default), validated on both sides and applied as Podman `--memory` / `--cpus` / `--pids-limit`. (`create-server-form.tsx`, `servers.rs`, `containers.rs`)
 - [x] **Plugin management.** Modrinth + Spiget search with loader/version filtering, install, uninstall, manifest sync, and detection of JARs found on disk. (`backend/src/plugins.rs`, `frontend/src/components/plugins/`)
 - [x] **Structured properties editor.** 19 known keys including `hardcore`, `level-seed`, `level-type`, `simulation-distance`, spawn settings, MOTD preview, and a raw section for unknown keys. (`frontend/src/components/properties-editor.tsx`)
@@ -65,7 +66,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 
 - [ ] **P0 Backups with retention and restore.** Manual and scheduled snapshots of the `<container>-data` volume into the existing S3 storage, retention policy, checksums, preview/restore confirmation, and download links.
 - [ ] **P0 Soft-delete / archive before destroy.** `DELETE /v0/servers/{id}` is permanent; add an `archived` flag and a trash/restore flow so a mistaken delete cannot lose a world.
-- [ ] **P0 Migration safety and rollback.** Back up `granite.db` automatically before `sqlx::migrate!`, document a restore drill, and keep migrations backward-compatible during rolling upgrades. (16 migrations applied so far.)
+- [ ] **P0 Migration safety and rollback.** Back up `granite.db` (or `pg_dump` on PostgreSQL) automatically before migrations run, document a restore drill, and keep migrations backward-compatible during rolling upgrades. (16 migrations applied so far.)
 - [ ] **P1 Database-level invariants.** Enforce one-admin-minimum and unique allocation ports with triggers/constraints, not only handler checks.
 - [ ] **P0 Health, readiness, and liveness.** `/v0/health` returns only `{"status":"ok"}`; add DB, Podman, and S3 dependency checks plus separate readiness/liveness endpoints for probes.
 
@@ -105,7 +106,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 
 ## Testing and quality
 
-- [ ] **P1 Backend integration tests.** No `tests/` directory or fake runtime. `CONTAINER_RUNTIME` is configurable, so spin up a temporary SQLite DB and a fake CLI to test auth, authorization, provisioning, and file endpoints end to end (there are inline unit tests in `backend/src/*.rs`).
+- [ ] **P1 Backend integration tests.** No `tests/` directory or fake runtime. `CONTAINER_RUNTIME` is configurable, so spin up a temporary SQLite DB (and PostgreSQL in CI) and a fake CLI to test auth, authorization, provisioning, and file endpoints end to end (there are inline unit tests in `backend/src/*.rs`).
 - [ ] **P1 Frontend E2E tests.** Playwright flows for register → create server → console command → file edit → logout, including the anonymous `/dashboard` redirect.
 - [ ] **P1 Accessibility pass.** Keyboard navigation and focus management in dialogs, dropdowns, file manager, and console; verify with axe.
 - [ ] **P2 State/UX verification of error boundaries.** `error.tsx` / `global-error.tsx` are built and type-checked but have not been exercised with a deliberate runtime exception in the browser.

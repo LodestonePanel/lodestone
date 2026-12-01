@@ -27,12 +27,11 @@ use axum::{
     routing::{delete, get, patch, post},
 };
 use serde::Serialize;
-use sqlx::SqlitePool;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: SqlitePool,
+    pub db: db::Db,
     pub runtime: Arc<containers::Runtime>,
     pub storage: Arc<s3::Storage>,
     pub login_limit: Arc<ratelimit::RateLimiter>,

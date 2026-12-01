@@ -326,7 +326,7 @@ async fn authorize(
     require_permission(&access, Permission::FileWrite)?;
 
     let details: Option<(String, String)> =
-        sqlx::query_as("SELECT kind, software FROM servers WHERE id = ?")
+        sqlx::query_as("SELECT kind, software FROM servers WHERE id = $1")
             .bind(id)
             .fetch_optional(&state.db)
             .await

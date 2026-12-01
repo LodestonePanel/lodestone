@@ -3,17 +3,18 @@
 use axum::{Json, extract::Path, extract::State};
 use axum_extra::extract::cookie::CookieJar;
 use serde::Serialize;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::FromRow;
 
 use crate::{
     AppState,
     auth::{ApiError, current_user, internal},
+    db::Db,
     servers::server_access,
 };
 
 /// Add one event. Logging must never break the action being logged.
 pub(crate) async fn record(
-    db: &SqlitePool,
+    db: &Db,
     server_id: i64,
     actor_id: i64,
     kind: &str,
@@ -21,7 +22,7 @@ pub(crate) async fn record(
 ) {
     let _ = sqlx::query(
         "INSERT INTO server_activity (server_id, actor_id, kind, detail)
-         VALUES (?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4)",
     )
     .bind(server_id)
     .bind(actor_id)
@@ -78,7 +79,7 @@ pub async fn list(
                 u.display_name AS actor_display_name
            FROM server_activity a
            JOIN users u ON u.id = a.actor_id
-          WHERE a.server_id = ?
+          WHERE a.server_id = $1
           ORDER BY a.created_at DESC, a.id DESC
           LIMIT 100",
     )

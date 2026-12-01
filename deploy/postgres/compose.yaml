@@ -1,0 +1,32 @@
+# Optional PostgreSQL for the Lodestone API. SQLite is the default and needs
+# none of this. Start it with a password of your choice:
+#
+#   POSTGRES_PASSWORD=change-me docker compose -f deploy/postgres/compose.yaml up -d
+#
+# then run the API with
+#
+#   DATABASE_URL=postgres://lodestone:change-me@127.0.0.1:5432/lodestone
+#
+# The API creates its tables on first start. Podman users can run the same
+# file with `podman compose`.
+services:
+  postgres:
+    image: docker.io/library/postgres:17
+    container_name: lodestone-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lodestone}
+      POSTGRES_DB: ${POSTGRES_DB:-lodestone}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:

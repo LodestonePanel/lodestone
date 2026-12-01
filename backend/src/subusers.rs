@@ -86,8 +86,8 @@ pub async fn list(
         "SELECT u.id, u.username, su.permissions
            FROM server_subusers su
            JOIN users u ON u.id = su.user_id
-          WHERE su.server_id = ?
-          ORDER BY u.username COLLATE NOCASE",
+          WHERE su.server_id = $1
+          ORDER BY LOWER(u.username), u.id",
     )
     .bind(id)
     .fetch_all(&state.db)
@@ -128,7 +128,7 @@ pub async fn add(
     }
 
     let target: Option<(i64, String)> =
-        sqlx::query_as("SELECT id, username FROM users WHERE username = ? COLLATE NOCASE")
+        sqlx::query_as("SELECT id, username FROM users WHERE LOWER(username) = LOWER($1)")
             .bind(username)
             .fetch_optional(&state.db)
             .await
@@ -139,7 +139,7 @@ pub async fn add(
 
     match sqlx::query(
         "INSERT INTO server_subusers (server_id, user_id, permissions, added_by)
-         VALUES (?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4)",
     )
     .bind(id)
     .bind(target_id)
@@ -186,7 +186,7 @@ pub async fn update(
     }
 
     let result = sqlx::query(
-        "UPDATE server_subusers SET permissions = ? WHERE server_id = ? AND user_id = ?",
+        "UPDATE server_subusers SET permissions = $1 WHERE server_id = $2 AND user_id = $3",
     )
     .bind(permissions::encode(&granted))
     .bind(id)
@@ -198,7 +198,7 @@ pub async fn update(
         return Err(not_found("That sub-user does not exist."));
     }
 
-    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
+    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
         .bind(user_id)
         .fetch_one(&state.db)
         .await
@@ -229,13 +229,13 @@ pub async fn remove(
         return Err(conflict("The owner cannot be removed."));
     }
 
-    let username: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
+    let username: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
         .bind(user_id)
         .fetch_optional(&state.db)
         .await
         .map_err(|_| internal("Could not look up that user."))?;
 
-    let result = sqlx::query("DELETE FROM server_subusers WHERE server_id = ? AND user_id = ?")
+    let result = sqlx::query("DELETE FROM server_subusers WHERE server_id = $1 AND user_id = $2")
         .bind(id)
         .bind(user_id)
         .execute(&state.db)

@@ -35,7 +35,7 @@ We would rather label the roadmap honestly than claim features that are not ther
 
 | Project | Stack |
 | --- | --- |
-| [`backend/`](./backend) | Rust axum API, SQLite via [sqlx](https://github.com/launchbadge/sqlx), Argon2id passwords, cookie sessions, [Podman](https://podman.io/) CLI for containers |
+| [`backend/`](./backend) | Rust axum API, SQLite (default) or PostgreSQL via [sqlx](https://github.com/launchbadge/sqlx), Argon2id passwords, cookie sessions, [Podman](https://podman.io/) CLI for containers |
 | [`frontend/`](./frontend) | Next.js 16 App Router (`src/`, TypeScript, Tailwind CSS 4, Biome, React Compiler, Cache Components, shadcn/ui, `@/*` alias), pnpm |
 | [`packages/editor/`](./packages/editor) | In-house editor utilities (tokenizer, language detection, diagnostics) used by the Next.js frontend |
 
@@ -70,7 +70,7 @@ source "$HOME/.moon/bin/env"
 moon run root:all
 ```
 
-Frontend: `http://localhost:3000` — API: `http://localhost:3001` — Garage S3 API: `http://localhost:3900`. `root:all` starts Garage first, then the API and web app. On first start the API creates `backend/data/granite.db` and applies the migrations in `backend/migrations/` automatically. Register an account, then create a server from the dashboard.
+Frontend: `http://localhost:3000` — API: `http://localhost:3001` — Garage S3 API: `http://localhost:3900`. `root:all` starts Garage first, then the API and web app. On first start the API creates `backend/data/granite.db` and applies the migrations in `backend/migrations/sqlite/` automatically. To use PostgreSQL instead, set `DATABASE_URL=postgres://…` (see [Database](#database)). Register an account, then create a server from the dashboard.
 
 Garage is a local S3-compatible store used for uploaded profile pictures (users and services). Its development configuration lives in `deploy/garage/`; a `.gitignore`d `generated.env` with random credentials and a rendered config are created on first start, along with the `lodestone` bucket. Service data and worlds are never stored in S3 — they stay in per-service container volumes.
 
@@ -105,7 +105,8 @@ Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-mine
 | ------------------- | ---------------------------------------- | -------- | ------------------------------------------------------------- |
 | `API_URL`           | `http://localhost:3001`                  | frontend | API origin for the rewrite and server-side data fetching      |
 | `PORT`              | `3001`                                   | backend  | API listen port                                               |
-| `DATABASE_URL`      | `sqlite://data/granite.db`               | backend  | SQLite database file                                          |
+| `DATABASE_URL`      | `sqlite://data/granite.db`               | backend  | Database: `sqlite://<file>` or `postgres://user:pass@host/db` |
+| `DATABASE_MAX_CONNECTIONS` | `5`                               | backend  | Database connection pool size                                 |
 | `CONTAINER_RUNTIME` | `podman`                                 | backend  | Container CLI (`docker` also works)                            |
 | `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest` | backend  | Service image                                                 |
 | `MC_MEMORY`         | `2G`                                     | backend  | Java heap per service                                         |
@@ -118,6 +119,18 @@ Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-mine
 | `S3_SECRET_KEY`     | dev key from `deploy/garage/generated.env`  | backend  | S3 secret key                                                 |
 | `COOKIE_SECURE`     | request scheme                             | backend  | Force/override the `Secure` flag on the session cookie         |
 | `ALLOWED_IMAGE_PREFIXES`   | unset (any image)                   | backend  | Comma-separated registry prefixes allowed for Docker services |
+
+### Database
+
+SQLite is the default and needs no setup. To run on PostgreSQL, point `DATABASE_URL` at an existing, empty database; the API creates the tables on start. `deploy/postgres/compose.yaml` provides a local PostgreSQL 17 bound to `127.0.0.1:5432`:
+
+```bash
+POSTGRES_PASSWORD=change-me docker compose -f deploy/postgres/compose.yaml up -d   # or podman compose
+export DATABASE_URL=postgres://lodestone:change-me@127.0.0.1:5432/lodestone
+moon run root:all
+```
+
+The scheme of `DATABASE_URL` is the switch; leaving it unset keeps using `backend/data/granite.db`. Data is not copied between the two. See [`backend/README.md`](./backend/README.md#database) for the migration layout and the rules for portable SQL.
 
 ## Common tasks
 

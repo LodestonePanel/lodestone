@@ -596,7 +596,7 @@ pub async fn delete(
             return Err(internal("Could not delete the service definition."));
         }
     }
-    if let Err(error) = sqlx::query("DELETE FROM collection_members WHERE service_id = ?")
+    if let Err(error) = sqlx::query("DELETE FROM collection_members WHERE service_id = $1")
         .bind(&key)
         .execute(&state.db)
         .await

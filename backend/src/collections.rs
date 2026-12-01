@@ -14,11 +14,11 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
-use sqlx::SqlitePool;
 
 use crate::{
     AppState, audit,
     auth::{ApiError, bad_request, conflict, internal, not_found, require_admin},
+    db::Db,
     services,
 };
 
@@ -134,9 +134,9 @@ async fn clean_services(keys: &[String]) -> Result<Vec<String>, ApiError> {
 
 /// Names are compared case-insensitively so the create form never shows two
 /// groups that look the same.
-async fn ensure_unique_name(db: &SqlitePool, name: &str, except: i64) -> Result<(), ApiError> {
+async fn ensure_unique_name(db: &Db, name: &str, except: i64) -> Result<(), ApiError> {
     let taken: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM collections WHERE LOWER(name) = LOWER(?) AND id <> ?")
+        sqlx::query_scalar("SELECT id FROM collections WHERE LOWER(name) = LOWER($1) AND id <> $2")
             .bind(name)
             .bind(except)
             .fetch_optional(db)
@@ -148,9 +148,9 @@ async fn ensure_unique_name(db: &SqlitePool, name: &str, except: i64) -> Result<
     Ok(())
 }
 
-async fn load_collection(db: &SqlitePool, id: i64) -> Result<Collection, ApiError> {
+async fn load_collection(db: &Db, id: i64) -> Result<Collection, ApiError> {
     let row: CollectionRow = sqlx::query_as(
-        "SELECT id, name, description, created_by, created_at FROM collections WHERE id = ?",
+        "SELECT id, name, description, created_by, created_at FROM collections WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(db)
@@ -159,7 +159,7 @@ async fn load_collection(db: &SqlitePool, id: i64) -> Result<Collection, ApiErro
     .ok_or_else(|| not_found("That collection does not exist."))?;
 
     let services: Vec<String> = sqlx::query_scalar(
-        "SELECT service_id FROM collection_members WHERE collection_id = ? ORDER BY service_id",
+        "SELECT service_id FROM collection_members WHERE collection_id = $1 ORDER BY service_id",
     )
     .bind(id)
     .fetch_all(db)
@@ -226,7 +226,7 @@ pub async fn create(
     let mut tx = state.db.begin().await.map_err(|_| failed())?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO collections (name, description, created_by, created_at)
-         VALUES (?, ?, ?, ?)
+         VALUES ($1, $2, $3, $4)
          RETURNING id",
     )
     .bind(&name)
@@ -239,7 +239,7 @@ pub async fn create(
     for key in &members {
         sqlx::query(
             "INSERT INTO collection_members (collection_id, service_id, created_at)
-             VALUES (?, ?, ?)",
+             VALUES ($1, $2, $3)",
         )
         .bind(id)
         .bind(key)
@@ -303,7 +303,7 @@ pub async fn update(
 
     let failed = || internal("Could not save the collection.");
     let mut tx = state.db.begin().await.map_err(|_| failed())?;
-    sqlx::query("UPDATE collections SET name = ?, description = ? WHERE id = ?")
+    sqlx::query("UPDATE collections SET name = $1, description = $2 WHERE id = $3")
         .bind(&name)
         .bind(&description)
         .bind(id)
@@ -311,7 +311,7 @@ pub async fn update(
         .await
         .map_err(|_| failed())?;
     if let Some(members) = &members {
-        sqlx::query("DELETE FROM collection_members WHERE collection_id = ?")
+        sqlx::query("DELETE FROM collection_members WHERE collection_id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await
@@ -319,7 +319,7 @@ pub async fn update(
         for key in members {
             sqlx::query(
                 "INSERT INTO collection_members (collection_id, service_id, created_at)
-                 VALUES (?, ?, ?)",
+                 VALUES ($1, $2, $3)",
             )
             .bind(id)
             .bind(key)
@@ -359,12 +359,12 @@ pub async fn delete(
     let failed = || internal("Could not delete the collection.");
     let mut tx = state.db.begin().await.map_err(|_| failed())?;
     // Explicit so the result does not depend on foreign-key enforcement.
-    sqlx::query("DELETE FROM collection_members WHERE collection_id = ?")
+    sqlx::query("DELETE FROM collection_members WHERE collection_id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await
         .map_err(|_| failed())?;
-    sqlx::query("DELETE FROM collections WHERE id = ?")
+    sqlx::query("DELETE FROM collections WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await
@@ -399,7 +399,7 @@ pub async fn add_service(
 
     sqlx::query(
         "INSERT INTO collection_members (collection_id, service_id, created_at)
-         VALUES (?, ?, ?)
+         VALUES ($1, $2, $3)
          ON CONFLICT (collection_id, service_id) DO NOTHING",
     )
     .bind(id)
@@ -429,7 +429,7 @@ pub async fn remove_service(
 ) -> Result<Json<Collection>, ApiError> {
     let admin = require_admin(&state.db, &jar, FORBIDDEN).await?;
     let removed =
-        sqlx::query("DELETE FROM collection_members WHERE collection_id = ? AND service_id = ?")
+        sqlx::query("DELETE FROM collection_members WHERE collection_id = $1 AND service_id = $2")
             .bind(id)
             .bind(&key)
             .execute(&state.db)

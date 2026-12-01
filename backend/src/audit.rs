@@ -3,9 +3,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sqlx::SqlitePool;
-
-use crate::auth::User;
+use crate::{auth::User, db::Db};
 
 pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
@@ -17,7 +15,7 @@ pub(crate) fn unix_now() -> i64 {
 /// Record one administrative action. Auditing must never break the action
 /// itself, so failures are only logged.
 pub(crate) async fn record(
-    db: &SqlitePool,
+    db: &Db,
     actor: &User,
     action: &str,
     target: &str,
@@ -25,7 +23,7 @@ pub(crate) async fn record(
 ) {
     let result = sqlx::query(
         "INSERT INTO admin_audit (actor_id, actor_username, action, target, detail, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(actor.id)
     .bind(&actor.username)

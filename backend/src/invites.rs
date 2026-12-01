@@ -71,7 +71,7 @@ pub async fn view(
         "SELECT u.username, u.display_name, u.avatar_key, u.role
            FROM invites i
            JOIN users u ON u.id = i.user_id
-          WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ?",
+          WHERE i.token_hash = $1 AND i.used_at IS NULL AND i.expires_at > $2",
     )
     .bind(hash_token(&token))
     .bind(now())
@@ -106,7 +106,7 @@ pub async fn accept(
 
     let row: Option<(i64,)> = sqlx::query_as(
         "SELECT user_id FROM invites
-          WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+          WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2",
     )
     .bind(&token_hash)
     .bind(timestamp)
@@ -120,8 +120,8 @@ pub async fn accept(
     // Conditional update makes claiming the invite atomic: concurrent
     // requests race on this statement and exactly one of them succeeds.
     let result = sqlx::query(
-        "UPDATE invites SET used_at = ?
-          WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+        "UPDATE invites SET used_at = $1
+          WHERE token_hash = $2 AND used_at IS NULL AND expires_at > $3",
     )
     .bind(timestamp)
     .bind(&token_hash)
@@ -134,7 +134,7 @@ pub async fn accept(
     }
 
     let user = sqlx::query_as::<_, User>(
-        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = ?",
+        "SELECT id, email, username, display_name, avatar_key, role FROM users WHERE id = $1",
     )
     .bind(user_id)
     .fetch_optional(&state.db)
