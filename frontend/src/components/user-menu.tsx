@@ -20,6 +20,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { canOpenAdmin } from "@/lib/permissions";
 import type { User } from "@/lib/types";
 
 function UserAvatar({ user }: { user: User }) {
@@ -100,7 +101,7 @@ export function UserMenu({ user }: { user: User }) {
           <HugeiconsIcon icon={Settings01Icon} />
           Settings
         </DropdownMenuItem>
-        {user.role === "admin" && (
+        {canOpenAdmin(user) && (
           <DropdownMenuItem onClick={() => router.push("/admin")}>
             <HugeiconsIcon icon={Shield01Icon} />
             Admin

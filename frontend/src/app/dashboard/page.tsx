@@ -17,6 +17,7 @@ import { InlineError, PageSkeleton } from "@/components/state-views";
 import { buttonVariants } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { softwareLabel } from "@/lib/software";
 import type { ServersResponse } from "@/lib/types";
 
@@ -57,7 +58,7 @@ async function Dashboard() {
                 : `${servers.length} servers you own or created.`}
           </p>
         </div>
-        {user.role === "admin" && (
+        {can(user, "servers.create") && (
           <Link href="/create" className={buttonVariants()}>
             <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
             Create server

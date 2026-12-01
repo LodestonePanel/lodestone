@@ -11,6 +11,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { assignableRoles } from "@/components/admin/role-dialog";
 import { RequiredMark } from "@/components/required-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,9 +33,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { ApiErrorBody, User } from "@/lib/types";
-
-type Role = "user" | "admin";
+import {
+  ADMIN_ROLE_ID,
+  type ApiErrorBody,
+  type Role,
+  USER_ROLE_ID,
+  type User,
+} from "@/lib/types";
 
 type CreateUserResponse = {
   user: User;
@@ -47,22 +52,32 @@ type CreatedUser = {
   inviteLink: string;
 };
 
-const roleOptions: Array<{ value: Role; label: string }> = [
-  { value: "user", label: "User" },
-  { value: "admin", label: "Admin" },
-];
-
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,32}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Create an account and hand the admin a single-use invite link. */
-export function CreateUserDialog() {
+export function CreateUserDialog({
+  currentUser,
+  roles,
+}: {
+  currentUser: User;
+  roles: Role[];
+}) {
   const router = useRouter();
+  const roleOptions = assignableRoles(currentUser, roles).map((role) => ({
+    value: String(role.id),
+    label: role.name,
+  }));
+  const defaultRole =
+    roleOptions.find((option) => option.value === String(USER_ROLE_ID))
+      ?.value ??
+    roleOptions[0]?.value ??
+    "";
   const [open, setOpen] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("user");
+  const [role, setRole] = useState(defaultRole);
   const [avatar, setAvatar] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [result, setResult] = useState<CreatedUser | null>(null);
@@ -92,7 +107,7 @@ export function CreateUserDialog() {
     setDisplayName("");
     setUsername("");
     setEmail("");
-    setRole("user");
+    setRole(defaultRole);
     setAvatar(null);
     setPreviewUrl(null);
     setResult(null);
@@ -117,6 +132,7 @@ export function CreateUserDialog() {
     if (email.trim() && !EMAIL_PATTERN.test(email.trim())) {
       return "Enter a valid email address, or leave it blank.";
     }
+    if (!role) return "Choose a role.";
     return null;
   }
 
@@ -139,7 +155,7 @@ export function CreateUserDialog() {
           username: username.trim(),
           displayName: displayName.trim(),
           ...(email.trim() ? { email: email.trim() } : {}),
-          role,
+          roleId: Number(role),
         }),
       });
 
@@ -244,7 +260,11 @@ export function CreateUserDialog() {
                 </p>
               </div>
               <Badge
-                variant={result.user.role === "admin" ? "default" : "secondary"}
+                variant={
+                  result.user.role_id === ADMIN_ROLE_ID
+                    ? "default"
+                    : "secondary"
+                }
               >
                 {result.user.role}
               </Badge>
@@ -363,7 +383,7 @@ export function CreateUserDialog() {
                 value={role}
                 disabled={pending}
                 onValueChange={(value) => {
-                  if (value === "user" || value === "admin") setRole(value);
+                  if (typeof value === "string") setRole(value);
                 }}
               >
                 <SelectTrigger id="new-user-role" className="w-full">

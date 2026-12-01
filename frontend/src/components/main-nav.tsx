@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 /** Primary destinations in the panel header. */
-export function MainNav({ isAdmin = false }: { isAdmin?: boolean }) {
+export function MainNav({ showAdmin = false }: { showAdmin?: boolean }) {
   const pathname = usePathname();
   const serversActive =
     pathname === "/dashboard" || pathname.startsWith("/dashboard/");
@@ -34,7 +34,7 @@ export function MainNav({ isAdmin = false }: { isAdmin?: boolean }) {
           />
         )}
       </Link>
-      {isAdmin && (
+      {showAdmin && (
         <Link
           href="/admin"
           aria-current={adminActive ? "page" : undefined}

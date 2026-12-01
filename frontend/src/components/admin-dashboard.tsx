@@ -5,28 +5,35 @@ import {
   PlusIcon,
   ServerIcon,
   Shield01Icon,
+  UserShield01Icon,
   UsersIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { CollectionsPanel } from "@/components/admin/collections-panel";
 import { CreateUserDialog } from "@/components/admin/create-user-dialog";
+import { RoleEditorDialog } from "@/components/admin/role-editor-dialog";
+import { RolesPanel } from "@/components/admin/roles-panel";
 import { UsersPanel } from "@/components/admin/users-panel";
 import { ServerAvatar } from "@/components/server-avatar";
 import { ServerStatusBadge } from "@/components/server-status-badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { can, canAny } from "@/lib/permissions";
 import { softwareLabel } from "@/lib/software";
 import type {
   Collection,
   InvalidService,
+  PermissionInfo,
+  Role,
   ServerWithState,
   ServiceDefinition,
   User,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Tab = "users" | "servers" | "collections";
+type Tab = "users" | "roles" | "servers" | "collections";
 
 export function AdminDashboard({
   currentUser,
@@ -35,6 +42,8 @@ export function AdminDashboard({
   collections,
   services,
   invalidServices,
+  roles,
+  permissionCatalogue,
 }: {
   currentUser: User;
   users: User[];
@@ -42,13 +51,34 @@ export function AdminDashboard({
   collections: Collection[];
   services: ServiceDefinition[];
   invalidServices: InvalidService[];
+  roles: Role[];
+  permissionCatalogue: PermissionInfo[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [creatingRole, setCreatingRole] = useState(false);
+
+  // Each section is only offered to roles that may use it.
+  const allowed: Record<Tab, boolean> = {
+    users: canAny(currentUser, ["users.view", "users.invite"]),
+    roles: can(currentUser, "roles.manage"),
+    servers: can(currentUser, "servers.view_all"),
+    collections: canAny(currentUser, ["collections.manage", "services.manage"]),
+  };
   const tabParam = searchParams.get("tab");
+  const firstAllowed =
+    (["users", "roles", "servers", "collections"] as const).find(
+      (value) => allowed[value],
+    ) ?? "users";
   const tab: Tab =
-    tabParam === "servers" || tabParam === "collections" ? tabParam : "users";
+    (tabParam === "users" ||
+      tabParam === "roles" ||
+      tabParam === "servers" ||
+      tabParam === "collections") &&
+    allowed[tabParam]
+      ? tabParam
+      : firstAllowed;
 
   function selectTab(next: Tab) {
     const params = new URLSearchParams(searchParams.toString());
@@ -62,20 +92,31 @@ export function AdminDashboard({
     icon: IconSvgElement;
     count: number;
   }> = [
-    { value: "users", label: "Users", icon: UsersIcon, count: users.length },
     {
-      value: "servers",
+      value: "users" as const,
+      label: "Users",
+      icon: UsersIcon,
+      count: users.length,
+    },
+    {
+      value: "roles" as const,
+      label: "Roles",
+      icon: UserShield01Icon,
+      count: roles.length,
+    },
+    {
+      value: "servers" as const,
       label: "Servers",
       icon: ServerIcon,
       count: servers.length,
     },
     {
-      value: "collections",
+      value: "collections" as const,
       label: "Collections",
       icon: Layers01Icon,
       count: collections.length,
     },
-  ];
+  ].filter((entry) => allowed[entry.value]);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
@@ -91,13 +132,17 @@ export function AdminDashboard({
             </h1>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manage users, roles, service templates and every server on this
-            panel.
+            Manage users, roles, service templates and servers on this panel.
           </p>
         </div>
-        {tab === "users" ? (
-          <CreateUserDialog />
-        ) : tab === "servers" ? (
+        {tab === "users" && can(currentUser, "users.invite") ? (
+          <CreateUserDialog currentUser={currentUser} roles={roles} />
+        ) : tab === "roles" ? (
+          <Button type="button" onClick={() => setCreatingRole(true)}>
+            <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+            New role
+          </Button>
+        ) : tab === "servers" && can(currentUser, "servers.create") ? (
           <Link href="/create" className={buttonVariants({ size: "sm" })}>
             <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
             Create server
@@ -145,12 +190,21 @@ export function AdminDashboard({
             currentUser={currentUser}
             users={users}
             servers={servers}
+            roles={roles}
+          />
+        ) : tab === "roles" ? (
+          <RolesPanel
+            currentUser={currentUser}
+            roles={roles}
+            permissionCatalogue={permissionCatalogue}
           />
         ) : tab === "collections" ? (
           <CollectionsPanel
             collections={collections}
             services={services}
             invalidServices={invalidServices}
+            canManageCollections={can(currentUser, "collections.manage")}
+            canManageServices={can(currentUser, "services.manage")}
           />
         ) : servers.length === 0 ? (
           <div className="flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
@@ -159,12 +213,16 @@ export function AdminDashboard({
             </span>
             <h2 className="mt-4 font-medium">No servers yet</h2>
             <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
-              Create a server to get started. Only administrators can do this.
+              {can(currentUser, "servers.create")
+                ? "Create a server to get started."
+                : "Servers appear here once someone with permission creates one."}
             </p>
-            <Link href="/create" className={cn(buttonVariants(), "mt-5")}>
-              <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
-              Create server
-            </Link>
+            {can(currentUser, "servers.create") && (
+              <Link href="/create" className={cn(buttonVariants(), "mt-5")}>
+                <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+                Create server
+              </Link>
+            )}
           </div>
         ) : (
           <ul className="grid gap-2">
@@ -218,6 +276,13 @@ export function AdminDashboard({
           </ul>
         )}
       </div>
+      <RoleEditorDialog
+        open={creatingRole}
+        editing={null}
+        currentUser={currentUser}
+        permissionCatalogue={permissionCatalogue}
+        onClose={() => setCreatingRole(false)}
+      />
     </div>
   );
 }

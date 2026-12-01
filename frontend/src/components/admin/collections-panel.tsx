@@ -33,10 +33,16 @@ export function CollectionsPanel({
   collections,
   services,
   invalidServices,
+  canManageCollections,
+  canManageServices,
 }: {
   collections: Collection[];
   services: ServiceDefinition[];
   invalidServices: InvalidService[];
+  /** Create, edit and delete collections (`collections.manage`). */
+  canManageCollections: boolean;
+  /** Read and change TOML definitions (`services.manage`). */
+  canManageServices: boolean;
 }) {
   const router = useRouter();
   const [collectionDialog, setCollectionDialog] = useState<{
@@ -93,14 +99,16 @@ export function CollectionsPanel({
           title="Collections"
           description="Groups of services offered together on the create-server page."
           action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setCollectionDialog({ collection: null })}
-            >
-              <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
-              New collection
-            </Button>
+            canManageCollections && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setCollectionDialog({ collection: null })}
+              >
+                <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+                New collection
+              </Button>
+            )
           }
         />
 
@@ -127,7 +135,10 @@ export function CollectionsPanel({
                       {collection.description || "No description"}
                     </p>
                   </div>
-                  <div className="flex shrink-0 gap-1">
+                  <div
+                    className="flex shrink-0 gap-1"
+                    hidden={!canManageCollections}
+                  >
                     <Button
                       type="button"
                       variant="ghost"
@@ -191,15 +202,17 @@ export function CollectionsPanel({
             </>
           }
           action={
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setServiceDialog({ key: null })}
-            >
-              <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
-              New service
-            </Button>
+            canManageServices && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setServiceDialog({ key: null })}
+              >
+                <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+                New service
+              </Button>
+            )
           }
         />
 
@@ -218,6 +231,7 @@ export function CollectionsPanel({
                   key={service.key}
                   serviceKey={service.key}
                   title={service.name}
+                  editable={canManageServices}
                   onEdit={() => setServiceDialog({ key: service.key })}
                   onDelete={() => setDeleteService(service.key)}
                 >
@@ -237,6 +251,7 @@ export function CollectionsPanel({
                 serviceKey={service.key}
                 title={service.key}
                 invalid
+                editable={canManageServices}
                 onEdit={() => setServiceDialog({ key: service.key })}
                 onDelete={() => setDeleteService(service.key)}
               >
@@ -305,7 +320,7 @@ function SectionHeader({
 }: {
   title: string;
   description: ReactNode;
-  action: ReactNode;
+  action?: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -344,6 +359,7 @@ function ServiceRow({
   serviceKey,
   title,
   invalid = false,
+  editable,
   onEdit,
   onDelete,
   children,
@@ -351,6 +367,7 @@ function ServiceRow({
   serviceKey: string;
   title: string;
   invalid?: boolean;
+  editable: boolean;
   onEdit: () => void;
   onDelete: () => void;
   children: ReactNode;
@@ -381,7 +398,7 @@ function ServiceRow({
           {children}
         </p>
       </div>
-      <div className="flex shrink-0 gap-1">
+      <div className="flex shrink-0 gap-1" hidden={!editable}>
         <Button
           type="button"
           variant="ghost"

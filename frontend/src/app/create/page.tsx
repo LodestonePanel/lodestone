@@ -9,6 +9,7 @@ import { PanelShell } from "@/components/panel-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import type {
   CollectionsResponse,
   ServicesResponse,
@@ -45,7 +46,7 @@ function CreateSkeleton() {
 async function Create() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.role !== "admin") redirect("/dashboard");
+  if (!can(user, "servers.create")) redirect("/dashboard");
 
   const [userData, collectionData, serviceData] = await Promise.all([
     apiGet<UsersResponse>("/v0/users"),

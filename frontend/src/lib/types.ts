@@ -1,12 +1,62 @@
+/** Panel-wide permissions a role can grant (see `backend/src/roles.rs`). */
+export const PANEL_PERMISSIONS = [
+  "users.view",
+  "users.invite",
+  "users.assign_roles",
+  "users.delete",
+  "roles.manage",
+  "servers.create",
+  "servers.view_all",
+  "collections.manage",
+  "services.manage",
+] as const;
+
+export type PanelPermission = (typeof PANEL_PERMISSIONS)[number];
+
+/** The built-in role that always holds every permission. */
+export const ADMIN_ROLE_ID = 1;
+/** The built-in default role for new accounts. */
+export const USER_ROLE_ID = 2;
+
 export type User = {
   id: number;
   email: string;
   username: string;
   display_name: string;
-  /** The account's role: `user` or `admin`. */
+  role_id: number;
+  /** Name of the account's role, e.g. `admin` or `user`. */
   role: string;
+  /** Effective panel permissions granted by the role. */
+  permissions: PanelPermission[];
   /** Object key of the profile picture in S3 storage. */
   avatar_key: string;
+};
+
+/** A panel role: a named set of panel permissions. */
+export type Role = {
+  id: number;
+  name: string;
+  description: string;
+  /** Built-in roles (`admin`, `user`) cannot be renamed or deleted. */
+  builtin: boolean;
+  permissions: PanelPermission[];
+  memberCount: number;
+  createdAt: number;
+};
+
+/** One entry of the permission catalogue served with the roles. */
+export type PermissionInfo = {
+  key: PanelPermission;
+  group: "users" | "roles" | "servers" | "templates" | string;
+  label: string;
+  description: string;
+  /** Permissions that are always granted together with this one. */
+  implies: PanelPermission[];
+};
+
+export type RolesResponse = {
+  roles: Role[];
+  permissions: PermissionInfo[];
 };
 
 export type AuthResponse = {

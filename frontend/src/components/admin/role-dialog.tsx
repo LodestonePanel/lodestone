@@ -24,34 +24,20 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { apiRequest, causeMessage } from "@/lib/client-api";
-import type { User } from "@/lib/types";
+import { covers } from "@/lib/permissions";
+import { ADMIN_ROLE_ID, type Role, type User } from "@/lib/types";
 
-type Role = "user" | "admin";
-
-const roleOptions: Array<{ value: Role; label: string; description: string }> =
-  [
-    {
-      value: "user",
-      label: "User",
-      description: "Uses the servers they own or were added to.",
-    },
-    {
-      value: "admin",
-      label: "Admin",
-      description:
-        "Manages users, collections, services and every server on the panel.",
-    },
-  ];
-
-/** Promote or demote one account. `user === null` keeps the dialog closed. */
+/** Move one account to another role. `user === null` keeps it closed. */
 export function RoleDialog({
   user,
   currentUser,
+  roles,
   adminCount,
   onClose,
 }: {
   user: User | null;
   currentUser: User;
+  roles: Role[];
   adminCount: number;
   onClose: () => void;
 }) {
@@ -68,6 +54,7 @@ export function RoleDialog({
             key={user.id}
             user={user}
             currentUser={currentUser}
+            roles={roles}
             adminCount={adminCount}
             onDone={onClose}
           />
@@ -77,30 +64,47 @@ export function RoleDialog({
   );
 }
 
+/** A role the caller may hand out: they hold all of its permissions. */
+export function assignableRoles(currentUser: User, roles: Role[]) {
+  return roles.filter((role) =>
+    covers(currentUser.permissions, role.permissions),
+  );
+}
+
 function RoleForm({
   user,
   currentUser,
+  roles,
   adminCount,
   onDone,
 }: {
   user: User;
   currentUser: User;
+  roles: Role[];
   adminCount: number;
   onDone: () => void;
 }) {
   const router = useRouter();
-  const currentRole: Role = user.role === "admin" ? "admin" : "user";
-  const [role, setRole] = useState<Role>(currentRole);
+  const [roleId, setRoleId] = useState(String(user.role_id));
   const [pending, setPending] = useState(false);
 
+  const assignable = assignableRoles(currentUser, roles);
+  const items = assignable.map((role) => ({
+    value: String(role.id),
+    label: role.name,
+    description: role.description,
+  }));
+  const selected = roles.find((role) => String(role.id) === roleId);
   const isSelf = user.id === currentUser.id;
-  const isLastAdmin = currentRole === "admin" && adminCount <= 1;
-  const locked = isSelf || isLastAdmin;
-  const demoting = currentRole === "admin" && role === "user";
+  const isLastAdmin = user.role_id === ADMIN_ROLE_ID && adminCount <= 1;
+  const outranks = !covers(currentUser.permissions, user.permissions);
+  const locked = isSelf || isLastAdmin || outranks;
+  const losesPermissions =
+    selected !== undefined && !covers(selected.permissions, user.permissions);
   const name = user.display_name || user.username;
 
   async function save() {
-    if (role === currentRole) {
+    if (!selected || selected.id === user.role_id) {
       onDone();
       return;
     }
@@ -108,12 +112,10 @@ function RoleForm({
     try {
       await apiRequest<User>(`/v0/admin/users/${user.id}/role`, {
         method: "PATCH",
-        body: { role },
+        body: { roleId: selected.id },
         fallbackError: "Could not change the role.",
       });
-      toast.success(
-        role === "admin" ? `${name} is now an admin` : `${name} is now a user`,
-      );
+      toast.success(`${name} now has the ${selected.name} role`);
       onDone();
       router.refresh();
     } catch (cause) {
@@ -133,31 +135,34 @@ function RoleForm({
       <DialogHeader>
         <DialogTitle>Change role</DialogTitle>
         <DialogDescription>
-          Set the panel-wide role for {name} (@{user.username}).
+          Choose the panel-wide role for {name} (@{user.username}). Currently:{" "}
+          {user.role || "none"}.
         </DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
         <Label htmlFor="role-dialog-role">Role</Label>
         <Select
-          items={roleOptions}
-          value={role}
+          items={items}
+          value={roleId}
           disabled={pending || locked}
           onValueChange={(value) => {
-            if (value === "user" || value === "admin") setRole(value);
+            if (typeof value === "string") setRoleId(value);
           }}
         >
           <SelectTrigger id="role-dialog-role" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {roleOptions.map((option) => (
+            {items.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 <span className="flex flex-col">
                   <span>{option.label}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {option.description}
-                  </span>
+                  {option.description && (
+                    <span className="text-xs text-muted-foreground">
+                      {option.description}
+                    </span>
+                  )}
                 </span>
               </SelectItem>
             ))}
@@ -169,17 +174,27 @@ function RoleForm({
           </p>
         ) : isLastAdmin ? (
           <p className="text-xs text-muted-foreground">
-            This is the only administrator. Promote someone else first.
+            This is the only administrator. Give someone else the admin role
+            first.
+          </p>
+        ) : outranks ? (
+          <p className="text-xs text-muted-foreground">
+            {name} has permissions you do not hold, so you cannot change their
+            role.
+          </p>
+        ) : assignable.length < roles.length ? (
+          <p className="text-xs text-muted-foreground">
+            Roles with permissions you do not hold are not listed.
           </p>
         ) : null}
       </div>
 
-      {demoting && (
+      {!locked && losesPermissions && selected?.id !== user.role_id && (
         <p
           role="alert"
           className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
-          {name} loses admin access and is signed out of every session
+          {name} loses permissions and is signed out of every session
           immediately.
         </p>
       )}

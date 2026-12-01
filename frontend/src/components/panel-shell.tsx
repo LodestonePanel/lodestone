@@ -6,6 +6,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserMenu } from "@/components/user-menu";
 import { getCurrentUser } from "@/lib/auth";
+import { canOpenAdmin } from "@/lib/permissions";
 
 /** Shared header and page frame for the dashboard and settings pages. */
 export function PanelShell({ children }: { children: ReactNode }) {
@@ -41,7 +42,7 @@ export function PanelShell({ children }: { children: ReactNode }) {
 
 async function HeaderNav() {
   const user = await getCurrentUser();
-  return <MainNav isAdmin={user?.role === "admin"} />;
+  return <MainNav showAdmin={canOpenAdmin(user)} />;
 }
 
 async function CurrentUserMenu() {

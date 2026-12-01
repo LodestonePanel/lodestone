@@ -6,8 +6,10 @@ import { PanelShell } from "@/components/panel-shell";
 import { InlineError, PageSkeleton } from "@/components/state-views";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
+import { can, canAny, canOpenAdmin } from "@/lib/permissions";
 import type {
   CollectionsResponse,
+  RolesResponse,
   ServersResponse,
   ServicesResponse,
   User,
@@ -32,24 +34,48 @@ function AdminSkeleton() {
 
 async function Admin() {
   const user = await getCurrentUser();
-  if (user?.role !== "admin") redirect("/dashboard");
+  if (!user || !canOpenAdmin(user)) redirect("/dashboard");
 
-  const [userData, serverData, collectionData, serviceData] = await Promise.all(
-    [
-      apiGet<UsersResponse>("/v0/users"),
-      apiGet<ServersResponse>("/v0/servers"),
-      apiGet<CollectionsResponse>("/v0/admin/collections"),
-      apiGet<ServicesResponse>("/v0/admin/services"),
-    ],
-  );
-  // Admins receive full user records; non-admins never reach this page.
+  // Only load what the account's role may see; the API enforces the same.
+  const loadsTemplates = canAny(user, [
+    "collections.manage",
+    "services.manage",
+  ]);
+  const loadsRoles = canAny(user, [
+    "roles.manage",
+    "users.view",
+    "users.invite",
+  ]);
+  const [userData, serverData, collectionData, serviceData, roleData] =
+    await Promise.all([
+      can(user, "users.view")
+        ? apiGet<UsersResponse>("/v0/users")
+        : Promise.resolve(EMPTY_USERS),
+      can(user, "servers.view_all")
+        ? apiGet<ServersResponse>("/v0/servers")
+        : Promise.resolve(EMPTY_SERVERS),
+      loadsTemplates
+        ? apiGet<CollectionsResponse>("/v0/admin/collections")
+        : Promise.resolve(EMPTY_COLLECTIONS),
+      loadsTemplates
+        ? apiGet<ServicesResponse>("/v0/admin/services")
+        : Promise.resolve(EMPTY_SERVICES),
+      loadsRoles
+        ? apiGet<RolesResponse>("/v0/admin/roles")
+        : Promise.resolve(EMPTY_ROLES),
+    ]);
+  // Accounts with `users.view` receive full user records.
   const users = (userData?.users ?? []) as User[];
   const servers = serverData?.servers ?? [];
   const collections = collectionData?.collections ?? [];
 
   return (
     <div>
-      {(!userData || !serverData || !collectionData || !serviceData) && (
+      {(!userData ||
+        !serverData ||
+        !collectionData ||
+        !serviceData ||
+        !roleData) && (
         <InlineError
           className="mb-6"
           message="Couldn't load all admin data. Refresh the page to try again."
@@ -62,7 +88,15 @@ async function Admin() {
         collections={collections}
         services={serviceData?.services ?? []}
         invalidServices={serviceData?.invalid ?? []}
+        roles={roleData?.roles ?? []}
+        permissionCatalogue={roleData?.permissions ?? []}
       />
     </div>
   );
 }
+
+const EMPTY_USERS: UsersResponse = { users: [] };
+const EMPTY_SERVERS: ServersResponse = { servers: [] };
+const EMPTY_COLLECTIONS: CollectionsResponse = { collections: [] };
+const EMPTY_SERVICES: ServicesResponse = { services: [], invalid: [] };
+const EMPTY_ROLES: RolesResponse = { roles: [], permissions: [] };

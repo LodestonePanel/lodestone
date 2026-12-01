@@ -10,23 +10,43 @@ import { RoleDialog } from "@/components/admin/role-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiRequest, causeMessage } from "@/lib/client-api";
-import type { ServerWithState, User } from "@/lib/types";
+import { can, covers } from "@/lib/permissions";
+import {
+  ADMIN_ROLE_ID,
+  type Role,
+  type ServerWithState,
+  type User,
+} from "@/lib/types";
 
 /** Users table with role changes and account deletion. */
 export function UsersPanel({
   currentUser,
   users,
   servers,
+  roles,
 }: {
   currentUser: User;
   users: User[];
   servers: ServerWithState[];
+  roles: Role[];
 }) {
   const router = useRouter();
   const [roleUser, setRoleUser] = useState<User | null>(null);
   const [deleteUser, setDeleteUser] = useState<User | null>(null);
 
-  const adminCount = users.filter((user) => user.role === "admin").length;
+  const adminCount = users.filter(
+    (user) => user.role_id === ADMIN_ROLE_ID,
+  ).length;
+  const canAssign = can(currentUser, "users.assign_roles");
+  const canDelete = can(currentUser, "users.delete");
+
+  if (!can(currentUser, "users.view")) {
+    return (
+      <p className="rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
+        Your role may invite new accounts but not view the user directory.
+      </p>
+    );
+  }
   const ownedServers = new Map<number, number>();
   for (const server of servers) {
     ownedServers.set(
@@ -71,15 +91,27 @@ export function UsersPanel({
           <tbody>
             {users.map((user) => {
               const isSelf = user.id === currentUser.id;
-              const isLastAdmin = user.role === "admin" && adminCount <= 1;
+              const isAdmin = user.role_id === ADMIN_ROLE_ID;
+              const isLastAdmin = isAdmin && adminCount <= 1;
+              const outranks = !covers(
+                currentUser.permissions,
+                user.permissions,
+              );
               const owned = ownedServers.get(user.id) ?? 0;
+              const roleBlocker = isSelf
+                ? "You cannot change your own role."
+                : outranks
+                  ? "This account has permissions you do not hold."
+                  : null;
               const deleteBlocker = isSelf
                 ? "You cannot delete your own account."
-                : isLastAdmin
-                  ? "The last administrator cannot be deleted."
-                  : owned > 0
-                    ? "Reassign or delete this user's servers first."
-                    : null;
+                : outranks
+                  ? "This account has permissions you do not hold."
+                  : isLastAdmin
+                    ? "The last administrator cannot be deleted."
+                    : owned > 0
+                      ? "Reassign or delete this user's servers first."
+                      : null;
               return (
                 <tr key={user.id} className="border-b last:border-0">
                   <td className="px-4 py-3">
@@ -99,13 +131,11 @@ export function UsersPanel({
                     {user.email}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge
-                      variant={user.role === "admin" ? "default" : "secondary"}
-                    >
-                      {user.role === "admin" && (
+                    <Badge variant={isAdmin ? "default" : "secondary"}>
+                      {isAdmin && (
                         <HugeiconsIcon icon={Shield01Icon} className="size-3" />
                       )}
-                      {user.role}
+                      {user.role || "no role"}
                     </Badge>
                   </td>
                   <td className="hidden px-4 py-3 tabular-nums text-muted-foreground sm:table-cell">
@@ -113,30 +143,30 @@ export function UsersPanel({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={isSelf}
-                        title={
-                          isSelf
-                            ? "You cannot change your own role."
-                            : undefined
-                        }
-                        onClick={() => setRoleUser(user)}
-                      >
-                        Change role
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        disabled={deleteBlocker !== null}
-                        title={deleteBlocker ?? undefined}
-                        onClick={() => setDeleteUser(user)}
-                      >
-                        Delete
-                      </Button>
+                      {canAssign && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={roleBlocker !== null}
+                          title={roleBlocker ?? undefined}
+                          onClick={() => setRoleUser(user)}
+                        >
+                          Change role
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          disabled={deleteBlocker !== null}
+                          title={deleteBlocker ?? undefined}
+                          onClick={() => setDeleteUser(user)}
+                        >
+                          Delete
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -147,13 +177,15 @@ export function UsersPanel({
       </div>
 
       <p className="mt-3 text-xs text-muted-foreground">
-        Admins manage users, collections, services and every server. Demoting an
-        admin signs them out everywhere; at least one admin always remains.
+        Roles decide what each account may do; manage them on the Roles tab.
+        Losing a permission signs the account out everywhere; at least one
+        account always keeps the admin role.
       </p>
 
       <RoleDialog
         user={roleUser}
         currentUser={currentUser}
+        roles={roles}
         adminCount={adminCount}
         onClose={() => setRoleUser(null)}
       />

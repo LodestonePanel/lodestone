@@ -25,6 +25,8 @@ export function ConfirmDeleteDialog({
   action,
   onConfirm,
   onClose,
+  confirmDisabled = false,
+  children,
 }: {
   open: boolean;
   title: string;
@@ -32,6 +34,10 @@ export function ConfirmDeleteDialog({
   action: string;
   onConfirm: () => Promise<void>;
   onClose: () => void;
+  /** Keeps the action disabled, e.g. until a required choice is made. */
+  confirmDisabled?: boolean;
+  /** Extra content between the description and the buttons. */
+  children?: ReactNode;
 }) {
   const [pending, setPending] = useState(false);
 
@@ -59,11 +65,12 @@ export function ConfirmDeleteDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             onClick={() => void confirm()}
           >
             {pending && (

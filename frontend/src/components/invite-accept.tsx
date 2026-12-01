@@ -64,7 +64,7 @@ export function InviteAccept({
           <span className="font-medium text-foreground">
             {user.displayName}
           </span>{" "}
-          (@{user.username}) to this panel as {user.role}.
+          (@{user.username}) to this panel with the {user.role} role.
         </p>
         {user.needsAvatar && (
           <p className="mt-3 text-sm leading-6 text-muted-foreground">

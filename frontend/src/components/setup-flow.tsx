@@ -30,6 +30,8 @@ const stepLabels: Record<Step, string> = {
 type SetupFlowProps = {
   /** Whether the signed-up account is the panel administrator. */
   isAdmin: boolean;
+  /** Whether the account's role may create servers. */
+  canCreateServers: boolean;
   /** Whether the account still needs a profile picture. */
   needsAvatar: boolean;
   /** Account values already supplied by an administrator (invite flow). */
@@ -39,6 +41,7 @@ type SetupFlowProps = {
 
 export function SetupFlow({
   isAdmin,
+  canCreateServers,
   needsAvatar,
   initialDisplayName,
   initialEmail,
@@ -308,16 +311,17 @@ export function SetupFlow({
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">
                   You're the first account on this panel, so you've been given
-                  the admin role. As admin you can create and manage every
-                  service, and see all users from the admin dashboard.
+                  the built-in admin role. It holds every panel permission, so
+                  you can create servers, manage users and define roles from the
+                  admin dashboard.
                 </p>
               </div>
               <div className="rounded-xl border bg-card p-4 text-sm leading-6 text-muted-foreground">
                 <p className="font-medium text-foreground">What this means:</p>
                 <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Only you can create new servers and services.</li>
-                  <li>You can manage all users and servers in one place.</li>
-                  <li>New signups become regular users automatically.</li>
+                  <li>You can create servers and manage service templates.</li>
+                  <li>You can create roles and decide what each one may do.</li>
+                  <li>New signups get the default user role automatically.</li>
                 </ul>
               </div>
               <Button
@@ -380,7 +384,7 @@ export function SetupFlow({
                 All set!
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                {isAdmin
+                {canCreateServers
                   ? "Your account is ready. Head to the dashboard to create your first server."
                   : "Your account is ready. Servers are created by an administrator and shared with you."}
               </p>
