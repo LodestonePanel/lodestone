@@ -15,6 +15,7 @@
 //! image = "nginx:latest"              # docker only, required there
 //! startup_command = "nginx -g 'daemon off;'"  # docker only, run with `sh -c`
 //! container_port = 80                 # docker only; default 25565
+//! exposure = "private"                # public (default) | private (127.0.0.1)
 //!
 //! [resources]                         # optional; 0 = runtime default
 //! memory_mb = 2048
@@ -29,6 +30,16 @@
 //! `{{password}}` in an env value is replaced with a random password generated
 //! once per server. Every generated value is also written to
 //! `lodestone-credentials.txt` in the server's files so the owner can read it.
+//!
+//! Database templates add a `[connection]` table so the panel can show
+//! connection details and ready-made connection strings:
+//!
+//! ```toml
+//! [connection]
+//! scheme = "postgresql"   # postgresql | mysql | mongodb | redis
+//! user = "lodestone"      # optional
+//! database = "lodestone"  # optional
+//! ```
 
 use std::{
     collections::BTreeMap,
@@ -124,6 +135,10 @@ pub struct ServiceDefinition {
     /// Port inside a Docker service's container that the server's host port
     /// is published to.
     pub container_port: u16,
+    /// Default exposure of servers created from this template.
+    pub exposure: Exposure,
+    /// How to connect to a database template; `None` for other services.
+    pub connection: Option<ConnectionTemplate>,
     pub resources: ServiceResources,
     /// Extra environment variables injected into the container.
     pub env: BTreeMap<String, String>,
@@ -159,6 +174,57 @@ impl ServiceDefinition {
         }
         (all, generated)
     }
+}
+
+/// Whether a server's host port is reachable from other machines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exposure {
+    /// Published on every interface (the historical behaviour).
+    #[default]
+    Public,
+    /// Published on 127.0.0.1 only: reachable from the panel host and from
+    /// other servers on the shared network, not from the internet.
+    Private,
+}
+
+impl Exposure {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Private => "private",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        if value == "private" {
+            Self::Private
+        } else {
+            Self::Public
+        }
+    }
+}
+
+/// Connection-string scheme of a database template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionScheme {
+    Postgresql,
+    Mysql,
+    Mongodb,
+    Redis,
+}
+
+/// The `[connection]` table of a database template. The password is always
+/// the server's generated `{{password}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectionTemplate {
+    pub scheme: ConnectionScheme,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub database: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -206,6 +272,10 @@ struct ServiceToml {
     startup_command: String,
     #[serde(default)]
     container_port: Option<u16>,
+    #[serde(default)]
+    exposure: Exposure,
+    #[serde(default)]
+    connection: Option<ConnectionTemplate>,
     #[serde(default)]
     resources: ResourcesToml,
     #[serde(default)]
@@ -350,6 +420,37 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
         return Err("container_port must be between 1 and 65535.".into());
     }
     let container_port = raw.container_port.unwrap_or(DEFAULT_CONTAINER_PORT);
+    if raw.kind == ServerKind::Blank && raw.exposure != Exposure::Public {
+        return Err("Blank services publish no port, so exposure does not apply.".into());
+    }
+    if let Some(connection) = &raw.connection {
+        if raw.kind != ServerKind::Docker {
+            return Err("connection only applies to docker services.".into());
+        }
+        for (field, value) in [
+            ("user", &connection.user),
+            ("database", &connection.database),
+        ] {
+            let valid = value.len() <= 64
+                && value
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+            if !valid {
+                return Err(format!(
+                    "connection.{field} can only contain up to 64 letters, digits, '_' and '-'."
+                ));
+            }
+        }
+        if !raw.env.values().any(|value| {
+            value
+                .as_str()
+                .is_some_and(|text| text.contains(PASSWORD_PLACEHOLDER))
+        }) {
+            return Err(format!(
+                "connection needs an env value with {PASSWORD_PLACEHOLDER} for its password."
+            ));
+        }
+    }
     let jar_api = match raw.kind {
         ServerKind::Minecraft => {
             if !image.is_empty() {
@@ -467,6 +568,8 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
         image,
         startup_command,
         container_port,
+        exposure: raw.exposure,
+        connection: raw.connection,
         resources,
         env,
     })
@@ -925,6 +1028,22 @@ ONLINE_MODE = true
         .unwrap();
         assert_eq!(nginx.container_port, DEFAULT_CONTAINER_PORT);
         assert!(!nginx.uses_password());
+        assert_eq!(nginx.exposure, Exposure::Public);
+        assert!(nginx.connection.is_none());
+    }
+
+    #[test]
+    fn parses_connection_and_exposure() {
+        let service = parse_service(
+            "pg",
+            "name = \"PG\"\nkind = \"docker\"\nimage = \"postgres\"\nexposure = \"private\"\n[connection]\nscheme = \"postgresql\"\nuser = \"app\"\ndatabase = \"app\"\n[env]\nPOSTGRES_PASSWORD = \"{{password}}\"\n",
+        )
+        .unwrap();
+        assert_eq!(service.exposure, Exposure::Private);
+        let connection = service.connection.unwrap();
+        assert_eq!(connection.scheme, ConnectionScheme::Postgresql);
+        assert_eq!(connection.user, "app");
+        assert_eq!(connection.database, "app");
     }
 
     #[test]
@@ -958,6 +1077,22 @@ ONLINE_MODE = true
             (
                 "port on minecraft",
                 "name = \"x\"\nsoftware = \"paper\"\ncontainer_port = 80",
+            ),
+            (
+                "connection without password",
+                "name = \"x\"\nkind = \"docker\"\nimage = \"redis\"\n[connection]\nscheme = \"redis\"",
+            ),
+            (
+                "connection on minecraft",
+                "name = \"x\"\nsoftware = \"paper\"\n[connection]\nscheme = \"redis\"\n[env]\nP = \"{{password}}\"",
+            ),
+            (
+                "unknown scheme",
+                "name = \"x\"\nkind = \"docker\"\nimage = \"redis\"\n[connection]\nscheme = \"oracle\"\n[env]\nP = \"{{password}}\"",
+            ),
+            (
+                "bad exposure",
+                "name = \"x\"\nkind = \"docker\"\nimage = \"redis\"\nexposure = \"lan\"",
             ),
             (
                 "zero port",

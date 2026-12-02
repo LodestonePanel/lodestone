@@ -25,12 +25,14 @@ export function ServerSidebar({
   name,
   icon,
   kind,
+  database = false,
   avatarKey,
 }: {
   serverId: number;
   name: string;
   icon: "letter" | "logo";
   kind: ServerKind;
+  database?: boolean;
   avatarKey?: string;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -121,6 +123,7 @@ export function ServerSidebar({
         <ServerTabs
           serverId={serverId}
           kind={kind}
+          database={database}
           variant="sidebar"
           collapsed={collapsed}
         />

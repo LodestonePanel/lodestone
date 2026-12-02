@@ -9,6 +9,16 @@ container_port = 3306
 # entrypoint still initializes the database and users on the first start.
 startup_command = "exec docker-entrypoint.sh mysqld --datadir=/data/mysql"
 
+# Private by default: reachable from this machine and from other servers on
+# the shared network (as server-<id>), not from the internet.
+exposure = "private"
+
+# Shown on the server's Database tab with ready-made connection strings.
+[connection]
+scheme = "mysql"
+user = "lodestone"
+database = "lodestone"
+
 [resources]
 memory_mb = 1024
 cpu_cores = 2

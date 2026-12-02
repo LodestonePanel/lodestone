@@ -51,7 +51,11 @@ async function ServerShell({
   if (!data) return <SessionExpired />;
 
   const navigation = (
-    <ServerTabs serverId={data.server.id} kind={data.server.kind} />
+    <ServerTabs
+      serverId={data.server.id}
+      kind={data.server.kind}
+      database={Boolean(data.server.database)}
+    />
   );
 
   return (
@@ -66,6 +70,7 @@ async function ServerShell({
         name={data.server.name}
         icon={data.server.icon}
         kind={data.server.kind}
+        database={Boolean(data.server.database)}
         avatarKey={data.server.avatar_key}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">

@@ -159,6 +159,24 @@ pub struct TemplateSettings {
     pub software_name: Option<String>,
     /// Container port of an image-based service (default 25565).
     pub container_port: Option<u16>,
+    /// Public: host port on every interface. Private: 127.0.0.1 only.
+    pub exposure: crate::services::Exposure,
+    /// Name other servers use to reach this one on the shared network.
+    pub network_alias: Option<String>,
+}
+
+/// Shared network every new server joins, so servers can reach each other by
+/// their network alias (e.g. an app server connecting to `server-12:5432`).
+pub const SHARED_NETWORK: &str = "lodestone";
+
+/// `--publish` value for a host port, honouring the server's exposure.
+fn publish_arg(exposure: crate::services::Exposure, host_port: u16, container_port: u16) -> String {
+    match exposure {
+        crate::services::Exposure::Public => format!("{host_port}:{container_port}"),
+        crate::services::Exposure::Private => {
+            format!("127.0.0.1:{host_port}:{container_port}")
+        }
+    }
 }
 
 /// Per-service resource limits applied when a container is created. A value of
@@ -277,6 +295,41 @@ impl Runtime {
         command
     }
 
+    /// Make a fresh service volume's `/data` owned by the file user, so the
+    /// file manager (and `seed_file`) can write to it. Images other than the
+    /// Minecraft image would otherwise leave it owned by root or by their own
+    /// user. Running this creates the named volume if it does not exist.
+    ///
+    /// The volume is made non-empty first (a `.lodestone` directory): while a
+    /// volume is empty the runtime may copy ownership onto it again from the
+    /// image it is mounted into (e.g. with `--workdir /data`), undoing the
+    /// `chown`.
+    pub async fn prepare_volume(&self, container: &str) -> Result<(), String> {
+        let volume = format!("{container}-data:/data");
+        let marker = format!("{DATA_ROOT}/.lodestone");
+        let as_root = |command: &'static [&'static str]| {
+            let mut args = vec![
+                "run",
+                "--rm",
+                "--user",
+                "0:0",
+                "--volume",
+                volume.as_str(),
+                "--entrypoint",
+                "",
+                self.file_image.as_str(),
+            ];
+            args.extend_from_slice(command);
+            args
+        };
+        let mut mkdir = as_root(&["mkdir", "-p"]);
+        mkdir.push(&marker);
+        self.run_checked(&mkdir).await?;
+        let mut chown = as_root(&["chown"]);
+        chown.extend([self.file_user.as_str(), DATA_ROOT, marker.as_str()]);
+        self.run_checked(&chown).await.map(|_| ())
+    }
+
     /// Run the runtime with `args`, returning stdout on success and a readable
     /// error (stderr, or the spawn error) on failure.
     async fn run_checked(&self, args: &[&str]) -> Result<String, String> {
@@ -323,7 +376,7 @@ impl Runtime {
             &format!("motd={}\n", properties_value(motd)),
         )
         .await?;
-        let publish = format!("{host_port}:25565");
+        let publish = publish_arg(template.exposure, host_port, 25565);
         // Match the JVM heap to a per-server container limit; otherwise the
         // image's global default could exceed the new container's memory.
         let memory = if limits.memory_mb > 0 {
@@ -357,8 +410,40 @@ impl Runtime {
             env.push(format!("BUILD={build}"));
         }
 
-        self.run_minecraft(container, &publish, &env, server_id, limits)
+        let network = self.network_args(template.network_alias.as_deref()).await;
+        self.run_minecraft(container, &publish, &env, server_id, limits, &network)
             .await
+    }
+
+    /// Join the shared network under `alias`, creating the network first if
+    /// needed. Returns no arguments (the runtime's default network) when
+    /// there is no alias or the network cannot be created, so a server is
+    /// never left uncreated because of it.
+    async fn network_args(&self, alias: Option<&str>) -> Vec<String> {
+        let Some(alias) = alias else {
+            return Vec::new();
+        };
+        let exists = self
+            .run_checked(&["network", "inspect", SHARED_NETWORK])
+            .await
+            .is_ok();
+        if !exists
+            && let Err(error) = self.run_checked(&["network", "create", SHARED_NETWORK]).await
+            // A concurrent creation is fine; anything else falls back.
+            && self
+                .run_checked(&["network", "inspect", SHARED_NETWORK])
+                .await
+                .is_err()
+        {
+            eprintln!("Could not create the {SHARED_NETWORK} network: {error}");
+            return Vec::new();
+        }
+        vec![
+            "--network".to_string(),
+            SHARED_NETWORK.to_string(),
+            "--network-alias".to_string(),
+            alias.to_string(),
+        ]
     }
 
     async fn run_minecraft(
@@ -368,6 +453,7 @@ impl Runtime {
         env: &[String],
         server_id: i64,
         limits: Limits,
+        network: &[String],
     ) -> Result<(), String> {
         let label = format!("granite.server-id={server_id}");
         let volume = format!("{container}-data:/data");
@@ -388,6 +474,7 @@ impl Runtime {
             &volume,
         ];
         limit_args.append_to(&mut args);
+        args.extend(network.iter().map(String::as_str));
         for value in env {
             args.extend(["--env", value.as_str()]);
         }
@@ -460,7 +547,14 @@ impl Runtime {
         // This path only re-creates older containers: keep their environment
         // (including MEMORY) and their original, unbounded runtime settings.
         if let Err(error) = self
-            .run_minecraft(container, &publish, &kept, server_id, Limits::default())
+            .run_minecraft(
+                container,
+                &publish,
+                &kept,
+                server_id,
+                Limits::default(),
+                &[],
+            )
             .await
         {
             let _ = self.run_checked(&["rm", "--force", container]).await;
@@ -487,7 +581,8 @@ impl Runtime {
         let container_port = template
             .container_port
             .unwrap_or(crate::services::DEFAULT_CONTAINER_PORT);
-        let publish = format!("{host_port}:{container_port}");
+        let publish = publish_arg(template.exposure, host_port, container_port);
+        let network = self.network_args(template.network_alias.as_deref()).await;
         let volume = format!("{container}-data:/data");
         let limit_args = LimitArgs::new(limits);
         let mut args = vec![
@@ -506,6 +601,7 @@ impl Runtime {
             &volume,
         ];
         limit_args.append_to(&mut args);
+        args.extend(network.iter().map(String::as_str));
         for value in &template.env {
             args.extend(["--env", value.as_str()]);
         }

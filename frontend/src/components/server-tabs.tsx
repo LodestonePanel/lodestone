@@ -3,6 +3,7 @@
 import {
   Activity01Icon,
   CompassIcon,
+  Database01Icon,
   Folder01Icon,
   PuzzleIcon,
   Settings01Icon,
@@ -28,11 +29,14 @@ type Tab = { href: string; label: string; icon: IconSvgElement };
 export function ServerTabs({
   serverId,
   kind = "minecraft",
+  database = false,
   variant = "bar",
   collapsed = false,
 }: {
   serverId: number;
   kind?: ServerKind;
+  /** Show the Database tab (connection details of a database server). */
+  database?: boolean;
   variant?: "bar" | "sidebar";
   collapsed?: boolean;
 }) {
@@ -67,6 +71,15 @@ export function ServerTabs({
       ? [files, ...trailing]
       : [
           { href: base, label: "Console", icon: SquareTerminalIcon },
+          ...(database
+            ? [
+                {
+                  href: `${base}/database`,
+                  label: "Database",
+                  icon: Database01Icon,
+                },
+              ]
+            : []),
           files,
           ...(kind === "minecraft"
             ? [

@@ -31,6 +31,7 @@ use crate::{
     },
     permissions::{self, Permission},
     roles,
+    services::{ConnectionScheme, Exposure},
 };
 
 const MAX_NAME_LENGTH: usize = 64;
@@ -54,7 +55,7 @@ macro_rules! select_server {
                     s.status, s.error, s.icon, s.created_at, s.installing,
                     s.avatar_key, s.memory_mb, s.cpu_cores, s.pids_limit,
                     s.service_key, s.service_name, s.service_collection,
-                    s.version, s.build
+                    s.version, s.build, s.exposure, s.network_alias, s.connection
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -89,6 +90,9 @@ pub(crate) struct ServerRow {
     service_collection: String,
     version: String,
     build: String,
+    exposure: String,
+    network_alias: String,
+    connection: String,
 }
 
 /// A server together with the caller's permissions on it.
@@ -165,6 +169,38 @@ pub struct Server {
     version: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     build: String,
+    /// `public` or `private` (host port bound to 127.0.0.1 only).
+    exposure: Exposure,
+    /// Name other servers reach this one by on the shared network.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    network_alias: String,
+    /// Connection scheme when the server is a database; the credentials
+    /// themselves are only served by `GET /v0/servers/{id}/connection`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    database: Option<ConnectionScheme>,
+}
+
+/// Connection details stored with a database server (JSON in
+/// `servers.connection`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct StoredConnection {
+    scheme: ConnectionScheme,
+    #[serde(default)]
+    user: String,
+    password: String,
+    #[serde(default)]
+    database: String,
+    /// Port inside the container; 0 for the engine's standard port.
+    #[serde(default)]
+    container_port: u16,
+}
+
+impl ServerRow {
+    fn stored_connection(&self) -> Option<StoredConnection> {
+        (!self.connection.is_empty())
+            .then(|| serde_json::from_str(&self.connection).ok())
+            .flatten()
+    }
 }
 
 /// Which service template a server was created from. The name and collection
@@ -218,6 +254,7 @@ impl ServerRow {
 
 impl From<ServerRow> for Server {
     fn from(row: ServerRow) -> Self {
+        let database = row.stored_connection().map(|connection| connection.scheme);
         Self {
             id: row.id,
             name: row.name,
@@ -249,6 +286,9 @@ impl From<ServerRow> for Server {
                 collection: row.service_collection,
                 available: None,
             }),
+            database,
+            exposure: Exposure::parse(&row.exposure),
+            network_alias: row.network_alias,
             version: row.version,
             build: row.build,
         }
@@ -326,6 +366,10 @@ pub struct CreateServerInput {
     /// Optional build of the selected version.
     #[serde(default)]
     build: Option<String>,
+    /// Whether the host port is reachable from other machines. Defaults to
+    /// the template's exposure (database templates are private).
+    #[serde(default)]
+    exposure: Option<Exposure>,
 }
 
 #[derive(Serialize)]
@@ -381,6 +425,11 @@ fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
 
 /// Resource limits are optional: 0 leaves the runtime default in place. Any
 /// other value must fall inside the range accepted by the container runtime.
+/// Name a server is reachable by on the shared container network.
+fn network_alias(id: i64) -> String {
+    format!("server-{id}")
+}
+
 /// File in a server's data volume that lists generated credentials.
 const CREDENTIALS_FILE: &str = "lodestone-credentials.txt";
 
@@ -609,6 +658,68 @@ fn container_for(access: &ServerAccess) -> Result<String, ApiError> {
 }
 
 /// Container and role of a server the user may access, once it has been created.
+/// Connection details of a database server, for the Database tab.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionResponse {
+    scheme: ConnectionScheme,
+    user: String,
+    password: String,
+    database: String,
+    /// Host port the database is published on.
+    port: i64,
+    exposure: Exposure,
+    /// Name on the shared network; empty for servers created before it.
+    network_alias: String,
+    /// Shared network other servers must be on to use `network_alias`.
+    network: &'static str,
+    /// Port to use together with `network_alias`.
+    container_port: u16,
+}
+
+/// `GET /v0/servers/{id}/connection` — credentials of a database server.
+/// Anyone who may read the server's files can already read them from
+/// `lodestone-credentials.txt`, so the same permission applies.
+pub async fn connection(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+) -> Result<Json<ConnectionResponse>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let access = server_access(&state, id, &user).await?;
+    require_permission(&access, Permission::FileRead)?;
+    let row = access.row;
+    let Some(stored) = row.stored_connection() else {
+        return Err(not_found("This server has no connection details."));
+    };
+    Ok(Json(ConnectionResponse {
+        container_port: if stored.container_port == 0 {
+            default_container_port(stored.scheme)
+        } else {
+            stored.container_port
+        },
+        scheme: stored.scheme,
+        user: stored.user,
+        password: stored.password,
+        database: stored.database,
+        port: row.port,
+        exposure: Exposure::parse(&row.exposure),
+        network_alias: row.network_alias,
+        network: crate::containers::SHARED_NETWORK,
+    }))
+}
+
+/// Port a database listens on inside its container (the bundled templates
+/// use each engine's standard port).
+fn default_container_port(scheme: ConnectionScheme) -> u16 {
+    match scheme {
+        ConnectionScheme::Postgresql => 5432,
+        ConnectionScheme::Mysql => 3306,
+        ConnectionScheme::Mongodb => 27017,
+        ConnectionScheme::Redis => 6379,
+    }
+}
+
 pub(crate) async fn ready_container_access(
     state: &AppState,
     id: i64,
@@ -956,6 +1067,12 @@ pub async fn create_server(
     // Templates such as databases ask for a password with `{{password}}`; it
     // is generated once per server and written to a credentials file.
     let mut credentials = None;
+    let mut connection = String::new();
+    let exposure = input.exposure.unwrap_or_else(|| {
+        template
+            .as_ref()
+            .map_or(Exposure::Public, |service| service.exposure)
+    });
     let settings = template
         .as_ref()
         .map(|service| {
@@ -963,6 +1080,16 @@ pub async fn create_server(
                 let password = generate_password();
                 let (env, generated) = service.env_pairs_with_password(&password);
                 credentials = Some(credentials_file(&service.name, &generated));
+                if let Some(template) = &service.connection {
+                    connection = serde_json::to_string(&StoredConnection {
+                        scheme: template.scheme,
+                        user: template.user.clone(),
+                        password: password.clone(),
+                        database: template.database.clone(),
+                        container_port: service.container_port,
+                    })
+                    .unwrap_or_default();
+                }
                 env
             } else {
                 service.env_pairs()
@@ -974,9 +1101,15 @@ pub async fn create_server(
                 jar_api: jar_api.clone(),
                 software_name: service.software.clone(),
                 container_port: Some(service.container_port),
+                exposure,
+                network_alias: None,
             }
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|| TemplateSettings {
+            exposure,
+            ..TemplateSettings::default()
+        });
+    let mut settings = settings;
 
     let limits = Limits {
         memory_mb: input.memory_mb.unwrap_or(defaults.memory_mb),
@@ -1028,8 +1161,10 @@ pub async fn create_server(
             "INSERT INTO servers
                  (name, description, owner_id, created_by, container_name, port, software,
                   kind, image, installing, memory_mb, cpu_cores, pids_limit,
-                  service_key, service_name, service_collection, version, build)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+                  service_key, service_name, service_collection, version, build,
+                  exposure, network_alias, connection)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                     $19, $20, $21)
              RETURNING id",
         )
         .bind(&name)
@@ -1054,6 +1189,10 @@ pub async fn create_server(
         .bind(&collection)
         .bind(version.unwrap_or(""))
         .bind(build.unwrap_or(""))
+        .bind(exposure.as_str())
+        // Filled in below once the id is known.
+        .bind("")
+        .bind(&connection)
         .fetch_one(&state.db)
         .await
         {
@@ -1075,6 +1214,19 @@ pub async fn create_server(
     let Some((id, container, port)) = created else {
         return Err(internal("Could not allocate a port for the server."));
     };
+
+    // Every new server with a workload joins the shared network as
+    // `server-<id>`, so e.g. an app server can reach its database by name.
+    if kind != ServerKind::Blank {
+        let alias = network_alias(id);
+        sqlx::query("UPDATE servers SET network_alias = $1 WHERE id = $2")
+            .bind(&alias)
+            .bind(id)
+            .execute(&state.db)
+            .await
+            .map_err(|_| internal("Could not create the server."))?;
+        settings.network_alias = Some(alias);
+    }
 
     let detail = match &template {
         Some(service) => format!("{name} (from service {})", service.key),
@@ -1163,11 +1315,11 @@ async fn provision(state: AppState, job: Provision) {
                 .await
         }
         ServerKind::Docker => {
-            let created = state
-                .runtime
-                .create_image(&container, port, &image, id, limits, &settings)
-                .await;
-            match (created, credentials) {
+            // The volume is prepared and the credentials are written before
+            // the service starts: some images (Redis, Valkey) take ownership
+            // of /data on their first start.
+            let prepared = state.runtime.prepare_volume(&container).await;
+            let seeded = match (prepared, credentials) {
                 (Ok(()), Some(content)) => {
                     state
                         .runtime
@@ -1175,6 +1327,15 @@ async fn provision(state: AppState, job: Provision) {
                         .await
                 }
                 (result, _) => result,
+            };
+            match seeded {
+                Ok(()) => {
+                    state
+                        .runtime
+                        .create_image(&container, port, &image, id, limits, &settings)
+                        .await
+                }
+                Err(error) => Err(error),
             }
         }
         ServerKind::Blank => {

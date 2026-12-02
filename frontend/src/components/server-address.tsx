@@ -11,13 +11,20 @@ import {
 } from "@/components/ui/tooltip";
 
 /** The address players join with, using the host the panel is opened on. */
-export function ServerAddress({ port }: { port: number }) {
+export function ServerAddress({
+  port,
+  exposure = "public",
+}: {
+  port: number;
+  /** Private servers are only reachable on the panel host itself. */
+  exposure?: "public" | "private";
+}) {
   const [host, setHost] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setHost(window.location.hostname);
-  }, []);
+    setHost(exposure === "private" ? "127.0.0.1" : window.location.hostname);
+  }, [exposure]);
 
   useEffect(() => {
     if (!copied) {

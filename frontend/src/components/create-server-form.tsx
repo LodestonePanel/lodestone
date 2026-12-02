@@ -215,6 +215,8 @@ export function CreateServerForm({
   const [port, setPort] = useState("");
   const [suggestedPort, setSuggestedPort] = useState<number | null>(null);
   const [acceptEula, setAcceptEula] = useState(false);
+  /** Reachable from the internet; database templates default to private. */
+  const [publicPort, setPublicPort] = useState(true);
   const [memoryMb, setMemoryMb] = useState("");
   const [cpuCores, setCpuCores] = useState("");
   const [pidsLimit, setPidsLimit] = useState("");
@@ -274,6 +276,7 @@ export function CreateServerForm({
     versionsRequest.current += 1;
     const request = versionsRequest.current;
     if (!service) {
+      setPublicPort(true);
       setVersion("");
       setBuild("");
       setVersions([]);
@@ -308,6 +311,7 @@ export function CreateServerForm({
           // Keep the free-text version field if the API is unavailable.
         });
     }
+    setPublicPort(service.exposure !== "private");
     setImage(service.image);
     setMemoryMb(limitText(service.resources.memoryMb));
     setCpuCores(limitText(service.resources.cpuCores));
@@ -365,6 +369,9 @@ export function CreateServerForm({
             ? { port: parsedPort }
             : {}),
           accept_eula: mode === "minecraft" ? acceptEula : true,
+          ...(mode !== "blank"
+            ? { exposure: publicPort ? "public" : "private" }
+            : {}),
           // With a template, an empty field means the runtime default (0)
           // rather than the template's limit, matching the field hint.
           ...(parsedMemory !== null || template
@@ -776,6 +783,24 @@ export function CreateServerForm({
                   : "Leave it empty to use the next free port."}
               </p>
             </div>
+          )}
+
+          {mode !== "blank" && (
+            <Label className="items-start font-normal leading-snug">
+              <Checkbox
+                checked={publicPort}
+                onCheckedChange={(checked) => setPublicPort(checked === true)}
+                className="mt-0.5"
+              />
+              <span className="grid gap-0.5">
+                <span>Reachable from the internet</span>
+                <span className="text-xs text-muted-foreground">
+                  {publicPort
+                    ? "The host port listens on every network interface."
+                    : "Private: the host port only listens on 127.0.0.1. Other servers still reach it by its server-<id> name on the shared network."}
+                </span>
+              </span>
+            </Label>
           )}
 
           <div className="grid gap-2">

@@ -62,6 +62,7 @@ async fn main() {
             std::time::Duration::from_secs(10 * 60),
         )),
     };
+    collections::ensure_databases_collection(&state.db).await;
     servers::recover_interrupted(&state)
         .await
         .expect("failed to recover interrupted servers");
@@ -143,6 +144,7 @@ async fn main() {
         )
         .route("/v0/servers/{id}/console", get(servers::console))
         .route("/v0/servers/{id}/activity", get(activity::list))
+        .route("/v0/servers/{id}/connection", get(servers::connection))
         .route("/v0/servers/{id}/players", get(players::list))
         .route("/v0/servers/{id}/players/live", get(players::live))
         .route("/v0/servers/{id}/players/{name}/op", post(players::op))

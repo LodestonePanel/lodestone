@@ -144,6 +144,33 @@ export type Server = {
   created_at: number;
   /** The service template the server was created from, if any. */
   service?: ServiceOrigin;
+  /** `private` binds the host port to 127.0.0.1 only. */
+  exposure?: Exposure;
+  /** Name on the shared `lodestone` network, e.g. `server-12`. */
+  network_alias?: string;
+  /** Connection scheme when the server is a database. */
+  database?: ConnectionScheme;
+};
+
+/** Whether a server's host port is reachable from other machines. */
+export type Exposure = "public" | "private";
+
+export type ConnectionScheme = "postgresql" | "mysql" | "mongodb" | "redis";
+
+/** `GET /v0/servers/{id}/connection` */
+export type ServerConnection = {
+  scheme: ConnectionScheme;
+  user: string;
+  password: string;
+  database: string;
+  /** Host port the database is published on. */
+  port: number;
+  exposure: Exposure;
+  /** Name on the shared network; empty for older servers. */
+  networkAlias: string;
+  network: string;
+  /** Port to use together with `networkAlias`. */
+  containerPort: number;
 };
 
 /**
@@ -277,6 +304,14 @@ export type ServiceDefinition = {
   startupCommand: string;
   /** Port inside a `docker` service's container the host port maps to. */
   containerPort: number;
+  /** Default exposure of servers created from this template. */
+  exposure: Exposure;
+  /** Connection details of database templates. */
+  connection?: {
+    scheme: ConnectionScheme;
+    user?: string;
+    database?: string;
+  };
   resources: ServiceResources;
   env: Record<string, string>;
 };

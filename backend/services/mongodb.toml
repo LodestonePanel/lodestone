@@ -9,6 +9,15 @@ container_port = 27017
 # the panel's /data volume, so the database lives in /data/mongo instead.
 startup_command = "mkdir -p /data/mongo && chown -R mongodb:mongodb /data/mongo && exec docker-entrypoint.sh mongod --dbpath /data/mongo"
 
+# Private by default: reachable from this machine and from other servers on
+# the shared network (as server-<id>), not from the internet.
+exposure = "private"
+
+# Shown on the server's Database tab with ready-made connection strings.
+[connection]
+scheme = "mongodb"
+user = "lodestone"
+
 [resources]
 memory_mb = 1024
 cpu_cores = 2

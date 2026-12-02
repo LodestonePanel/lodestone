@@ -96,7 +96,7 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
             )}
           >
             <Fact icon={PlugIcon} label="Address">
-              <ServerAddress port={server.port} />
+              <ServerAddress port={server.port} exposure={server.exposure} />
             </Fact>
             <Fact
               icon={BoxesIcon}
