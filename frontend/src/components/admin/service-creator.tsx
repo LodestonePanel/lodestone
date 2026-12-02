@@ -37,6 +37,7 @@ const INITIAL_DRAFT: ServiceDraft = {
   memoryMb: 2048,
   cpuCores: 2,
   pidsLimit: 512,
+  env: "",
 };
 
 /** Standalone service creator with a visual form and a TOML editor. */

@@ -381,6 +381,24 @@ fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
 
 /// Resource limits are optional: 0 leaves the runtime default in place. Any
 /// other value must fall inside the range accepted by the container runtime.
+/// Validate a user-supplied version or build label. It is placed in a URL
+/// path segment and the container environment, so only allow characters that
+/// version strings actually use and never a bare `.`/`..` segment.
+fn validate_version_label(value: &str, field: &str) -> Result<(), ApiError> {
+    let valid = value.len() <= 64
+        && !value.starts_with('.')
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'));
+    if valid {
+        Ok(())
+    } else {
+        Err(bad_request(format!(
+            "Enter a valid {field} (up to 64 letters, digits, '.', '-', '_' or '+')."
+        )))
+    }
+}
+
 pub(crate) fn validate_limits(limits: Limits) -> Result<(), ApiError> {
     if limits.memory_mb != 0 && !(128..=16384).contains(&limits.memory_mb) {
         return Err(bad_request(
@@ -901,6 +919,13 @@ pub async fn create_server(
         .as_deref()
         .map(str::trim)
         .filter(|v| !v.is_empty());
+    // Both end up in the JAR download URL path and the container environment.
+    if let Some(version) = version {
+        validate_version_label(version, "version")?;
+    }
+    if let Some(build) = build {
+        validate_version_label(build, "build")?;
+    }
     if jar_api.is_some() && version.is_none() {
         return Err(bad_request(
             "Choose a Minecraft version for this service template.",
@@ -1555,6 +1580,30 @@ fn handle_request(
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+
+    #[test]
+    fn validates_version_labels() {
+        for ok in [
+            "1.21.4",
+            "1.20.1-pre2",
+            "3.4.0-SNAPSHOT",
+            "1.7.10_pre4",
+            "0.15+build.1",
+        ] {
+            assert!(validate_version_label(ok, "version").is_ok(), "{ok}");
+        }
+        for bad in [
+            "..",
+            "../paper",
+            "1.21/../x",
+            "1.21?x=1",
+            ".hidden",
+            "1 21",
+            &"9".repeat(65),
+        ] {
+            assert!(validate_version_label(bad, "version").is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn normalizes_commands() {

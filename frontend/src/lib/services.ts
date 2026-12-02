@@ -65,22 +65,65 @@ export type ServiceDraft = {
   memoryMb: number;
   cpuCores: number;
   pidsLimit: number;
+  /**
+   * Raw body of the `[env]` table. The visual form does not edit it, but it
+   * must survive switching between the visual and TOML views.
+   */
+  env: string;
 };
+
+/** Escape a value for a TOML basic (double-quoted) string. */
+function tomlString(value: string) {
+  let out = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (char === "\\") out += "\\\\";
+    else if (char === '"') out += '\\"';
+    else if (char === "\n") out += "\\n";
+    else if (char === "\r") out += "\\r";
+    else if (char === "\t") out += "\\t";
+    else if (code < 0x20 || code === 0x7f)
+      out += `\\u${code.toString(16).padStart(4, "0")}`;
+    else out += char;
+  }
+  return `"${out}"`;
+}
+
+/** Decode the escapes of a TOML basic string body in a single pass. */
+function unescapeTomlString(value: string) {
+  const simple: Record<string, string> = {
+    b: "\b",
+    t: "\t",
+    n: "\n",
+    f: "\f",
+    r: "\r",
+    '"': '"',
+    "\\": "\\",
+  };
+  return value.replace(
+    /\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/g,
+    (match, sequence: string) => {
+      if (sequence.length > 1) {
+        const code = Number.parseInt(sequence.slice(1), 16);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+      }
+      return simple[sequence] ?? match;
+    },
+  );
+}
 
 /** Convert the visual form into a TOML definition. */
 export function draftToToml(draft: ServiceDraft): string {
-  const quote = (value: string) =>
-    value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return [
     `# Service definition ("egg"). The file name is the service key.`,
-    `name = "${quote(draft.name)}"`,
-    `description = "${quote(draft.description)}"`,
+    `name = ${tomlString(draft.name)}`,
+    `description = ${tomlString(draft.description)}`,
     "",
     "# Where to download the server JAR. Versions are chosen when creating a server.",
-    `jar_api = "${quote(draft.jarApi || DEFAULT_JAR_API)}"`,
+    `jar_api = ${tomlString(draft.jarApi || DEFAULT_JAR_API)}`,
     "",
     "# Platform key used by the JAR API, e.g. paper, purpur, velocity, fabric.",
-    `software = "${quote(draft.software)}"`,
+    `software = ${tomlString(draft.software)}`,
     "",
     "[resources]",
     `memory_mb = ${draft.memoryMb}`,
@@ -88,6 +131,7 @@ export function draftToToml(draft: ServiceDraft): string {
     `pids_limit = ${draft.pidsLimit}`,
     "",
     "[env]",
+    draft.env.trim(),
     "",
   ].join("\n");
 }
@@ -99,8 +143,16 @@ export function tomlToDraft(source: string): ServiceDraft {
       new RegExp(`^${key}\\s*=\\s*"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"`, "m"),
     );
     if (!match) return "";
-    return match[1].replaceAll('\\"', '"').replaceAll("\\\\", "\\");
+    return unescapeTomlString(match[1]);
   };
+  // Everything between the `[env]` header and the next table header.
+  const envLines: string[] = [];
+  let inEnv = false;
+  for (const line of source.split(/\r?\n/)) {
+    const header = line.match(/^\s*\[\s*([^\]]+?)\s*\]\s*(?:#.*)?$/);
+    if (header) inEnv = header[1] === "env";
+    else if (inEnv) envLines.push(line);
+  }
   const number = (key: string) => {
     const match = source.match(new RegExp(`^${key}\\s*=\\s*(\\d+)`, "m"));
     return match ? Number(match[1]) : 0;
@@ -113,5 +165,6 @@ export function tomlToDraft(source: string): ServiceDraft {
     memoryMb: number("memory_mb"),
     cpuCores: number("cpu_cores"),
     pidsLimit: number("pids_limit"),
+    env: envLines.join("\n").trim(),
   };
 }

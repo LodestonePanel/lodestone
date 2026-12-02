@@ -301,7 +301,6 @@ impl Runtime {
     /// Create and start a Minecraft server container (pulling the image if needed).
     /// World data lives in a named volume so it survives container re-creation.
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     pub async fn create_minecraft(
         &self,
         container: &str,

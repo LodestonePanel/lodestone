@@ -11,7 +11,13 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { RequiredMark } from "@/components/required-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -203,6 +209,8 @@ export function CreateServerForm({
   const [version, setVersion] = useState("");
   const [build, setBuild] = useState("");
   const [versions, setVersions] = useState<string[]>([]);
+  /** Increments per template choice so stale version lists are dropped. */
+  const versionsRequest = useRef(0);
   const [image, setImage] = useState("");
   const [port, setPort] = useState("");
   const [suggestedPort, setSuggestedPort] = useState<number | null>(null);
@@ -262,7 +270,15 @@ export function CreateServerForm({
     setTemplateChoice(value);
     setError(null);
     const service = templateItems.find((item) => item.value === value)?.service;
-    if (!service) return;
+    // Any version list still loading belongs to the previous template.
+    versionsRequest.current += 1;
+    const request = versionsRequest.current;
+    if (!service) {
+      setVersion("");
+      setBuild("");
+      setVersions([]);
+      return;
+    }
     setMode(service.kind);
     if (
       service.software &&
@@ -274,12 +290,18 @@ export function CreateServerForm({
     setBuild("");
     setVersions([]);
     if (service.kind === "minecraft" && service.jarApi) {
-      fetch(`/v0/services/${service.key}/versions`)
+      fetch(`/v0/services/${encodeURIComponent(service.key)}/versions`)
         .then((response) => (response.ok ? response.json() : null))
         .then((data: ServiceVersionsResponse | null) => {
+          if (request !== versionsRequest.current) return;
           if (!data || !Array.isArray(data.versions)) return;
           setVersions(
-            data.versions.map((entry) => entry.version).filter(Boolean),
+            data.versions
+              .map((entry) =>
+                typeof entry === "string" ? entry : entry?.version,
+              )
+              .filter((entry): entry is string => typeof entry === "string")
+              .filter(Boolean),
           );
         })
         .catch(() => {

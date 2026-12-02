@@ -57,6 +57,8 @@ const MANAGE_FORBIDDEN: &str = "You are not allowed to manage services.";
 /// when the server is created.
 pub const DEFAULT_JAR_API: &str = "https://mcutils.com/api/server-jars";
 const MAX_JAR_API_LENGTH: usize = 512;
+const JAR_API_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const MAX_JAR_API_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SOFTWARE_LENGTH: usize = 64;
 const MAX_KEY_LENGTH: usize = 64;
 const MAX_SOURCE_BYTES: usize = 64 * 1024;
@@ -260,6 +262,11 @@ fn clean_software(value: Option<String>) -> Result<Option<String>, String> {
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
             {
                 return Err("software can only contain letters, digits, '-', '_' and '.'.".into());
+            }
+            // It becomes a URL path segment of the JAR API; "." or ".." would
+            // point the download somewhere else on that host.
+            if software.starts_with('.') {
+                return Err("software cannot start with '.'.".into());
             }
             Ok(Some(software))
         }
@@ -725,7 +732,15 @@ pub async fn versions(
         .unwrap_or_else(|| service.key.clone());
     let url = jar_versions_url(&service.jar_api, &software);
 
-    let response = reqwest::get(&url)
+    // Bounded in time and size: a slow or huge response must not tie up the
+    // request (or memory) indefinitely.
+    let client = reqwest::Client::builder()
+        .timeout(JAR_API_TIMEOUT)
+        .build()
+        .map_err(|_| internal("Could not initialize the JAR API client."))?;
+    let mut response = client
+        .get(&url)
+        .send()
         .await
         .map_err(|error| internal(format!("Could not reach the JAR API: {error}")))?;
     if !response.status().is_success() {
@@ -734,11 +749,18 @@ pub async fn versions(
             response.status()
         )));
     }
-    let body = response
-        .text()
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| internal(format!("Could not read the JAR API response: {error}")))?;
-    let value: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|error| internal(format!("Could not read the JAR API response: {error}")))?
+    {
+        if body.len() + chunk.len() > MAX_JAR_API_RESPONSE_BYTES {
+            return Err(internal("The JAR API response is too large."));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let value: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|error| internal(format!("The JAR API returned invalid JSON: {error}")))?;
 
     Ok(Json(json!({
@@ -860,6 +882,10 @@ ONLINE_MODE = true
                 "name = \"x\"\nkind = \"blank\"\nflavour = 1",
             ),
             ("missing software", "name = \"x\"\nkind = \"minecraft\""),
+            (
+                "dot software",
+                "name = \"x\"\nkind = \"minecraft\"\nsoftware = \"..\"",
+            ),
             ("docker without image", "name = \"x\"\nkind = \"docker\""),
             (
                 "bad image",

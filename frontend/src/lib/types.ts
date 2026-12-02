@@ -300,12 +300,15 @@ export type ServiceSourceResponse = {
 /** Raw version list proxied from a service's JAR API. */
 export type ServiceVersionsResponse = {
   software: string;
-  versions: Array<{
-    version: string;
-    build?: string;
-    downloadUrl?: string;
-    [key: string]: unknown;
-  }>;
+  versions: Array<
+    | string
+    | {
+        version?: string;
+        build?: string;
+        downloadUrl?: string;
+        [key: string]: unknown;
+      }
+  >;
 };
 
 /** An administrator-managed group of service definitions. */
