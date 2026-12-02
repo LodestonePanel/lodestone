@@ -1,0 +1,18 @@
+# Service definition ("egg"). The file name without `.toml` is the service key.
+# See backend/src/services.rs for every supported field.
+name = "Valkey"
+description = "Valkey 8 key-value store (open-source Redis fork) with append-only persistence. The password is in lodestone-credentials.txt."
+kind = "docker"
+image = "docker.io/valkey/valkey:8-alpine"
+container_port = 6379
+# Data lives in /data, the panel-managed volume. A password is always required.
+startup_command = "exec docker-entrypoint.sh valkey-server --requirepass \"$VALKEY_PASSWORD\" --dir /data --appendonly yes"
+
+[resources]
+memory_mb = 512
+cpu_cores = 1
+pids_limit = 256
+
+# `{{password}}` is replaced with a random password for every new server.
+[env]
+VALKEY_PASSWORD = "{{password}}"
