@@ -36,6 +36,7 @@ export function CollectionDetail({
   services,
   invalidServices,
   allServices,
+  collections,
   canManageCollections,
   canManageServices,
 }: {
@@ -44,6 +45,8 @@ export function CollectionDetail({
   invalidServices: InvalidService[];
   /** Every service on disk, for the collection edit dialog. */
   allServices: ServiceDefinition[];
+  /** Every collection, so already assigned services can be hidden. */
+  collections: Collection[];
   canManageCollections: boolean;
   canManageServices: boolean;
 }) {
@@ -282,6 +285,7 @@ export function CollectionDetail({
         open={editCollection}
         collection={collection}
         services={allServices}
+        collections={collections}
         onClose={() => setEditCollection(false)}
       />
       <ServiceDialog

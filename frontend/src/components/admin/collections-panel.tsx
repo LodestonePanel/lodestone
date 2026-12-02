@@ -167,6 +167,7 @@ export function CollectionsPanel({
         open={collectionDialog !== null}
         collection={collectionDialog?.collection ?? null}
         services={services}
+        collections={collections}
         onClose={() => setCollectionDialog(null)}
       />
       <ConfirmDeleteDialog

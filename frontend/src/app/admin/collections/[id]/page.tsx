@@ -7,7 +7,11 @@ import { InlineError, PageSkeleton } from "@/components/state-views";
 import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { can, canOpenAdmin } from "@/lib/permissions";
-import type { Collection, ServicesResponse } from "@/lib/types";
+import type {
+  Collection,
+  CollectionsResponse,
+  ServicesResponse,
+} from "@/lib/types";
 
 export const metadata: Metadata = { title: "Collection" };
 
@@ -31,9 +35,10 @@ async function CollectionView({ params }: { params: Promise<{ id: string }> }) {
   if (!user || !canOpenAdmin(user)) redirect("/dashboard");
   if (!/^\d+$/.test(id)) notFound();
 
-  const [collectionData, serviceData] = await Promise.all([
+  const [collectionData, serviceData, collectionDataList] = await Promise.all([
     apiGet<Collection>(`/v0/admin/collections/${id}`),
     apiGet<ServicesResponse>("/v0/admin/services"),
+    apiGet<CollectionsResponse>("/v0/admin/collections"),
   ]);
 
   if (!collectionData) notFound();
@@ -63,6 +68,7 @@ async function CollectionView({ params }: { params: Promise<{ id: string }> }) {
           return invalid ? [invalid] : [];
         })}
         allServices={services}
+        collections={collectionDataList?.collections ?? []}
         canManageCollections={can(user, "collections.manage")}
         canManageServices={can(user, "services.manage")}
       />

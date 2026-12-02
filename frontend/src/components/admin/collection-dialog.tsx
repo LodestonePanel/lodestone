@@ -35,11 +35,14 @@ export function CollectionDialog({
   open,
   collection,
   services,
+  collections,
   onClose,
 }: {
   open: boolean;
   collection: Collection | null;
   services: ServiceDefinition[];
+  /** All collections, so services already grouped elsewhere can be hidden. */
+  collections: Collection[];
   onClose: () => void;
 }) {
   return (
@@ -55,6 +58,7 @@ export function CollectionDialog({
             key={collection?.id ?? "new"}
             collection={collection}
             services={services}
+            collections={collections}
             onDone={onClose}
           />
         )}
@@ -66,14 +70,27 @@ export function CollectionDialog({
 function CollectionForm({
   collection,
   services,
+  collections,
   onDone,
 }: {
   collection: Collection | null;
   services: ServiceDefinition[];
+  collections: Collection[];
   onDone: () => void;
 }) {
   const router = useRouter();
-  const available = new Set(services.map((service) => service.key));
+  // A service may only belong to one collection. Hide every service already
+  // assigned elsewhere; while editing, keep the ones in this collection so
+  // they can stay selected or be unchecked.
+  const assignedElsewhere = new Set(
+    collections
+      .filter((item) => item.id !== collection?.id)
+      .flatMap((item) => item.services),
+  );
+  const availableServices = services.filter(
+    (service) => !assignedElsewhere.has(service.key),
+  );
+  const available = new Set(availableServices.map((service) => service.key));
   const unavailable = (collection?.services ?? []).filter(
     (key) => !available.has(key),
   );
@@ -192,13 +209,17 @@ function CollectionForm({
             ({selected.size} selected)
           </span>
         </legend>
-        {services.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Only services not already in another collection are shown.
+        </p>
+        {availableServices.length === 0 ? (
           <p className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
-            No valid service definitions yet. Add one under Services first.
+            No unassigned service definitions yet. Create one inside a
+            collection first.
           </p>
         ) : (
           <div className="grid max-h-64 gap-1.5 overflow-y-auto pr-1">
-            {services.map((service) => (
+            {availableServices.map((service) => (
               <Label
                 key={service.key}
                 className="items-start gap-3 rounded-lg border px-3 py-2.5 font-normal transition-colors has-data-checked:border-[var(--granite-clay)]/40 has-data-checked:bg-[var(--granite-clay)]/5"
