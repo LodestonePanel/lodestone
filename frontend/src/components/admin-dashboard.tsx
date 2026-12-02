@@ -24,7 +24,6 @@ import { can, canAny } from "@/lib/permissions";
 import { softwareLabel } from "@/lib/software";
 import type {
   Collection,
-  InvalidService,
   PermissionInfo,
   Role,
   ServerWithState,
@@ -41,7 +40,6 @@ export function AdminDashboard({
   servers,
   collections,
   services,
-  invalidServices,
   roles,
   permissionCatalogue,
 }: {
@@ -50,7 +48,6 @@ export function AdminDashboard({
   servers: ServerWithState[];
   collections: Collection[];
   services: ServiceDefinition[];
-  invalidServices: InvalidService[];
   roles: Role[];
   permissionCatalogue: PermissionInfo[];
 }) {
@@ -202,9 +199,7 @@ export function AdminDashboard({
           <CollectionsPanel
             collections={collections}
             services={services}
-            invalidServices={invalidServices}
             canManageCollections={can(currentUser, "collections.manage")}
-            canManageServices={can(currentUser, "services.manage")}
           />
         ) : servers.length === 0 ? (
           <div className="flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">

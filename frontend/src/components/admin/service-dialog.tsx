@@ -34,9 +34,12 @@ export type ServiceDialogTarget = { key: string | null } | null;
 /** Create or edit a service definition as raw TOML. */
 export function ServiceDialog({
   target,
+  collectionId,
   onClose,
 }: {
   target: ServiceDialogTarget;
+  /** When creating, add the new service to this collection. */
+  collectionId?: number;
   onClose: () => void;
 }) {
   return (
@@ -51,6 +54,7 @@ export function ServiceDialog({
           <ServiceForm
             key={target.key ?? "new"}
             serviceKey={target.key}
+            collectionId={collectionId}
             onDone={onClose}
           />
         )}
@@ -61,9 +65,11 @@ export function ServiceDialog({
 
 function ServiceForm({
   serviceKey,
+  collectionId,
   onDone,
 }: {
   serviceKey: string | null;
+  collectionId?: number;
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -124,6 +130,13 @@ function ServiceForm({
             body: { key, source },
             fallbackError: "Could not create the service definition.",
           });
+      if (!editing && collectionId !== undefined) {
+        await apiRequest(`/v0/admin/collections/${collectionId}/services`, {
+          method: "POST",
+          body: { serviceKey: service.key },
+          fallbackError: "Could not add the service to this collection.",
+        });
+      }
       toast.success(
         editing ? `Saved ${service.name}` : `Added ${service.name}`,
       );

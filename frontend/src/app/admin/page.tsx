@@ -87,7 +87,6 @@ async function Admin() {
         servers={servers}
         collections={collections}
         services={serviceData?.services ?? []}
-        invalidServices={serviceData?.invalid ?? []}
         roles={roleData?.roles ?? []}
         permissionCatalogue={roleData?.permissions ?? []}
       />

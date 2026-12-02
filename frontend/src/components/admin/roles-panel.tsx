@@ -11,10 +11,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDeleteDialog } from "@/components/admin/confirm-delete-dialog";
-import {
-  groupPermissions,
-  RoleEditorDialog,
-} from "@/components/admin/role-editor-dialog";
+import { RoleEditorDialog } from "@/components/admin/role-editor-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -146,33 +143,6 @@ export function RolesPanel({
           );
         })}
       </ul>
-
-      <section className="mt-6 rounded-xl border bg-muted/30 p-4">
-        <h2 className="text-sm font-medium">Permission reference</h2>
-        <dl className="mt-3 grid gap-4 sm:grid-cols-2">
-          {groupPermissions(permissionCatalogue).map((group) => (
-            <div key={group.key} className="grid gap-1.5">
-              <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                {group.label}
-              </dt>
-              {group.items.map((info) => (
-                <dd key={info.key} className="text-xs leading-5">
-                  <span className="font-medium text-foreground">
-                    {info.label}
-                  </span>{" "}
-                  <span className="text-muted-foreground">
-                    — {info.description}
-                  </span>
-                </dd>
-              ))}
-            </div>
-          ))}
-        </dl>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Nobody can grant or assign permissions they do not hold themselves. At
-          least one account always keeps the admin role.
-        </p>
-      </section>
 
       <RoleEditorDialog
         open={editRole !== null}
