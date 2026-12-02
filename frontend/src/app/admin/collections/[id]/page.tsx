@@ -11,22 +11,22 @@ import type { Collection, ServicesResponse } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Collection" };
 
-export default async function CollectionPage({
+export default function CollectionPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
   return (
     <PanelShell>
       <Suspense fallback={<PageSkeleton rows={3} />}>
-        <CollectionView id={id} />
+        <CollectionView params={params} />
       </Suspense>
     </PanelShell>
   );
 }
 
-async function CollectionView({ id }: { id: string }) {
+async function CollectionView({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !canOpenAdmin(user)) redirect("/dashboard");
   if (!/^\d+$/.test(id)) notFound();

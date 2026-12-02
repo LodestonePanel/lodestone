@@ -37,6 +37,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::{
     AppState, audit,
@@ -44,13 +45,19 @@ use crate::{
         ApiError, bad_request, conflict, internal, not_found, require_any_permission,
         require_permission,
     },
-    containers::{Limits, ServerKind, Software},
+    containers::{Limits, ServerKind},
     roles::Permission,
     servers::{validate_image, validate_limits},
 };
 
 const DEFAULT_SERVICES_DIR: &str = "services";
 const MANAGE_FORBIDDEN: &str = "You are not allowed to manage services.";
+/// Default source of server JARs. A service using this API needs only a
+/// `software` key (e.g. "paper", "velocity"); versions and builds are chosen
+/// when the server is created.
+pub const DEFAULT_JAR_API: &str = "https://mcutils.com/api/server-jars";
+const MAX_JAR_API_LENGTH: usize = 512;
+const MAX_SOFTWARE_LENGTH: usize = 64;
 const MAX_KEY_LENGTH: usize = 64;
 const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const MAX_NAME_LENGTH: usize = 100;
@@ -90,8 +97,13 @@ pub struct ServiceDefinition {
     pub name: String,
     pub description: String,
     pub kind: ServerKind,
-    /// Minecraft software; only set when `kind == "minecraft"`.
-    pub software: Option<Software>,
+    /// Free-form software/platform key. For JAR services this is the path
+    /// segment of the JAR API (e.g. "paper" or "velocity"). Legacy enum
+    /// values such as "fabric" are accepted too.
+    pub software: Option<String>,
+    /// Base URL of an API that serves server JARs (default: MC Utils).
+    /// Empty for Docker and blank services.
+    pub jar_api: String,
     /// Container image; only set when `kind == "docker"`.
     pub image: String,
     /// Command run with `sh -c` inside a Docker service; empty keeps the
@@ -143,9 +155,14 @@ struct ServiceToml {
     name: String,
     #[serde(default)]
     description: String,
+    /// Optional: templates without an image are JAR (Minecraft) services.
+    #[serde(default)]
     kind: ServerKind,
     #[serde(default)]
-    software: Option<Software>,
+    software: Option<String>,
+    /// Base URL of the JAR API; JAR services default to MC Utils.
+    #[serde(default)]
+    jar_api: Option<String>,
     #[serde(default)]
     image: String,
     #[serde(default)]
@@ -201,6 +218,66 @@ fn env_value(key: &str, value: toml::Value) -> Result<String, String> {
     }
 }
 
+/// Normalize a JAR API base URL: HTTPS only, no query or fragment, trailing
+/// slash removed. Anything else would be injected into the itzg container
+/// environment, so keep the accepted syntax deliberately narrow.
+fn clean_jar_api(value: Option<String>, software: Option<&str>) -> Result<String, String> {
+    let api = value
+        .unwrap_or_else(|| DEFAULT_JAR_API.to_string())
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    if api.is_empty() || api.chars().count() > MAX_JAR_API_LENGTH {
+        return Err(format!(
+            "jar_api must be 1-{MAX_JAR_API_LENGTH} characters."
+        ));
+    }
+    if !api.starts_with("https://") {
+        return Err("jar_api must be an https:// URL.".into());
+    }
+    if api.contains('?') || api.contains('#') || api.contains(char::is_whitespace) {
+        return Err("jar_api cannot contain a query, fragment or whitespace.".into());
+    }
+    if software.is_none() {
+        return Err("JAR services need a software key (e.g. \"paper\").".into());
+    }
+    Ok(api)
+}
+
+/// Validate a free-form software/platform key, e.g. `paper` or `velocity`.
+fn clean_software(value: Option<String>) -> Result<Option<String>, String> {
+    match value {
+        None => Ok(None),
+        Some(software) => {
+            let software = software.trim().to_lowercase();
+            if software.is_empty() || software.chars().count() > MAX_SOFTWARE_LENGTH {
+                return Err(format!(
+                    "software must be 1-{MAX_SOFTWARE_LENGTH} characters."
+                ));
+            }
+            if !software
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
+            {
+                return Err("software can only contain letters, digits, '-', '_' and '.'.".into());
+            }
+            Ok(Some(software))
+        }
+    }
+}
+
+/// Build the download URL for a server JAR from the service's API base.
+/// `version` selects the JAR; a build is recorded with the server but is not
+/// part of the MC Utils URL scheme (the version already identifies the build).
+pub fn jar_download_url(jar_api: &str, software: &str, version: &str) -> String {
+    format!("{jar_api}/{software}/{version}/download")
+}
+
+/// URL used to list the versions offered by a service's JAR API.
+pub fn jar_versions_url(jar_api: &str, software: &str) -> String {
+    format!("{jar_api}/{software}")
+}
+
 /// Parse and validate the TOML source of one service definition.
 pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, String> {
     let raw: ServiceToml = toml::from_str(source).map_err(|error| error.to_string())?;
@@ -221,17 +298,12 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
 
     let image = raw.image.trim().to_string();
     let startup_command = raw.startup_command.trim().to_string();
-    match raw.kind {
+    let software = clean_software(raw.software)?;
+    let jar_api = match raw.kind {
         ServerKind::Minecraft => {
-            if raw.software.is_none() {
-                return Err(
-                    "Minecraft services need software = \"vanilla\", \"paper\", \"purpur\", \"fabric\", \"forge\" or \"neoforge\"."
-                        .into(),
-                );
-            }
             if !image.is_empty() {
                 return Err(
-                    "image only applies to docker services; Minecraft services use the panel's Minecraft image."
+                    "image only applies to docker services; JAR services download their software."
                         .into(),
                 );
             }
@@ -241,10 +313,16 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
                         .into(),
                 );
             }
+            // Any software key is accepted: "paper", "velocity", "purpur",
+            // etc. The JAR API in `jar_api` decides where it comes from.
+            clean_jar_api(raw.jar_api, software.as_deref())?
         }
         ServerKind::Docker => {
-            if raw.software.is_some() {
-                return Err("software only applies to minecraft services.".into());
+            if software.is_some() {
+                return Err("software only applies to JAR (Minecraft) services.".into());
+            }
+            if raw.jar_api.is_some() {
+                return Err("jar_api only applies to JAR (Minecraft) services.".into());
             }
             if image.is_empty() {
                 return Err("Docker services need an image.".into());
@@ -258,9 +336,14 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
             if has_control(&startup_command) {
                 return Err("startup_command cannot contain control characters.".into());
             }
+            String::new()
         }
         ServerKind::Blank => {
-            if raw.software.is_some() || !image.is_empty() || !startup_command.is_empty() {
+            if software.is_some()
+                || raw.jar_api.is_some()
+                || !image.is_empty()
+                || !startup_command.is_empty()
+            {
                 return Err(
                     "Blank services only take name, description and resources; their workload lives in compose.yaml."
                         .into(),
@@ -269,8 +352,9 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
             if !raw.env.is_empty() {
                 return Err("Blank services cannot set env; use compose.yaml instead.".into());
             }
+            String::new()
         }
-    }
+    };
 
     let resources = ServiceResources {
         memory_mb: raw.resources.memory_mb,
@@ -327,7 +411,8 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
         name,
         description,
         kind: raw.kind,
-        software: raw.software,
+        software,
+        jar_api,
         image,
         startup_command,
         resources,
@@ -611,6 +696,57 @@ pub async fn update(
     Ok(Json(service))
 }
 
+/// `GET /v0/services/{key}/versions` — versions and builds offered by the
+/// service's JAR API. Proxied so the browser never needs a cross-origin call.
+pub async fn versions(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(key): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_any_permission(
+        &state.db,
+        &jar,
+        &[
+            Permission::ServicesManage,
+            Permission::CollectionsManage,
+            Permission::ServersCreate,
+        ],
+        "You are not allowed to view service versions.",
+    )
+    .await?;
+
+    let service = find_definition(&key).await?;
+    if service.kind != ServerKind::Minecraft || service.jar_api.is_empty() {
+        return Err(bad_request("This service does not use a JAR API."));
+    }
+    let software = service
+        .software
+        .clone()
+        .unwrap_or_else(|| service.key.clone());
+    let url = jar_versions_url(&service.jar_api, &software);
+
+    let response = reqwest::get(&url)
+        .await
+        .map_err(|error| internal(format!("Could not reach the JAR API: {error}")))?;
+    if !response.status().is_success() {
+        return Err(internal(format!(
+            "The JAR API returned {}.",
+            response.status()
+        )));
+    }
+    let body = response
+        .text()
+        .await
+        .map_err(|error| internal(format!("Could not read the JAR API response: {error}")))?;
+    let value: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|error| internal(format!("The JAR API returned invalid JSON: {error}")))?;
+
+    Ok(Json(json!({
+        "software": software,
+        "versions": value,
+    })))
+}
+
 /// `DELETE /v0/admin/services/{key}` — delete a service file and drop it from
 /// every collection. Servers created from it are not affected.
 pub async fn delete(
@@ -673,7 +809,7 @@ ONLINE_MODE = true
         let service = parse_service("demo", PAPER).unwrap();
         assert_eq!(service.name, "Demo Paper");
         assert_eq!(service.kind, ServerKind::Minecraft);
-        assert_eq!(service.software, Some(Software::Paper));
+        assert_eq!(service.software.as_deref(), Some("paper"));
         assert_eq!(service.resources.memory_mb, 2048);
         assert_eq!(
             service.env.get("MAX_PLAYERS").map(String::as_str),
@@ -684,6 +820,21 @@ ONLINE_MODE = true
             Some("true")
         );
         assert!(service.env_pairs().contains(&"DIFFICULTY=hard".to_string()));
+    }
+
+    #[test]
+    fn accepts_arbitrary_jar_platforms() {
+        let service = parse_service(
+            "velocity-proxy",
+            "name = \"Velocity\"\nkind = \"minecraft\"\nsoftware = \"velocity\"\n",
+        )
+        .unwrap();
+        assert_eq!(service.software.as_deref(), Some("velocity"));
+        assert_eq!(service.jar_api, DEFAULT_JAR_API);
+        assert_eq!(
+            jar_download_url(&service.jar_api, "velocity", "3.4.0"),
+            format!("{DEFAULT_JAR_API}/velocity/3.4.0/download")
+        );
     }
 
     #[test]
@@ -709,10 +860,6 @@ ONLINE_MODE = true
                 "name = \"x\"\nkind = \"blank\"\nflavour = 1",
             ),
             ("missing software", "name = \"x\"\nkind = \"minecraft\""),
-            (
-                "unknown software",
-                "name = \"x\"\nkind = \"minecraft\"\nsoftware = \"bukkit2\"",
-            ),
             ("docker without image", "name = \"x\"\nkind = \"docker\""),
             (
                 "bad image",

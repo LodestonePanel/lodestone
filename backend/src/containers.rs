@@ -89,6 +89,20 @@ impl Software {
         }
     }
 
+    /// Parse a free-form software key into a known enum for the image's
+    /// built-in downloader; unknown names return `None`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "vanilla" => Some(Self::Vanilla),
+            "paper" => Some(Self::Paper),
+            "purpur" => Some(Self::Purpur),
+            "fabric" => Some(Self::Fabric),
+            "forge" => Some(Self::Forge),
+            "neoforge" => Some(Self::NeoForge),
+            _ => None,
+        }
+    }
+
     /// The image's `TYPE` value.
     fn image_type(self) -> &'static str {
         match self {
@@ -138,6 +152,11 @@ pub struct TemplateSettings {
     pub env: Vec<String>,
     /// Startup command for image-based services, run with `sh -c`.
     pub command: Option<String>,
+    /// Base URL of a JAR API. When set, the itzg image runs `TYPE=CUSTOM`
+    /// with `CUSTOM_SERVER` pointing at the chosen JAR.
+    pub jar_api: Option<String>,
+    /// Free-form software key used with `jar_api` (e.g. "velocity").
+    pub software_name: Option<String>,
 }
 
 /// Per-service resource limits applied when a container is created. A value of
@@ -282,6 +301,7 @@ impl Runtime {
     /// Create and start a Minecraft server container (pulling the image if needed).
     /// World data lives in a named volume so it survives container re-creation.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_minecraft(
         &self,
         container: &str,
@@ -291,6 +311,8 @@ impl Runtime {
         server_id: i64,
         limits: Limits,
         template: &TemplateSettings,
+        version: Option<&str>,
+        build: Option<&str>,
     ) -> Result<(), String> {
         // Written before the first start, so the image keeps it and only adds
         // its own settings (such as RCON) around it.
@@ -311,11 +333,29 @@ impl Runtime {
         // Template variables come first; the panel's own settings follow and
         // win if a key is repeated (service validation already rejects that).
         let mut env = template.env.clone();
-        env.extend([
-            "EULA=TRUE".to_string(),
-            format!("MEMORY={memory}"),
-            format!("TYPE={}", software.image_type()),
-        ]);
+        env.extend(["EULA=TRUE".to_string(), format!("MEMORY={memory}")]);
+
+        // A JAR-based service downloads its software from the configured API.
+        // Everything else keeps using the image's built-in `TYPE` downloader.
+        if let Some(api) = template.jar_api.as_deref() {
+            let platform = template
+                .software_name
+                .as_deref()
+                .unwrap_or_else(|| software.as_str());
+            let jar_url =
+                crate::services::jar_download_url(api, platform, version.unwrap_or("latest"));
+            env.push("TYPE=CUSTOM".to_string());
+            env.push(format!("CUSTOM_SERVER={jar_url}"));
+        } else {
+            env.push(format!("TYPE={}", software.image_type()));
+        }
+        if let Some(version) = version.filter(|value| !value.is_empty()) {
+            env.push(format!("VERSION={version}"));
+        }
+        if let Some(build) = build.filter(|value| !value.is_empty()) {
+            env.push(format!("BUILD={build}"));
+        }
+
         self.run_minecraft(container, &publish, &env, server_id, limits)
             .await
     }

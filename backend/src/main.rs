@@ -104,6 +104,7 @@ async fn main() {
                 .put(services::update)
                 .delete(services::delete),
         )
+        .route("/v0/services/{key}/versions", get(services::versions))
         .route(
             "/v0/admin/collections",
             get(collections::list).post(collections::create),

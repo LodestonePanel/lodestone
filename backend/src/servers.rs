@@ -53,7 +53,8 @@ macro_rules! select_server {
                     s.created_by, s.container_name, s.port, s.software, s.kind, s.image,
                     s.status, s.error, s.icon, s.created_at, s.installing,
                     s.avatar_key, s.memory_mb, s.cpu_cores, s.pids_limit,
-                    s.service_key, s.service_name, s.service_collection
+                    s.service_key, s.service_name, s.service_collection,
+                    s.version, s.build
                FROM servers s
                JOIN users o ON o.id = s.owner_id ",
             $tail
@@ -86,6 +87,8 @@ pub(crate) struct ServerRow {
     service_key: String,
     service_name: String,
     service_collection: String,
+    version: String,
+    build: String,
 }
 
 /// A server together with the caller's permissions on it.
@@ -157,6 +160,11 @@ pub struct Server {
     /// The service template the server was created from, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     service: Option<ServiceOrigin>,
+    /// Minecraft version and optional build chosen at creation time.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    version: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    build: String,
 }
 
 /// Which service template a server was created from. The name and collection
@@ -241,6 +249,8 @@ impl From<ServerRow> for Server {
                 collection: row.service_collection,
                 available: None,
             }),
+            version: row.version,
+            build: row.build,
         }
     }
 }
@@ -310,6 +320,12 @@ pub struct CreateServerInput {
     /// service must belong to it. Its name is stored with the server.
     #[serde(default)]
     collection: Option<i64>,
+    /// Minecraft version to run. Required for JAR-based service templates.
+    #[serde(default)]
+    version: Option<String>,
+    /// Optional build of the selected version.
+    #[serde(default)]
+    build: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -854,18 +870,49 @@ pub async fn create_server(
         .map(|service| service.resources.limits())
         .unwrap_or_default();
     let kind = template.as_ref().map_or(input.kind, |service| service.kind);
-    let software = template.as_ref().map_or(input.software, |service| {
-        service.software.unwrap_or_default()
-    });
+    // A service's software key is free-form (e.g. "velocity"). The image's
+    // built-in TYPE still needs a known enum, so unknown names fall back to
+    // vanilla for legacy services; JAR services use CUSTOM_SERVER instead.
+    let software_name = template
+        .as_ref()
+        .and_then(|service| service.software.clone())
+        .or_else(|| {
+            (input.software != Software::Vanilla).then(|| input.software.as_str().to_string())
+        });
+    let software = software_name
+        .as_deref()
+        .and_then(Software::parse)
+        .unwrap_or(input.software);
     let image = template
         .as_ref()
         .map_or(input.image.trim(), |service| service.image.as_str())
         .to_string();
+    let jar_api = template
+        .as_ref()
+        .map(|service| service.jar_api.clone())
+        .filter(|api| !api.is_empty());
+    let version = input
+        .version
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let build = input
+        .build
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    if jar_api.is_some() && version.is_none() {
+        return Err(bad_request(
+            "Choose a Minecraft version for this service template.",
+        ));
+    }
     let settings = template
         .as_ref()
         .map(|service| TemplateSettings {
             env: service.env_pairs(),
             command: Some(service.startup_command.clone()).filter(|command| !command.is_empty()),
+            jar_api: jar_api.clone(),
+            software_name: service.software.clone(),
         })
         .unwrap_or_default();
 
@@ -919,8 +966,8 @@ pub async fn create_server(
             "INSERT INTO servers
                  (name, description, owner_id, created_by, container_name, port, software,
                   kind, image, installing, memory_mb, cpu_cores, pids_limit,
-                  service_key, service_name, service_collection)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                  service_key, service_name, service_collection, version, build)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
              RETURNING id",
         )
         .bind(&name)
@@ -943,6 +990,8 @@ pub async fn create_server(
                 .map_or("", |service| service.name.as_str()),
         )
         .bind(&collection)
+        .bind(version.unwrap_or(""))
+        .bind(build.unwrap_or(""))
         .fetch_one(&state.db)
         .await
         {
@@ -985,6 +1034,8 @@ pub async fn create_server(
             image,
             limits,
             settings,
+            version: version.map(str::to_string),
+            build: build.map(str::to_string),
         },
     ));
 
@@ -1009,6 +1060,8 @@ struct Provision {
     image: String,
     limits: Limits,
     settings: TemplateSettings,
+    version: Option<String>,
+    build: Option<String>,
 }
 
 async fn provision(state: AppState, job: Provision) {
@@ -1022,12 +1075,24 @@ async fn provision(state: AppState, job: Provision) {
         image,
         limits,
         settings,
+        version,
+        build,
     } = job;
     let result = match kind {
         ServerKind::Minecraft => {
             state
                 .runtime
-                .create_minecraft(&container, port, &motd, software, id, limits, &settings)
+                .create_minecraft(
+                    &container,
+                    port,
+                    &motd,
+                    software,
+                    id,
+                    limits,
+                    &settings,
+                    version.as_deref(),
+                    build.as_deref(),
+                )
                 .await
         }
         ServerKind::Docker => {

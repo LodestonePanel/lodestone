@@ -127,6 +127,9 @@ export type Server = {
   owner: UserSummary;
   port: number;
   software: ServerSoftware;
+  /** Minecraft version and optional build chosen at creation. */
+  version?: string;
+  build?: string;
   kind: ServerKind;
   /** Container image for Docker services; omitted otherwise. */
   image?: string;
@@ -264,8 +267,10 @@ export type ServiceDefinition = {
   name: string;
   description: string;
   kind: ServerKind;
-  /** Only set for `minecraft` services. */
-  software: ServerSoftware | null;
+  /** Free-form platform key for JAR services, e.g. `paper` or `velocity`. */
+  software: string | null;
+  /** Base URL of the JAR API; defaults to MC Utils. Empty for other kinds. */
+  jarApi: string;
   /** Only set for `docker` services. */
   image: string;
   /** Only used by `docker` services; run with `sh -c`. */
@@ -290,6 +295,17 @@ export type ServiceSourceResponse = {
   source: string;
   service?: ServiceDefinition;
   error?: string;
+};
+
+/** Raw version list proxied from a service's JAR API. */
+export type ServiceVersionsResponse = {
+  software: string;
+  versions: Array<{
+    version: string;
+    build?: string;
+    downloadUrl?: string;
+    [key: string]: unknown;
+  }>;
 };
 
 /** An administrator-managed group of service definitions. */

@@ -155,14 +155,17 @@ export function CollectionDetail({
             </p>
           </div>
           {canManageServices && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setServiceDialog({ key: null })}
+            <Link
+              href={`/admin/collections/${collection.id}/services/new`}
+              className="inline-flex items-center gap-2 rounded-md border bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
             >
-              <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+              <HugeiconsIcon
+                icon={PlusIcon}
+                className="size-4"
+                data-icon="inline-start"
+              />
               New service
-            </Button>
+            </Link>
           )}
         </div>
 
@@ -176,14 +179,17 @@ export function CollectionDetail({
               Add a service to offer it as a template on the create-server page.
             </p>
             {canManageServices && (
-              <Button
-                type="button"
-                className="mt-5"
-                onClick={() => setServiceDialog({ key: null })}
+              <Link
+                href={`/admin/collections/${collection.id}/services/new`}
+                className="mt-5 inline-flex items-center gap-2 rounded-md border bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+                <HugeiconsIcon
+                  icon={PlusIcon}
+                  className="size-4"
+                  data-icon="inline-start"
+                />
                 New service
-              </Button>
+              </Link>
             )}
           </div>
         ) : (

@@ -37,6 +37,7 @@ import type {
   ServerResponse,
   ServerSoftware,
   ServiceDefinition,
+  ServiceVersionsResponse,
   User,
   UserSummary,
 } from "@/lib/types";
@@ -199,6 +200,9 @@ export function CreateServerForm({
   const [description, setDescription] = useState("");
   const [ownerId, setOwnerId] = useState(String(currentUser.id));
   const [software, setSoftware] = useState<ServerSoftware>("vanilla");
+  const [version, setVersion] = useState("");
+  const [build, setBuild] = useState("");
+  const [versions, setVersions] = useState<string[]>([]);
   const [image, setImage] = useState("");
   const [port, setPort] = useState("");
   const [suggestedPort, setSuggestedPort] = useState<number | null>(null);
@@ -260,7 +264,28 @@ export function CreateServerForm({
     const service = templateItems.find((item) => item.value === value)?.service;
     if (!service) return;
     setMode(service.kind);
-    if (service.software) setSoftware(service.software);
+    if (
+      service.software &&
+      softwareOptions.some((o) => o.value === service.software)
+    ) {
+      setSoftware(service.software as ServerSoftware);
+    }
+    setVersion("");
+    setBuild("");
+    setVersions([]);
+    if (service.kind === "minecraft" && service.jarApi) {
+      fetch(`/v0/services/${service.key}/versions`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data: ServiceVersionsResponse | null) => {
+          if (!data || !Array.isArray(data.versions)) return;
+          setVersions(
+            data.versions.map((entry) => entry.version).filter(Boolean),
+          );
+        })
+        .catch(() => {
+          // Keep the free-text version field if the API is unavailable.
+        });
+    }
     setImage(service.image);
     setMemoryMb(limitText(service.resources.memoryMb));
     setCpuCores(limitText(service.resources.cpuCores));
@@ -328,6 +353,12 @@ export function CreateServerForm({
             : {}),
           ...(parsedPids !== null || template
             ? { pidsLimit: parsedPids ?? 0 }
+            : {}),
+          ...(mode === "minecraft" && version.trim()
+            ? { version: version.trim() }
+            : {}),
+          ...(mode === "minecraft" && build.trim()
+            ? { build: build.trim() }
             : {}),
           ...(template
             ? {
@@ -613,6 +644,50 @@ export function CreateServerForm({
                   Set by the {template.name} template.
                 </p>
               )}
+            </div>
+          )}
+
+          {mode === "minecraft" && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label htmlFor="server-version">
+                  Version
+                  {template?.jarApi && <RequiredMark />}
+                </Label>
+                <Input
+                  id="server-version"
+                  list="server-versions"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Latest"
+                  value={version}
+                  onChange={(event) => setVersion(event.target.value)}
+                />
+                <datalist id="server-versions">
+                  {versions.map((entry) => (
+                    <option key={entry} value={entry} />
+                  ))}
+                </datalist>
+                <p className="text-xs text-muted-foreground">
+                  {template?.jarApi
+                    ? "Downloaded from the service's JAR API."
+                    : "Leave blank to let the image choose."}
+                </p>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="server-build">Build (optional)</Label>
+                <Input
+                  id="server-build"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Any build"
+                  value={build}
+                  onChange={(event) => setBuild(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Recorded with the server for reference.
+                </p>
+              </div>
             </div>
           )}
 
