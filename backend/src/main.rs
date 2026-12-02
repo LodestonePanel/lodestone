@@ -25,7 +25,7 @@ use axum::{
     http::{HeaderValue, Method},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -145,6 +145,7 @@ async fn main() {
         .route("/v0/servers/{id}/console", get(servers::console))
         .route("/v0/servers/{id}/activity", get(activity::list))
         .route("/v0/servers/{id}/connection", get(servers::connection))
+        .route("/v0/servers/{id}/exposure", put(servers::update_exposure))
         .route("/v0/servers/{id}/players", get(players::list))
         .route("/v0/servers/{id}/players/live", get(players::live))
         .route("/v0/servers/{id}/players/{name}/op", post(players::op))

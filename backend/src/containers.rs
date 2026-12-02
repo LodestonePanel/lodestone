@@ -772,6 +772,159 @@ impl Runtime {
             .map_err(PowerError::Failed)
     }
 
+    /// Re-create a server's container with a new host-port binding (public or
+    /// private) and on the shared network, keeping everything else: image,
+    /// environment, command, data volume, label and resource limits. The
+    /// container keeps its running/stopped state. The old container is only
+    /// removed once the new one was created, and restored on failure.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn change_exposure(
+        &self,
+        container: &str,
+        server_id: i64,
+        host_port: u16,
+        limits: Limits,
+        exposure: crate::services::Exposure,
+        network_alias: Option<&str>,
+    ) -> Result<(), PowerError> {
+        let lock = self
+            .power_locks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(container.to_string())
+            .or_default()
+            .clone();
+        let Ok(_guard) = lock.try_lock() else {
+            return Err(PowerError::Busy);
+        };
+        self.recreate(
+            container,
+            server_id,
+            host_port,
+            limits,
+            exposure,
+            network_alias,
+        )
+        .await
+        .map_err(PowerError::Failed)
+    }
+
+    async fn recreate(
+        &self,
+        container: &str,
+        server_id: i64,
+        host_port: u16,
+        limits: Limits,
+        exposure: crate::services::Exposure,
+        network_alias: Option<&str>,
+    ) -> Result<(), String> {
+        let raw = self.run_checked(&["inspect", container]).await?;
+        let info: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+        let info = &info[0];
+        let image = info["Config"]["Image"]
+            .as_str()
+            .filter(|image| !image.is_empty())
+            .ok_or("The container has no image.")?
+            .to_string();
+        let strings = |value: &serde_json::Value| -> Vec<String> {
+            value
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let container_env = strings(&info["Config"]["Env"]);
+        let container_cmd = strings(&info["Config"]["Cmd"]);
+        let container_port = info["HostConfig"]["PortBindings"]
+            .as_object()
+            .and_then(|bindings| bindings.keys().next().cloned())
+            .and_then(|key| key.split('/').next()?.parse::<u16>().ok())
+            .ok_or("The container does not publish a port.")?;
+        let running = info["State"]["Running"].as_bool().unwrap_or(false);
+
+        // Variables and the command that only repeat the image's defaults are
+        // left to the image, so they follow it if the image is updated.
+        let (image_env, image_cmd) = match self
+            .run_checked(&["image", "inspect", &image])
+            .await
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        {
+            Some(image_info) => (
+                strings(&image_info[0]["Config"]["Env"]),
+                strings(&image_info[0]["Config"]["Cmd"]),
+            ),
+            None => (Vec::new(), Vec::new()),
+        };
+        let env: Vec<String> = container_env
+            .into_iter()
+            .filter(|value| !image_env.contains(value))
+            .collect();
+        let cmd = if container_cmd == image_cmd {
+            Vec::new()
+        } else {
+            container_cmd
+        };
+
+        let label = format!("granite.server-id={server_id}");
+        let publish = publish_arg(exposure, host_port, container_port);
+        let volume = format!("{container}-data:/data");
+        let network = self.network_args(network_alias).await;
+        let limit_args = LimitArgs::new(limits);
+        let mut args = vec![
+            "run",
+            "--detach",
+            "--pull=missing",
+            "--name",
+            container,
+            "--label",
+            &label,
+            "--restart",
+            "unless-stopped",
+            "--publish",
+            &publish,
+            "--volume",
+            &volume,
+        ];
+        limit_args.append_to(&mut args);
+        args.extend(network.iter().map(String::as_str));
+        for value in &env {
+            args.extend(["--env", value.as_str()]);
+        }
+        args.push(&image);
+        args.extend(cmd.iter().map(String::as_str));
+
+        let backup = format!("{container}-old");
+        if running {
+            self.run_checked(&["stop", "--time", STOP_TIMEOUT_SECS, container])
+                .await?;
+        }
+        self.run_checked(&["rename", container, &backup]).await?;
+        let created = match self.run_checked(&args).await {
+            Ok(_) if !running => self
+                .run_checked(&["stop", "--time", STOP_TIMEOUT_SECS, container])
+                .await
+                .map(|_| ()),
+            Ok(_) => Ok(()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = created {
+            let _ = self.run_checked(&["rm", "--force", container]).await;
+            let _ = self.run_checked(&["rename", &backup, container]).await;
+            if running {
+                let _ = self.run_checked(&["start", container]).await;
+            }
+            return Err(error);
+        }
+        let _ = self.run_checked(&["rm", &backup]).await;
+        Ok(())
+    }
+
     /// The most recent log lines as a single string, or `None` when the runtime
     /// is unavailable. Used to detect when a Minecraft server finishes installing.
     pub async fn logs(&self, container: &str) -> Option<String> {

@@ -658,6 +658,92 @@ fn container_for(access: &ServerAccess) -> Result<String, ApiError> {
 }
 
 /// Container and role of a server the user may access, once it has been created.
+#[derive(Debug, Deserialize)]
+pub struct ExposureInput {
+    exposure: Exposure,
+}
+
+/// `PUT /v0/servers/{id}/exposure` — make a server public or private. The
+/// container is re-created with the new port binding (and joins the shared
+/// network if it was not on it yet); data, settings and its running state
+/// are kept. Only the owner (or creator) may change it.
+pub async fn update_exposure(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+    Json(input): Json<ExposureInput>,
+) -> Result<Json<ServerResponse>, ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let access = server_access(&state, id, &user).await?;
+    if !access.can_manage() {
+        return Err(forbidden("Only the owner can change network access."));
+    }
+    if ServerKind::parse(&access.row.kind) == ServerKind::Blank {
+        return Err(bad_request("Blank projects do not publish a port."));
+    }
+    let container = container_for(&access)?;
+    let row = &access.row;
+    let alias = if row.network_alias.is_empty() {
+        network_alias(id)
+    } else {
+        row.network_alias.clone()
+    };
+    let unchanged =
+        Exposure::parse(&row.exposure) == input.exposure && !row.network_alias.is_empty();
+
+    if !unchanged {
+        let port = u16::try_from(row.port).map_err(|_| internal("Invalid server port."))?;
+        let limits = Limits {
+            memory_mb: row.memory_mb as u32,
+            cpu_cores: row.cpu_cores as u32,
+            pids_limit: row.pids_limit as u32,
+        };
+        match state
+            .runtime
+            .change_exposure(&container, id, port, limits, input.exposure, Some(&alias))
+            .await
+        {
+            Ok(()) => {}
+            Err(PowerError::Busy) => {
+                return Err(conflict(
+                    "The server is starting or stopping. Try again in a moment.",
+                ));
+            }
+            Err(PowerError::Failed(error)) => {
+                eprintln!("Changing the exposure of {container} failed: {error}");
+                return Err(internal(format!(
+                    "Could not re-create the container: {error}"
+                )));
+            }
+        }
+        sqlx::query("UPDATE servers SET exposure = $1, network_alias = $2 WHERE id = $3")
+            .bind(input.exposure.as_str())
+            .bind(&alias)
+            .bind(id)
+            .execute(&state.db)
+            .await
+            .map_err(|_| internal("The container was updated, but saving failed."))?;
+        crate::activity::record(
+            &state.db,
+            id,
+            user.id,
+            "exposure_changed",
+            Some(input.exposure.as_str()),
+        )
+        .await;
+    }
+
+    let row = find_server(&state, id, &user).await?;
+    let container_state = state.runtime.state(&container).await;
+    let mut server: Server = row.into();
+    server.resolve_service().await;
+    Ok(Json(ServerResponse {
+        server,
+        container_state,
+        permissions: access.permissions,
+    }))
+}
+
 /// Connection details of a database server, for the Database tab.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

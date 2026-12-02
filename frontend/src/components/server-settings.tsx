@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { ComposeEditor } from "@/components/compose-editor";
 import { ServerAvatar } from "@/components/server-avatar";
+import { ServerNetworkAccess } from "@/components/server-network-access";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -471,6 +472,10 @@ export function ServerSettings({
               </div>
             </dl>
           </section>
+        )}
+
+        {server.kind !== "blank" && (
+          <ServerNetworkAccess server={server} canManage={canManage} />
         )}
 
         {server.service && (

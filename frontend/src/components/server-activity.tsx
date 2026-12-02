@@ -73,6 +73,12 @@ const eventStyles: Record<string, EventStyle> = {
     category: "server",
     text: () => <>changed the server settings</>,
   },
+  exposure_changed: {
+    icon: ShieldCheckIcon,
+    tone: "amber",
+    category: "server",
+    text: (detail) => <>made the server {detail}</>,
+  },
   world_created: {
     icon: GlobeIcon,
     tone: "green",
