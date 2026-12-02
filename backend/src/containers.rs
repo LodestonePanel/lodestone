@@ -157,6 +157,8 @@ pub struct TemplateSettings {
     pub jar_api: Option<String>,
     /// Free-form software key used with `jar_api` (e.g. "velocity").
     pub software_name: Option<String>,
+    /// Container port of an image-based service (default 25565).
+    pub container_port: Option<u16>,
 }
 
 /// Per-service resource limits applied when a container is created. A value of
@@ -482,7 +484,10 @@ impl Runtime {
         template: &TemplateSettings,
     ) -> Result<(), String> {
         let label = format!("granite.server-id={server_id}");
-        let publish = format!("{host_port}:25565");
+        let container_port = template
+            .container_port
+            .unwrap_or(crate::services::DEFAULT_CONTAINER_PORT);
+        let publish = format!("{host_port}:{container_port}");
         let volume = format!("{container}-data:/data");
         let limit_args = LimitArgs::new(limits);
         let mut args = vec![

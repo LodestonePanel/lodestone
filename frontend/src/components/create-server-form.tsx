@@ -734,7 +734,14 @@ export function CreateServerForm({
               <p className="text-xs text-muted-foreground">
                 {template ? `Set by the ${template.name} template. ` : ""}
                 The image is pulled when the service is created. The panel
-                publishes the chosen host port to container port 25565.
+                publishes the chosen host port to container port{" "}
+                {template?.containerPort ?? 25565}.
+                {template &&
+                Object.values(template.env).some((value) =>
+                  value.includes("{{password}}"),
+                )
+                  ? " A password is generated and saved to lodestone-credentials.txt in the server's files."
+                  : ""}
               </p>
             </div>
           )}

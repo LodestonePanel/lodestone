@@ -48,7 +48,7 @@ The largest gaps between Lodestone and a production-ready, Pterodactyl-style pan
 - [ ] **P1 Allocations (IP:port pools).** Ports are auto-assigned from one `MC_PORT_BASE`. Add an allocations table with IP + port ranges, assignment/unassignment, and unique-per-node enforcement.
 - [ ] **P2 Nodes and a Wings-style daemon.** The API shells out to Podman on one host. Define a node model and authenticated agent for remote machines, node health, and server transfer.
 - [ ] **P1 Schedules / tasks.** Cron-like per-server tasks: backups, restarts, console commands, power actions, with run history and failure notifications.
-- [ ] **P2 Per-server databases.** Provision a database and credentials alongside a service, expose them in a server tab, with rotation and deletion on server removal.
+- [~] **P2 Per-server databases.** Bundled `postgres`, `mysql`, `mariadb`, `mongodb` and `redis` services run as Docker services on their own container port (`container_port`), with a per-server password from `{{password}}` written to `lodestone-credentials.txt`. Still missing: a Database tab showing connection details, password rotation, and backups.
 - [ ] **P2 SFTP access.** A restricted SFTP gateway in front of the same container volume so users can use desktop clients.
 - [ ] **P1 Application API and API keys.** Scoped, revocable tokens for automation distinct from the browser session cookie, with per-key permissions and rate limits.
 - [ ] **P1 Startup command and egg variables editor.** Edit startup command and variables from the panel with validation, instead of only `compose.yaml` / `server.properties`.

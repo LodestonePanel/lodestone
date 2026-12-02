@@ -14,6 +14,7 @@
 //! software = "paper"                  # minecraft only (vanilla, paper, ...)
 //! image = "nginx:latest"              # docker only, required there
 //! startup_command = "nginx -g 'daemon off;'"  # docker only, run with `sh -c`
+//! container_port = 80                 # docker only; default 25565
 //!
 //! [resources]                         # optional; 0 = runtime default
 //! memory_mb = 2048
@@ -22,7 +23,12 @@
 //!
 //! [env]                               # optional extra container variables
 //! DIFFICULTY = "hard"
+//! DB_PASSWORD = "{{password}}"        # replaced per server, see below
 //! ```
+//!
+//! `{{password}}` in an env value is replaced with a random password generated
+//! once per server. Every generated value is also written to
+//! `lodestone-credentials.txt` in the server's files so the owner can read it.
 
 use std::{
     collections::BTreeMap,
@@ -66,6 +72,10 @@ const MAX_NAME_LENGTH: usize = 100;
 const MAX_DESCRIPTION_LENGTH: usize = 500;
 const MAX_COMMAND_LENGTH: usize = 1024;
 const MAX_ENV_ENTRIES: usize = 64;
+/// Placeholder in env values replaced with a per-server random password.
+pub const PASSWORD_PLACEHOLDER: &str = "{{password}}";
+/// Container port the host port is published to when a service sets none.
+pub const DEFAULT_CONTAINER_PORT: u16 = 25565;
 const MAX_ENV_KEY_LENGTH: usize = 128;
 const MAX_ENV_VALUE_LENGTH: usize = 4096;
 /// Variables the panel itself sets on Minecraft containers. A template must not
@@ -111,6 +121,9 @@ pub struct ServiceDefinition {
     /// Command run with `sh -c` inside a Docker service; empty keeps the
     /// image's own entrypoint.
     pub startup_command: String,
+    /// Port inside a Docker service's container that the server's host port
+    /// is published to.
+    pub container_port: u16,
     pub resources: ServiceResources,
     /// Extra environment variables injected into the container.
     pub env: BTreeMap<String, String>,
@@ -123,6 +136,28 @@ impl ServiceDefinition {
             .iter()
             .map(|(key, value)| format!("{key}={value}"))
             .collect()
+    }
+
+    /// Whether any env value asks for a generated password.
+    pub fn uses_password(&self) -> bool {
+        self.env
+            .values()
+            .any(|value| value.contains(PASSWORD_PLACEHOLDER))
+    }
+
+    /// `KEY=value` pairs with `{{password}}` replaced by `password`, plus the
+    /// pairs that contained the placeholder (for the credentials file).
+    pub fn env_pairs_with_password(&self, password: &str) -> (Vec<String>, Vec<String>) {
+        let mut all = Vec::with_capacity(self.env.len());
+        let mut generated = Vec::new();
+        for (key, value) in &self.env {
+            let pair = format!("{key}={}", value.replace(PASSWORD_PLACEHOLDER, password));
+            if value.contains(PASSWORD_PLACEHOLDER) {
+                generated.push(pair.clone());
+            }
+            all.push(pair);
+        }
+        (all, generated)
     }
 }
 
@@ -169,6 +204,8 @@ struct ServiceToml {
     image: String,
     #[serde(default)]
     startup_command: String,
+    #[serde(default)]
+    container_port: Option<u16>,
     #[serde(default)]
     resources: ResourcesToml,
     #[serde(default)]
@@ -306,6 +343,13 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
     let image = raw.image.trim().to_string();
     let startup_command = raw.startup_command.trim().to_string();
     let software = clean_software(raw.software)?;
+    if raw.kind != ServerKind::Docker && raw.container_port.is_some() {
+        return Err("container_port only applies to docker services.".into());
+    }
+    if raw.container_port == Some(0) {
+        return Err("container_port must be between 1 and 65535.".into());
+    }
+    let container_port = raw.container_port.unwrap_or(DEFAULT_CONTAINER_PORT);
     let jar_api = match raw.kind {
         ServerKind::Minecraft => {
             if !image.is_empty() {
@@ -422,6 +466,7 @@ pub fn parse_service(key: &str, source: &str) -> Result<ServiceDefinition, Strin
         jar_api,
         image,
         startup_command,
+        container_port,
         resources,
         env,
     })
@@ -860,6 +905,29 @@ ONLINE_MODE = true
     }
 
     #[test]
+    fn database_services_get_a_port_and_generated_password() {
+        let service = parse_service(
+            "db",
+            "name = \"DB\"\nkind = \"docker\"\nimage = \"docker.io/library/redis:7\"\ncontainer_port = 6379\n[env]\nREDIS_PASSWORD = \"{{password}}\"\nOTHER = \"x\"\n",
+        )
+        .unwrap();
+        assert_eq!(service.container_port, 6379);
+        assert!(service.uses_password());
+        let (all, generated) = service.env_pairs_with_password("s3cret");
+        assert!(all.contains(&"REDIS_PASSWORD=s3cret".to_string()));
+        assert!(all.contains(&"OTHER=x".to_string()));
+        assert_eq!(generated, vec!["REDIS_PASSWORD=s3cret".to_string()]);
+
+        let nginx = parse_service(
+            "web",
+            "name = \"x\"\nkind = \"docker\"\nimage = \"docker.io/library/nginx\"",
+        )
+        .unwrap();
+        assert_eq!(nginx.container_port, DEFAULT_CONTAINER_PORT);
+        assert!(!nginx.uses_password());
+    }
+
+    #[test]
     fn parses_a_minimal_docker_service() {
         let service = parse_service(
             "web",
@@ -887,6 +955,14 @@ ONLINE_MODE = true
                 "name = \"x\"\nkind = \"minecraft\"\nsoftware = \"..\"",
             ),
             ("docker without image", "name = \"x\"\nkind = \"docker\""),
+            (
+                "port on minecraft",
+                "name = \"x\"\nsoftware = \"paper\"\ncontainer_port = 80",
+            ),
+            (
+                "zero port",
+                "name = \"x\"\nkind = \"docker\"\nimage = \"nginx\"\ncontainer_port = 0",
+            ),
             (
                 "bad image",
                 "name = \"x\"\nkind = \"docker\"\nimage = \"-v /:/host\"",

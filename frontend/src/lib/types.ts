@@ -275,6 +275,8 @@ export type ServiceDefinition = {
   image: string;
   /** Only used by `docker` services; run with `sh -c`. */
   startupCommand: string;
+  /** Port inside a `docker` service's container the host port maps to. */
+  containerPort: number;
   resources: ServiceResources;
   env: Record<string, string>;
 };

@@ -25,9 +25,10 @@ Today, Minecraft is the first fully supported workload. The platform underneath 
 | Route-based multi-tab editor with diagnostics and completions | Shipped |
 | Settings, owner selection, server icons, activity log | Shipped |
 | Sub-users with per-capability permissions | Shipped |
+| **Databases** — PostgreSQL, MySQL, MariaDB, MongoDB, Redis templates with generated passwords | Shipped |
 | **Web services** — deploy, proxy, and manage app containers | On the roadmap |
 | **Discord bots** — tokens, restarts, and log streaming | On the roadmap |
-| Databases, scheduled tasks, backups, API keys, multi-node | On the roadmap |
+| Managed database users/backups, scheduled tasks, backups, API keys, multi-node | On the roadmap |
 
 We would rather label the roadmap honestly than claim features that are not there yet. Today's Lodestone is excellent at running Minecraft and is being built as the home for everything else.
 
