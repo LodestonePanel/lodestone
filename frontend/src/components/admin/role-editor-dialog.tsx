@@ -138,6 +138,28 @@ function RoleForm({
     });
   }
 
+  /** Toggle every permission in a category, skipping ones the caller cannot grant. */
+  function toggleGroup(group: { items: PermissionInfo[] }, checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const info of group.items) {
+        const held = can(currentUser, info.key);
+        const requiredBy = catalogue.filter(
+          (entry) => entry.implies.includes(info.key) && current.has(entry.key),
+        );
+        const locked = !held || requiredBy.length > 0;
+        if (locked) continue;
+        if (checked) {
+          next.add(info.key);
+          for (const implied of info.implies) next.add(implied);
+        } else {
+          next.delete(info.key);
+        }
+      }
+      return next;
+    });
+  }
+
   const lost = (role?.permissions ?? []).filter((key) => !selected.has(key));
   const ordered = catalogue
     .map((info) => info.key)
@@ -253,48 +275,68 @@ function RoleForm({
           </p>
         )}
         <div className="grid max-h-80 gap-4 overflow-y-auto pr-1">
-          {groupPermissions(catalogue).map((group) => (
-            <div key={group.key} className="grid gap-1.5">
-              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                {group.label}
-              </p>
-              {group.items.map((info) => {
-                const held = can(currentUser, info.key);
-                const requiredBy = impliedBy(info.key);
-                const locked = !held || requiredBy.length > 0;
-                return (
-                  <Label
-                    key={info.key}
-                    title={
-                      !held
-                        ? "You can only grant permissions you hold yourself."
-                        : undefined
+          {groupPermissions(catalogue).map((group) => {
+            const selectedCount = group.items.filter((info) =>
+              selected.has(info.key),
+            ).length;
+            const allChecked = selectedCount === group.items.length;
+            const someChecked = selectedCount > 0;
+            return (
+              <div key={group.key} className="grid gap-1.5">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    checked={allChecked}
+                    indeterminate={someChecked && !allChecked}
+                    onCheckedChange={(checked) =>
+                      toggleGroup(group, checked === true)
                     }
-                    className="items-start gap-3 rounded-lg border px-3 py-2.5 font-normal transition-colors has-data-checked:border-[var(--granite-clay)]/40 has-data-checked:bg-[var(--granite-clay)]/5 has-disabled:opacity-70"
-                  >
-                    <Checkbox
-                      checked={isAdminRole || selected.has(info.key)}
-                      disabled={isAdminRole || locked}
-                      onCheckedChange={(checked) =>
-                        toggle(info, checked === true)
+                    aria-label={`Select all ${group.label} permissions`}
+                  />
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                    {group.label}
+                  </p>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {selectedCount}/{group.items.length}
+                  </span>
+                </div>
+                {group.items.map((info) => {
+                  const held = can(currentUser, info.key);
+                  const requiredBy = impliedBy(info.key);
+                  const locked = !held || requiredBy.length > 0;
+                  return (
+                    <Label
+                      key={info.key}
+                      title={
+                        !held
+                          ? "You can only grant permissions you hold yourself."
+                          : undefined
                       }
-                      className="mt-0.5"
-                    />
-                    <span className="grid min-w-0 gap-0.5">
-                      <span className="font-medium">{info.label}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {info.description}
-                        {requiredBy.length > 0 &&
-                          ` Required by ${requiredBy
-                            .map((entry) => entry.label)
-                            .join(", ")}.`}
+                      className="items-start gap-3 rounded-lg border px-3 py-2.5 font-normal transition-colors has-data-checked:border-[var(--granite-clay)]/40 has-data-checked:bg-[var(--granite-clay)]/5 has-disabled:opacity-70"
+                    >
+                      <Checkbox
+                        checked={isAdminRole || selected.has(info.key)}
+                        disabled={isAdminRole || locked}
+                        onCheckedChange={(checked) =>
+                          toggle(info, checked === true)
+                        }
+                        className="mt-0.5"
+                      />
+                      <span className="grid min-w-0 gap-0.5">
+                        <span className="font-medium">{info.label}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {info.description}
+                          {requiredBy.length > 0 &&
+                            ` Required by ${requiredBy
+                              .map((entry) => entry.label)
+                              .join(", ")}.`}
+                        </span>
                       </span>
-                    </span>
-                  </Label>
-                );
-              })}
-            </div>
-          ))}
+                    </Label>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
       </fieldset>
 
