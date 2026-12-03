@@ -1,13 +1,15 @@
 "use client";
 
 import {
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
   Download01Icon,
   LoaderCircleIcon,
   Search01Icon,
   TriangleAlertIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PluginIcon } from "@/components/plugins/plugin-icon";
 import type {
@@ -38,25 +40,20 @@ const sourceItems = {
   spigot: "Spigot",
 };
 
+const pageSizeItems: Record<string, string> = {
+  "10": "10 results",
+  "25": "25 results",
+  "50": "50 results",
+  "100": "100 results",
+  "250": "250 results",
+  "500": "500 results",
+};
+
 function resultKey(plugin: PluginResult) {
   return `${plugin.source}:${plugin.id}`;
 }
 
-function clearSearch(
-  setSearchQuery: (value: string) => void,
-  setPage: (value: number) => void,
-  setResults: (value: PluginResult[]) => void,
-  setTotal: (value: number) => void,
-  setError: (value: string | null) => void,
-) {
-  setSearchQuery("");
-  setPage(1);
-  setResults([]);
-  setTotal(0);
-  setError(null);
-}
-
-/** Search Modrinth + Spigot and install a plugin onto this server. */
+/** Search plugin registries and install results onto this server. */
 export function PluginInstaller({
   serverId,
   serverSoftware,
@@ -68,17 +65,29 @@ export function PluginInstaller({
 }) {
   const [query, setQuery] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [source, setSource] = useState<PluginSourceFilter>("all");
+  const [source, setSource] = useState<PluginSourceFilter>("modrinth");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [results, setResults] = useState<PluginResult[]>([]);
   const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [installErrors, setInstallErrors] = useState<Record<string, string>>(
     {},
   );
+  const listRef = useRef<HTMLUListElement>(null);
+
+  function clear() {
+    setQuery("");
+    setSearchQuery("");
+    setPage(1);
+    setResults([]);
+    setTotal(0);
+    setHasMore(false);
+    setError(null);
+  }
 
   // Debounce typing, then start again at page one with an empty result list.
   useEffect(() => {
@@ -87,29 +96,22 @@ export function PluginInstaller({
       setPage(1);
       setResults([]);
       setTotal(0);
+      setHasMore(false);
       setError(null);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  // An empty query still fetches: it lists the top plugins on the registry.
   useEffect(() => {
-    if (!searchQuery) {
-      setLoading(false);
-      setLoadingMore(false);
-      setResults([]);
-      setTotal(0);
-      return;
-    }
-
     const controller = new AbortController();
-    const firstPage = page === 1;
     const params = new URLSearchParams({
       query: searchQuery,
       source,
       page: String(page),
+      limit: String(pageSize),
     });
-    if (firstPage) setLoading(true);
-    else setLoadingMore(true);
+    setLoading(true);
     setError(null);
 
     void (async () => {
@@ -125,24 +127,20 @@ export function PluginInstaller({
         }
         const data = (await response.json()) as PluginSearchResponse;
         if (controller.signal.aborted) return;
-        setResults((current) =>
-          firstPage ? data.results : [...current, ...data.results],
-        );
+        setResults(data.results);
         setTotal(data.total);
+        setHasMore(data.hasMore);
       } catch (cause) {
         if (controller.signal.aborted) return;
         setError(
           cause instanceof Error ? cause.message : "Could not search plugins.",
         );
       }
-      if (!controller.signal.aborted) {
-        if (firstPage) setLoading(false);
-        else setLoadingMore(false);
-      }
+      if (!controller.signal.aborted) setLoading(false);
     })();
 
     return () => controller.abort();
-  }, [searchQuery, source, page, serverId]);
+  }, [searchQuery, source, page, pageSize, serverId]);
 
   function changeSource(next: string) {
     if (next !== "all" && next !== "modrinth" && next !== "spigot") return;
@@ -150,7 +148,26 @@ export function PluginInstaller({
     setPage(1);
     setResults([]);
     setTotal(0);
+    setHasMore(false);
     setError(null);
+    listRef.current?.scrollTo({ top: 0 });
+  }
+
+  function changePageSize(next: string) {
+    if (!pageSizeItems[next]) return;
+    setPageSize(Number(next));
+    setPage(1);
+    setResults([]);
+    setTotal(0);
+    setHasMore(false);
+    setError(null);
+    listRef.current?.scrollTo({ top: 0 });
+  }
+
+  function goToPage(next: number) {
+    if (next < 1 || (next > page && !hasMore) || loading) return;
+    setPage(next);
+    listRef.current?.scrollTo({ top: 0 });
   }
 
   async function install(plugin: PluginResult) {
@@ -183,9 +200,17 @@ export function PluginInstaller({
     }
   }
 
+  const sourceName =
+    source === "modrinth"
+      ? "Modrinth"
+      : source === "spigot"
+        ? "Spigot"
+        : "Modrinth and Spigot";
+  const target = `${softwareLabel(serverSoftware)}${minecraftVersion ? ` on Minecraft ${minecraftVersion}` : ""}`;
+
   return (
     <section aria-label="Plugin installer" className="grid gap-4">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
         <div className="grid gap-1.5">
           <Label htmlFor="plugin-search">Search plugins</Label>
           <div className="relative">
@@ -204,13 +229,12 @@ export function PluginInstaller({
                 const next = event.target.value;
                 setQuery(next);
                 if (!next.trim()) {
-                  clearSearch(
-                    setSearchQuery,
-                    setPage,
-                    setResults,
-                    setTotal,
-                    setError,
-                  );
+                  setSearchQuery("");
+                  setPage(1);
+                  setResults([]);
+                  setTotal(0);
+                  setHasMore(false);
+                  setError(null);
                 }
               }}
             />
@@ -235,11 +259,31 @@ export function PluginInstaller({
             </SelectContent>
           </Select>
         </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="plugin-page-size">Per page</Label>
+          <Select
+            items={pageSizeItems}
+            value={String(pageSize)}
+            onValueChange={(value) => value && changePageSize(value)}
+          >
+            <SelectTrigger id="plugin-page-size" className="w-full sm:w-32">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(pageSizeItems).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <p aria-live="polite" className="text-xs text-muted-foreground">
-        Searching Modrinth and Spigot for {softwareLabel(serverSoftware)}
-        {minecraftVersion ? ` on Minecraft ${minecraftVersion}` : ""}.
+        {searchQuery
+          ? `Searching ${sourceName} for ${target}.`
+          : `Top plugins on ${sourceName} for ${target}.`}
       </p>
 
       {error && (
@@ -270,36 +314,14 @@ export function PluginInstaller({
           ))}
         </ul>
       ) : results.length === 0 ? (
-        <div className="flex flex-col items-center rounded-xl border border-dashed px-6 py-14 text-center">
-          <span className="grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-            <HugeiconsIcon icon={Search01Icon} className="size-5" />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
+          <span>
+            {searchQuery
+              ? `No plugins matched “${searchQuery}”.`
+              : "No plugins are available right now."}
           </span>
-          <h3 className="mt-4 font-medium">
-            {searchQuery
-              ? "No plugins found"
-              : "Search Modrinth and Spigot for plugins"}
-          </h3>
-          <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
-            {searchQuery
-              ? `Nothing matched “${searchQuery}”. Try another name or change the source.`
-              : "Enter a plugin name to find releases compatible with this server."}
-          </p>
           {searchQuery && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-4"
-              onClick={() => {
-                setQuery("");
-                clearSearch(
-                  setSearchQuery,
-                  setPage,
-                  setResults,
-                  setTotal,
-                  setError,
-                );
-              }}
-            >
+            <Button variant="ghost" size="sm" onClick={clear}>
               Clear search
             </Button>
           )}
@@ -307,9 +329,12 @@ export function PluginInstaller({
       ) : (
         <>
           <p aria-live="polite" className="text-xs text-muted-foreground">
-            Showing {results.length} of {total} result{total === 1 ? "" : "s"}
+            Showing {total} result{total === 1 ? "" : "s"} · page {page}
           </p>
-          <ul className="terminal-scroll grid max-h-[36rem] gap-2 overflow-y-auto pr-1">
+          <ul
+            ref={listRef}
+            className="terminal-scroll grid max-h-[36rem] gap-2 overflow-y-auto pr-1"
+          >
             {results.map((plugin) => {
               const key = resultKey(plugin);
               const pending = pendingKey === key;
@@ -382,24 +407,33 @@ export function PluginInstaller({
               );
             })}
           </ul>
-          {results.length < total && (
-            <div className="flex justify-center">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+            <span className="text-xs text-muted-foreground">Page {page}</span>
+            <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                disabled={loadingMore}
-                onClick={() => setPage((current) => current + 1)}
+                disabled={page <= 1 || loading}
+                onClick={() => goToPage(page - 1)}
               >
-                {loadingMore && (
-                  <HugeiconsIcon
-                    icon={LoaderCircleIcon}
-                    className="size-3.5 animate-spin"
-                  />
-                )}
-                Load more
+                <HugeiconsIcon icon={ArrowLeft01Icon} className="size-3.5" />
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!hasMore || loading}
+                onClick={() => goToPage(page + 1)}
+              >
+                Next
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  data-icon="inline-end"
+                  className="size-3.5"
+                />
               </Button>
             </div>
-          )}
+          </div>
         </>
       )}
 

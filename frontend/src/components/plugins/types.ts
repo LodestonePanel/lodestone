@@ -33,6 +33,8 @@ export type PluginsResponse = { plugins: ManagedPlugin[] };
 export type PluginSearchResponse = {
   results: PluginResult[];
   total: number;
+  /** Another page is available from the registries. */
+  hasMore: boolean;
 };
 
 export type PluginInstallResponse = { plugin: ManagedPlugin };

@@ -17,13 +17,13 @@ import { getCurrentUser } from "@/lib/auth";
 const features = [
   {
     icon: SquareTerminalIcon,
-    title: "Live console",
-    text: "Follow the log as it happens and run commands with arrow-key history.",
+    title: "One console, every service",
+    text: "Follow logs as they happen and run commands with arrow-key history, whichever service you are working on.",
   },
   {
     icon: Folder01Icon,
     title: "Real file access",
-    text: "Edit server.properties, drop in mods, and download a folder as an archive.",
+    text: "Edit configs, drop in plugins, and download a folder as an archive without leaving the panel.",
   },
   {
     icon: UsersIcon,
@@ -32,14 +32,34 @@ const features = [
   },
 ];
 
-const consoleLines = [
+const serviceRows = [
+  { initial: "S", name: "survival", type: "minecraft" },
+  { initial: "G", name: "gateway", type: "web" },
+  { initial: "A", name: "aegis", type: "discord" },
+];
+
+const logLines = [
   {
-    text: "Starting Minecraft server on 0.0.0.0:25565",
+    service: "survival",
+    text: 'Done (4.812s)! For help, type "help"',
+    tone: "text-foreground",
+  },
+  {
+    service: "gateway",
+    text: "GET / 200 · 12ms",
     tone: "text-muted-foreground",
   },
-  { text: "Loading libraries, please wait…", tone: "text-muted-foreground" },
-  { text: 'Preparing level "world"', tone: "text-foreground" },
-  { text: 'Done (4.812s)! For help, type "help"', tone: "text-foreground" },
+  { service: "aegis", text: "Ready as aegis#4211", tone: "text-foreground" },
+  {
+    service: "survival",
+    text: "There are 2 of 20 players online",
+    tone: "text-muted-foreground",
+  },
+  {
+    service: "gateway",
+    text: "GET /health 200 · 3ms",
+    tone: "text-muted-foreground",
+  },
 ];
 
 export default function Home() {
@@ -61,15 +81,15 @@ export default function Home() {
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
           <div>
             <p className="font-mono text-xs text-muted-foreground">
-              The all-in-one control plane
+              The control plane for everything you host
             </p>
             <h1 className="mt-4 max-w-xl text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-6xl">
-              Everything you run. One panel.
+              Every service you run, in one panel.
             </h1>
             <p className="mt-5 max-w-lg text-base leading-7 text-muted-foreground">
-              Minecraft worlds today. Web services, Discord bots, and more
-              tomorrow. Deploy, watch, and edit everything from one place — no
-              separate dashboards, no context switching.
+              Minecraft worlds, web apps, bots, databases — whatever you deploy.
+              Start it, follow its logs, edit its files, and give your team
+              exactly the access they need, all from the same place.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/register" className={buttonVariants({ size: "lg" })}>
@@ -84,7 +104,8 @@ export default function Home() {
               </Link>
             </div>
             <p className="mt-5 font-mono text-xs text-muted-foreground">
-              Minecraft first. Web, Discord, and more on the way.
+              Bring your own service definitions. One login, exact access for
+              everyone.
             </p>
           </div>
 
@@ -93,36 +114,52 @@ export default function Home() {
             className="overflow-hidden rounded-xl border bg-card shadow-xs"
           >
             <div className="flex items-center justify-between gap-3 border-b bg-muted/40 px-4 py-2.5">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-foreground font-mono text-[0.65rem] font-semibold text-background">
-                  S
-                </span>
-                <span className="truncate font-medium">survival</span>
-                <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
-                  :25565
-                </span>
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-medium">
-                <span className="size-1.5 rounded-full bg-emerald-500" />
-                Running
+              <span className="font-medium">Services</span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+                <span className="size-1.5 rounded-full bg-[var(--lodestone-clay)]" />
+                3 running
               </span>
             </div>
-            <div className="terminal-scroll space-y-1.5 overflow-x-auto bg-background px-4 py-5 font-mono text-xs leading-6">
-              {consoleLines.map((line) => (
-                <p key={line.text} className={`whitespace-nowrap ${line.tone}`}>
-                  {line.text}
+            <ul className="divide-y">
+              {serviceRows.map((service) => (
+                <li
+                  key={service.name}
+                  className="flex items-center gap-3 px-4 py-2.5"
+                >
+                  <span className="grid size-6 shrink-0 place-items-center rounded-md bg-foreground font-mono text-[0.65rem] font-semibold text-background">
+                    {service.initial}
+                  </span>
+                  <span className="truncate font-medium">{service.name}</span>
+                  <span className="font-mono text-[0.65rem] text-muted-foreground">
+                    {service.type}
+                  </span>
+                  <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-medium">
+                    <span className="size-1.5 rounded-full bg-emerald-500" />
+                    Running
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="terminal-scroll space-y-1.5 overflow-x-auto border-t bg-background px-4 py-5 font-mono text-xs leading-6">
+              {logLines.map((line) => (
+                <p
+                  key={`${line.service}-${line.text}`}
+                  className={`grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 whitespace-nowrap ${line.tone}`}
+                >
+                  <span className="text-[var(--lodestone-clay)]">
+                    {line.service}
+                  </span>
+                  <span>{line.text}</span>
                 </p>
               ))}
-              <p className="whitespace-nowrap font-medium text-emerald-700 dark:text-emerald-300">
-                &gt; list
-              </p>
-              <p className="whitespace-nowrap text-muted-foreground">
-                There are 2 of a max of 20 players online
+              <p className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 whitespace-nowrap font-medium text-emerald-700 dark:text-emerald-300">
+                <span className="text-[var(--lodestone-clay)]">gateway</span>
+                <span>&gt; deploy ./app</span>
               </p>
             </div>
             <div className="flex items-center gap-2 border-t px-4 py-3 font-mono text-xs text-muted-foreground">
               <span>&gt;</span>
-              <span>Type a command to control your server</span>
+              <span>Type a command to control any service</span>
             </div>
           </div>
         </div>

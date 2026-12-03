@@ -17,7 +17,7 @@ use axum::{
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{process::Stdio, time::Duration};
+use std::{collections::VecDeque, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, process::Command};
 
 use crate::{
@@ -38,6 +38,11 @@ const MAX_JAR_BYTES: u64 = 64 * 1024 * 1024;
 
 const DEFAULT_MODRINTH: &str = "https://api.modrinth.com/v2";
 const DEFAULT_SPIGET: &str = "https://api.spiget.org/v2";
+/// Largest page the panel will ask a registry for in one request.
+const MAX_SEARCH_LIMIT: u32 = 500;
+/// Both registries cap a single request at 100 results; larger pages are
+/// fetched in successive requests and concatenated.
+const REGISTRY_PAGE: u32 = 100;
 
 /// Registry base URL: `MODRINTH_API_URL` / `SPIGET_API_URL` override the
 /// public APIs (a mirror, or a local stand-in for tests).
@@ -130,6 +135,8 @@ pub struct PluginResult {
 pub struct SearchResponse {
     results: Vec<PluginResult>,
     total: u32,
+    /// Whether the registries had a full page, so another page can be requested.
+    has_more: bool,
     /// Upstream problems are reported but never fail the search.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     errors: Vec<String>,
@@ -158,6 +165,13 @@ pub struct SearchQuery {
     source: String,
     #[serde(default)]
     page: u32,
+    /// Results per page. Clamped to 1..=500 on use.
+    #[serde(default = "default_search_limit")]
+    limit: u32,
+}
+
+fn default_search_limit() -> u32 {
+    10
 }
 
 // ---------------------------------------------------------------------------
@@ -660,15 +674,94 @@ pub async fn list(
 // GET /v0/servers/{id}/plugins/search
 // ---------------------------------------------------------------------------
 
-fn modrinth_search_url(query: &str, page: u32) -> String {
+fn modrinth_search_url(query: &str, offset: u32, limit: u32) -> String {
     let facets = "[[\"project_type:plugin\"]]";
     let modrinth = modrinth();
     format!(
-        "{modrinth}/search?query={}&facets={}&limit=20&offset={}",
+        "{modrinth}/search?query={}&facets={}&limit={}&offset={}",
         url_encode(query),
         url_encode(facets),
-        page.saturating_mul(20)
+        limit,
+        offset
     )
+}
+
+fn spiget_search_url(query: &str, page: u32, limit: u32) -> String {
+    let spiget = spiget();
+    format!(
+        "{spiget}/search/resources/{}?size={}&page={}",
+        url_encode(query),
+        limit,
+        page.saturating_add(1)
+    )
+}
+
+/// Fetch up to `limit` results from one registry, walking through successive
+/// upstream pages because neither API serves more than 100 at a time.
+async fn registry_results(
+    client: &reqwest::Client,
+    offset: u32,
+    limit: u32,
+    url: impl Fn(u32, u32) -> String,
+    parse: impl Fn(&Value) -> Vec<PluginResult>,
+    invalid_message: &str,
+    errors: &mut Vec<String>,
+) -> (Vec<PluginResult>, bool) {
+    let mut results = Vec::new();
+    let mut fetched = 0;
+    let mut has_more = false;
+    while fetched < limit {
+        let size = (limit - fetched).min(REGISTRY_PAGE);
+        let url = url(offset + fetched, size);
+        match get_text(client, &url).await {
+            Ok(body) => match serde_json::from_str::<Value>(&body) {
+                Ok(value) => {
+                    let hits = parse(&value);
+                    let count = hits.len() as u32;
+                    let full = count >= size;
+                    results.extend(hits);
+                    if !full {
+                        break;
+                    }
+                    fetched += count;
+                    if fetched >= limit {
+                        has_more = true;
+                        break;
+                    }
+                }
+                Err(_) => {
+                    errors.push(invalid_message.to_string());
+                    break;
+                }
+            },
+            Err(error) => {
+                errors.push(error);
+                break;
+            }
+        }
+    }
+    results.truncate(limit as usize);
+    (results, has_more)
+}
+
+/// Alternate between sources so an "All sources" page is a balanced mix.
+fn interleave(groups: Vec<Vec<PluginResult>>) -> Vec<PluginResult> {
+    let mut queues: Vec<VecDeque<PluginResult>> =
+        groups.into_iter().map(VecDeque::from).collect();
+    let mut results = Vec::new();
+    loop {
+        let mut any = false;
+        for queue in &mut queues {
+            if let Some(result) = queue.pop_front() {
+                results.push(result);
+                any = true;
+            }
+        }
+        if !any {
+            break;
+        }
+    }
+    results
 }
 
 pub async fn search(
@@ -687,52 +780,72 @@ pub async fn search(
         return Err(bad_request("Unknown plugin source."));
     }
 
-    let mut results = Vec::new();
+    let limit = query.limit.clamp(1, MAX_SEARCH_LIMIT);
+    let offset = query.page.saturating_mul(limit);
     let mut errors = Vec::new();
+    let mut has_more = false;
 
+    let mut modrinth_hits = Vec::new();
     if want_modrinth {
-        let url = modrinth_search_url(&query.query, query.page);
-        match get_text(&client, &url).await {
-            Ok(body) => match serde_json::from_str::<Value>(&body) {
-                Ok(value) => results.extend(parse_modrinth_hits(&value)),
-                Err(_) => errors.push("Modrinth returned an invalid response.".to_string()),
-            },
-            Err(error) => errors.push(error),
-        }
+        let (hits, more) = registry_results(
+            &client,
+            offset,
+            limit,
+            |start, size| modrinth_search_url(&query.query, start, size),
+            parse_modrinth_hits,
+            "Modrinth returned an invalid response.",
+            &mut errors,
+        )
+        .await;
+        modrinth_hits = hits;
+        has_more |= more;
     }
+
+    let mut spigot_hits = Vec::new();
     if want_spigot {
-        let spiget = spiget();
-        let url = format!(
-            "{spiget}/search/resources/{}?size=20&page={}",
-            url_encode(&query.query),
-            query.page.saturating_add(1)
-        );
-        match get_text(&client, &url).await {
-            Ok(body) => match serde_json::from_str::<Value>(&body) {
-                Ok(value) => results.extend(parse_spiget_resources(&value)),
-                Err(_) => errors.push("Spiget returned an invalid response.".to_string()),
-            },
-            Err(error) => errors.push(error),
-        }
+        let (hits, more) = registry_results(
+            &client,
+            offset,
+            limit,
+            |start, size| spiget_search_url(&query.query, start / size + 1, size),
+            parse_spiget_resources,
+            "Spiget returned an invalid response.",
+            &mut errors,
+        )
+        .await;
+        spigot_hits = hits;
+        has_more |= more;
     }
 
     // Hide plugins that cannot run on this server's Minecraft version. Spiget
     // has no version metadata, so those results stay visible.
     if let Some(detected) = &detected {
-        results.retain(|result| {
-            result.source == PluginSource::Spigot
-                || result.game_versions.is_empty()
-                || result
-                    .game_versions
-                    .iter()
-                    .any(|candidate| version_compatible(detected, candidate))
-        });
+        for hits in [&mut modrinth_hits, &mut spigot_hits] {
+            hits.retain(|result| {
+                result.source == PluginSource::Spigot
+                    || result.game_versions.is_empty()
+                    || result
+                        .game_versions
+                        .iter()
+                        .any(|candidate| version_compatible(detected, candidate))
+            });
+        }
     }
 
+    let mut groups = Vec::new();
+    if want_modrinth {
+        groups.push(modrinth_hits);
+    }
+    if want_spigot {
+        groups.push(spigot_hits);
+    }
+    let mut results = interleave(groups);
+    results.truncate(limit as usize);
     let total = results.len() as u32;
     Ok(Json(SearchResponse {
         results,
         total,
+        has_more,
         errors,
     }))
 }
@@ -1624,6 +1737,16 @@ mod tests {
         assert!(is_newer("1.0-beta", "1.0"));
         // Unparsable names: any change counts.
         assert!(is_newer("latest", "stable"));
+    }
+
+    #[test]
+    fn search_urls_honor_limit_and_offset() {
+        let modrinth = modrinth_search_url("paper", 20, 10);
+        assert!(modrinth.contains("limit=10"));
+        assert!(modrinth.contains("offset=20"));
+        let spiget = spiget_search_url("paper", 2, 10);
+        assert!(spiget.contains("size=10"));
+        assert!(spiget.contains("page=3"));
     }
 
     #[test]
