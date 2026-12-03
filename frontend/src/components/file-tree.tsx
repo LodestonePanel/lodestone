@@ -140,22 +140,22 @@ export function FileTree({ serverId }: { serverId: number }) {
     // clickable — render them as plain rows instead of focusable dead buttons.
     const interactive = entry.kind !== "other";
     const rowClass = cn(
-      "group relative flex min-h-9 w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[13px]",
+      "group relative flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] transition-colors",
       interactive
-        ? "cursor-pointer outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+        ? "cursor-pointer outline-none hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50"
         : "cursor-default opacity-60 select-none",
       active
-        ? "bg-accent font-medium text-foreground"
+        ? "bg-accent font-medium text-foreground border-l-2 border-l-[var(--lodestone-clay)] pl-[calc(3px-3px)]"
         : "text-muted-foreground",
     );
     const content = (
       <>
         {/* Active file indicator bar */}
         {active && (
-          <span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-[var(--lodestone-clay)]" />
+          <span className="absolute inset-y-0 left-0 w-1 rounded-r-sm bg-[var(--lodestone-clay)]" />
         )}
         <span
-          style={{ paddingLeft: `${depth * 14 + 8}px` }}
+          style={{ paddingLeft: `${depth * 16}px` }}
           className="flex items-center gap-2 min-w-0 flex-1"
         >
           {isFolder ? (
@@ -190,7 +190,7 @@ export function FileTree({ serverId }: { serverId: number }) {
               )}
             />
           )}
-          <span className="truncate">{entry.name}</span>
+          <span className="truncate text-foreground/90">{entry.name}</span>
         </span>
       </>
     );
@@ -231,7 +231,7 @@ export function FileTree({ serverId }: { serverId: number }) {
             <li
               key={index}
               className="py-1 pr-2"
-              style={{ paddingLeft: `${depth * 14 + 24}px` }}
+              style={{ paddingLeft: `${depth * 16 + 14}px` }}
             >
               <Skeleton className="h-3 w-24" />
             </li>
@@ -243,7 +243,7 @@ export function FileTree({ serverId }: { serverId: number }) {
       return (
         <p
           className="flex items-center gap-1.5 py-1 text-xs text-destructive"
-          style={{ paddingLeft: `${depth * 14 + 24}px` }}
+          style={{ paddingLeft: `${depth * 16 + 14}px` }}
         >
           <HugeiconsIcon
             icon={TriangleAlertIcon}
@@ -256,8 +256,8 @@ export function FileTree({ serverId }: { serverId: number }) {
     if (folder.entries.length === 0) {
       return (
         <p
-          className="py-1 text-xs text-muted-foreground italic"
-          style={{ paddingLeft: `${depth * 14 + 24}px` }}
+          className="py-1 text-xs text-muted-foreground/70 italic"
+          style={{ paddingLeft: `${depth * 16 + 14}px` }}
         >
           Empty folder
         </p>
@@ -270,23 +270,43 @@ export function FileTree({ serverId }: { serverId: number }) {
     );
   }
 
+  const itemCount = Object.values(folders)
+    .filter((f) => f.status === "ready")
+    .reduce((sum, f) => sum + f.entries.length, 0);
+
   if (collapsed) {
     return (
       <aside
         aria-label="Server files"
-        className="hidden md:flex md:w-12 md:shrink-0 md:flex-col md:items-center md:border-r md:bg-muted/30 md:py-3"
+        className="hidden md:flex md:w-12 md:shrink-0 md:flex-col md:items-center md:border-r md:bg-sidebar md:py-4"
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-8"
-          onClick={() => setCollapsed(false)}
-          aria-label="Expand file explorer"
-          title="Expand explorer"
-        >
-          <HugeiconsIcon icon={ChevronRightIcon} className="size-4" />
-        </Button>
+        <div className="flex flex-col items-center gap-2 pt-1 px-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            onClick={() => {
+              clearFileCache(serverId);
+              void load("");
+            }}
+            aria-label="Refresh file tree"
+            title="Refresh"
+          >
+            <HugeiconsIcon icon={RefreshCwIcon} className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            onClick={() => setCollapsed(false)}
+            aria-label="Expand file explorer"
+            title="Expand explorer"
+          >
+            <HugeiconsIcon icon={ChevronRightIcon} className="size-4" />
+          </Button>
+        </div>
       </aside>
     );
   }
@@ -294,12 +314,12 @@ export function FileTree({ serverId }: { serverId: number }) {
   return (
     <aside
       aria-label="Server files"
-      className="flex min-h-0 flex-col border-b bg-muted/30 md:w-64 md:shrink-0 md:border-b-0 md:border-r"
+      className="flex min-h-0 flex-col border-r border-sidebar-border bg-sidebar"
     >
       {/* Header */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-b bg-muted/20 px-3">
-        <h2 className="text-xs font-semibold tracking-wide text-foreground uppercase">
-          Explorer
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border bg-sidebar/50 px-4">
+        <h2 className="text-xs font-semibold tracking-wide text-sidebar-foreground uppercase">
+          Files
         </h2>
         <div className="flex items-center gap-1">
           <Button
@@ -333,16 +353,13 @@ export function FileTree({ serverId }: { serverId: number }) {
         </div>
       </div>
       {/* Tree */}
-      <div className="min-h-0 flex-1 overflow-auto py-2 pr-1.5 pl-1">
+      <div className="min-h-0 flex-1 overflow-auto py-2">
         {children("", 0)}
       </div>
       {/* Footer */}
-      <div className="shrink-0 border-t bg-card px-3 py-2">
-        <p className="text-[11px] text-muted-foreground tabular-nums">
-          {Object.values(folders)
-            .filter((f) => f.status === "ready")
-            .reduce((sum, f) => sum + f.entries.length, 0)}{" "}
-          items
+      <div className="shrink-0 border-t border-sidebar-border px-4 py-3">
+        <p className="text-[11px] text-sidebar-foreground/70 tabular-nums">
+          {itemCount} items
         </p>
       </div>
     </aside>

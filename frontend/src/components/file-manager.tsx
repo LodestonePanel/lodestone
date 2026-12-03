@@ -410,58 +410,60 @@ export function FileManager({ serverId }: { serverId: number }) {
   return (
     <section
       aria-label="Server files"
-      className="overflow-hidden rounded-xl border bg-card shadow-xs"
+      className="flex flex-col h-full"
     >
-      {/* Toolbar */}
-      <div className="flex flex-col gap-2 border-b bg-muted/20 p-2 sm:flex-row sm:items-center sm:gap-3 sm:px-3">
-        <nav
-          aria-label="Folder"
-          className="terminal-scroll flex min-w-0 flex-1 items-center overflow-x-auto font-mono text-xs [scrollbar-width:none]"
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate("")}
-            className={cn(
-              "h-auto shrink-0 gap-1.5 rounded-md px-2 py-1.5 font-medium",
-              segments.length > 0 && "text-muted-foreground",
-            )}
-            aria-current={segments.length === 0 ? "page" : undefined}
+      {/* Header */}
+      <header className="flex flex-col gap-3 border-b bg-background/50 px-4 sm:px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <nav
+            aria-label="Folder"
+            className="terminal-scroll flex min-w-0 items-center overflow-x-auto gap-1 font-mono text-xs [scrollbar-width:none]"
           >
-            <HugeiconsIcon icon={HardDriveIcon} className="size-4" />
-            Server
-          </Button>
-          {segments.map((segment, index) => {
-            const target = segments.slice(0, index + 1).join("/");
-            const current = index === segments.length - 1;
-            return (
-              <Fragment key={target}>
-                <HugeiconsIcon
-                  icon={ChevronRightIcon}
-                  className="size-3.5 shrink-0 text-muted-foreground/70"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => navigate(target)}
-                  aria-current={current ? "page" : undefined}
-                  className={cn(
-                    "h-auto max-w-[12rem] shrink-0 truncate rounded-md px-2 py-1.5",
-                    current
-                      ? "font-medium"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {segment}
-                </Button>
-              </Fragment>
-            );
-          })}
-        </nav>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate("")}
+              className={cn(
+                "h-auto shrink-0 gap-1.5 rounded-md px-2 py-1.5 font-medium",
+                segments.length > 0 && "text-muted-foreground",
+              )}
+              aria-current={segments.length === 0 ? "page" : undefined}
+            >
+              <HugeiconsIcon icon={HardDriveIcon} className="size-4" />
+              Server
+            </Button>
+            {segments.map((segment, index) => {
+              const target = segments.slice(0, index + 1).join("/");
+              const current = index === segments.length - 1;
+              return (
+                <Fragment key={target}>
+                  <HugeiconsIcon
+                    icon={ChevronRightIcon}
+                    className="size-3.5 shrink-0 text-muted-foreground/70"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => navigate(target)}
+                    aria-current={current ? "page" : undefined}
+                    className={cn(
+                      "h-auto max-w-[14rem] shrink-0 truncate rounded-md px-2 py-1.5",
+                      current
+                        ? "font-medium text-foreground border border-transparent hover:bg-accent/50"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {segment}
+                  </Button>
+                </Fragment>
+              );
+            })}
+          </nav>
+        </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2 sm:flex-nowrap sm:gap-3 sm:ml-auto">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -494,65 +496,64 @@ export function FileManager({ serverId }: { serverId: number }) {
             <TooltipContent>Refresh</TooltipContent>
           </Tooltip>
 
-          <div className="ml-auto flex items-center gap-1 sm:ml-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                disabled={!ready}
-                render={<Button variant="outline" />}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={!ready}
+              render={<Button variant="outline" size="sm" />}
+            >
+              <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
+              New
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem
+                onClick={() => setNameDialog({ kind: "folder" })}
               >
-                <HugeiconsIcon icon={PlusIcon} data-icon="inline-start" />
-                New
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-40">
-                <DropdownMenuItem
-                  onClick={() => setNameDialog({ kind: "folder" })}
-                >
-                  <HugeiconsIcon icon={FolderPlusIcon} />
-                  Folder
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => setNameDialog({ kind: "file" })}
-                >
-                  <HugeiconsIcon icon={FilePlusIcon} />
-                  Text file
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button disabled={!ready} onClick={() => setUploadOpen(true)}>
-              <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
-              Upload
+                <HugeiconsIcon icon={FolderPlusIcon} />
+                Folder
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => setNameDialog({ kind: "file" })}
+              >
+                <HugeiconsIcon icon={FilePlusIcon} />
+                Text file
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button disabled={!ready} onClick={() => setUploadOpen(true)}>
+            <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
+            Upload
+          </Button>
+          {uploads.length > 0 && !uploadOpen && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setUploadOpen(true)}
+              aria-label="View upload progress"
+            >
+              <HugeiconsIcon
+                icon={LoaderCircleIcon}
+                className="animate-spin motion-reduce:animate-none size-3.5 data-[icon=inline-start]:mr-1.5"
+                data-icon="inline-start"
+              />
+              Uploading {uploads.length}…
             </Button>
-            {uploads.length > 0 && !uploadOpen && (
-              <Button
-                variant="ghost"
-                onClick={() => setUploadOpen(true)}
-                aria-label="View upload progress"
-              >
-                <HugeiconsIcon
-                  icon={LoaderCircleIcon}
-                  className="animate-spin motion-reduce:animate-none"
-                  data-icon="inline-start"
-                />
-                Uploading {uploads.length}…
-              </Button>
-            )}
-            <Input
-              ref={fileInput}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(event) => {
-                const files = Array.from(event.target.files ?? []);
-                if (files.length) {
-                  setUploadOpen(true);
-                  startUpload(files);
-                }
-                event.target.value = "";
-              }}
-            />
-          </div>
+          )}
+          <Input
+            ref={fileInput}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              if (files.length) {
+                setUploadOpen(true);
+                startUpload(files);
+              }
+              event.target.value = "";
+            }}
+          />
         </div>
-      </div>
+      </header>
 
       <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
         <DialogContent className="sm:max-w-lg">
@@ -585,7 +586,7 @@ export function FileManager({ serverId }: { serverId: number }) {
                 "grid cursor-pointer place-items-center rounded-xl border border-dashed px-6 py-12 text-center outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
                 modalDragging
                   ? "border-[var(--lodestone-clay)] bg-[var(--lodestone-clay)]/5"
-                  : "border-border hover:border-foreground/25 hover:bg-muted/30",
+                  : "border-border hover:border-foreground/25 hover:bg-accent/30",
               )}
             >
               <span className="grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
@@ -675,8 +676,8 @@ export function FileManager({ serverId }: { serverId: number }) {
 
       {/* Listing, also the drop target for uploads */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: drag and drop is an optional shortcut for the Upload button. */}
-      <div
-        className="relative min-h-80"
+      <main
+        className="flex-1 overflow-auto"
         onDragEnter={handleDragEnter}
         onDragOver={(event) => {
           if (dragging) {
@@ -686,7 +687,11 @@ export function FileManager({ serverId }: { serverId: number }) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        {listing.state === "loading" && <ListingSkeleton />}
+        {listing.state === "loading" && (
+          <div className="flex flex-col items-center justify-center py-20">
+            <ListingSkeleton />
+          </div>
+        )}
 
         {listing.state === "error" && (
           <ListingMessage
@@ -716,148 +721,156 @@ export function FileManager({ serverId }: { serverId: number }) {
         )}
 
         {ready && entries.length === 0 && (
-          <ListingMessage
-            icon={FolderOpenIcon}
-            title="This folder is empty"
-            description="Drop files here or use Upload to add some. You can do this while the server is stopped."
-          />
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            <ListingMessage
+              icon={FolderOpenIcon}
+              title="This folder is empty"
+              description="Drop files here or use Upload to add some. You can do this while the server is stopped."
+            />
+          </div>
         )}
 
         {ready && entries.length > 0 && (
-          <div className="text-sm">
-            <div
-              aria-hidden
-              className="hidden grid-cols-[minmax(0,1fr)_6rem_11rem_2.5rem] gap-4 border-b bg-muted/20 px-4 py-2 font-mono text-xs text-muted-foreground md:grid"
-            >
-              <span>Name</span>
-              <span className="text-right">Size</span>
-              <span>Modified</span>
-            </div>
-            <ul aria-label="Files">
-              {entries.map((entry) => {
-                const Icon = iconFor(entry);
-                const isFolder = entry.kind === "directory";
-                const target = joinPath(path, entry.name);
-                return (
-                  <li
-                    key={entry.name}
-                    className="group grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-x-4 border-b px-2 last:border-b-0 hover:bg-accent/40 md:grid-cols-[minmax(0,1fr)_6rem_11rem_2.5rem] md:px-4"
-                  >
-                    <span className="min-w-0">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => open(entry)}
-                        disabled={entry.kind === "other"}
-                        className="h-auto w-full min-w-0 justify-start gap-3 rounded-md px-2 py-2.5 text-left disabled:cursor-default md:px-0"
+          <div className="p-4 sm:p-6">
+            <div className="overflow-x-auto border border-border rounded-xl bg-card">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/50 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    <th className="px-4 py-3 font-mono">Name</th>
+                    <th className="px-4 py-3 text-right font-mono">Size</th>
+                    <th className="px-4 py-3 font-mono">Modified</th>
+                    <th className="px-4 py-3 text-right w-16">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {entries.map((entry) => {
+                    const Icon = iconFor(entry);
+                    const isFolder = entry.kind === "directory";
+                    const target = joinPath(path, entry.name);
+                    return (
+                      <tr
+                        key={entry.name}
+                        className="group hover:bg-accent/40 transition-colors"
                       >
-                        <HugeiconsIcon
-                          icon={Icon}
-                          className={cn(
-                            "size-5 shrink-0",
-                            isFolder
-                              ? "fill-muted-foreground/15 text-muted-foreground"
-                              : "text-muted-foreground",
-                          )}
-                        />
-                        <span className="min-w-0">
-                          <span
-                            className={cn(
-                              "block truncate",
-                              isFolder && "font-medium",
-                              entry.name.startsWith(".") &&
-                                "text-muted-foreground",
-                            )}
+                        <td className="px-4 py-3">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => open(entry)}
+                            disabled={entry.kind === "other"}
+                            className="h-auto w-full min-w-0 justify-start gap-3 rounded-md px-0 text-left disabled:cursor-default"
                           >
-                            {entry.name}
-                          </span>
-                          <span className="block truncate text-xs text-muted-foreground tabular-nums md:hidden">
-                            {isFolder ? "Folder" : formatSize(entry.size)},{" "}
-                            {formatModified(entry.modified)}
-                          </span>
-                        </span>
-                      </Button>
-                    </span>
-                    <span className="hidden text-right text-muted-foreground tabular-nums md:block">
-                      {isFolder ? "" : formatSize(entry.size)}
-                    </span>
-                    <span className="hidden truncate text-muted-foreground tabular-nums md:block">
-                      {formatModified(entry.modified)}
-                    </span>
-                    <span className="flex justify-end">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Actions for ${entry.name}`}
-                              className="text-muted-foreground"
+                            <HugeiconsIcon
+                              icon={Icon}
+                              className={cn(
+                                "size-5 shrink-0",
+                                isFolder
+                                  ? "fill-muted-foreground/15 text-muted-foreground"
+                                  : "text-muted-foreground",
+                              )}
                             />
-                          }
-                        >
-                          <HugeiconsIcon icon={EllipsisIcon} />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-44">
-                          {isFolder ? (
-                            <DropdownMenuItem onClick={() => navigate(target)}>
-                              <HugeiconsIcon icon={FolderOpenIcon} />
-                              Open
-                            </DropdownMenuItem>
-                          ) : (
-                            entry.kind === "file" && (
-                              <DropdownMenuItem
-                                onClick={() => openFile(target)}
+                            <span className="min-w-0">
+                              <span
+                                className={cn(
+                                  "block truncate",
+                                  isFolder && "font-medium",
+                                  entry.name.startsWith(".") &&
+                                    "text-muted-foreground",
+                                )}
                               >
-                                <HugeiconsIcon icon={SquarePenIcon} />
-                                Edit
+                                {entry.name}
+                              </span>
+                              <span className="block truncate text-xs text-muted-foreground tabular-nums">
+                                {isFolder ? "Folder" : formatSize(entry.size)},{" "}
+                                {formatModified(entry.modified)}
+                              </span>
+                            </span>
+                          </Button>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-muted-foreground tabular-nums">
+                          {isFolder ? "" : formatSize(entry.size)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-muted-foreground tabular-nums">
+                          {formatModified(entry.modified)}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Actions for ${entry.name}`}
+                                  className="text-muted-foreground"
+                                />
+                              }
+                            >
+                              <HugeiconsIcon icon={EllipsisIcon} />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-44">
+                              {isFolder ? (
+                                <DropdownMenuItem onClick={() => navigate(target)}>
+                                  <HugeiconsIcon icon={FolderOpenIcon} />
+                                  Open
+                                </DropdownMenuItem>
+                              ) : (
+                                entry.kind === "file" && (
+                                  <DropdownMenuItem
+                                    onClick={() => openFile(target)}
+                                  >
+                                    <HugeiconsIcon icon={SquarePenIcon} />
+                                    Edit
+                                  </DropdownMenuItem>
+                                )
+                              )}
+                              <DropdownMenuItem onClick={() => download(target)}>
+                                <HugeiconsIcon icon={Download01Icon} />
+                                {isFolder ? "Download as .tar.gz" : "Download"}
                               </DropdownMenuItem>
-                            )
-                          )}
-                          <DropdownMenuItem onClick={() => download(target)}>
-                            <HugeiconsIcon icon={Download01Icon} />
-                            {isFolder ? "Download as .tar.gz" : "Download"}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() =>
-                              setNameDialog({ kind: "rename", entry })
-                            }
-                          >
-                            <HugeiconsIcon icon={PencilIcon} />
-                            Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={() => setDeleting(entry)}
-                          >
-                            <HugeiconsIcon icon={TrashIcon} />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  setNameDialog({ kind: "rename", entry })
+                                }
+                              >
+                                <HugeiconsIcon icon={PencilIcon} />
+                                Rename
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => setDeleting(entry)}
+                              >
+                                <HugeiconsIcon icon={TrashIcon} />
+                                Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
         {dragging && (
-          <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-xl border-2 border-dashed border-foreground/30 bg-background/85 backdrop-blur-sm">
-            <div className="text-center">
-              <HugeiconsIcon
-                icon={Upload01Icon}
-                className="mx-auto size-8 text-muted-foreground"
-              />
-              <p className="mt-2 font-medium">
-                Drop to upload to {segments.at(-1) ?? "the server folder"}
-              </p>
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <div className="rounded-xl border-2 border-dashed border-foreground/30 bg-background/85 backdrop-blur-sm p-8 text-center">
+              <div className="inline-flex flex-col items-center">
+                <HugeiconsIcon
+                  icon={Upload01Icon}
+                  className="mb-2 size-8 text-muted-foreground"
+                />
+                <p className="font-medium">
+                  Drop to upload to {segments.at(-1) ?? "the server folder"}
+                </p>
+              </div>
             </div>
           </div>
         )}
-      </div>
+      </main>
 
       <FileNameDialog
         open={nameDialog !== null}
@@ -956,7 +969,7 @@ export function FileManager({ serverId }: { serverId: number }) {
 
 function ListingSkeleton() {
   return (
-    <div className="divide-y" aria-busy>
+    <div className="divide-y divide-border w-full max-w-lg" aria-busy>
       {[72, 56, 64, 48, 60, 40].map((width) => (
         <div key={width} className="flex items-center gap-3 px-4 py-3">
           <Skeleton className="size-5 rounded" />
@@ -979,7 +992,7 @@ function ListingMessage({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center px-6 py-16 text-center">
+    <div className="flex flex-col items-center px-6 py-4 text-center">
       <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
         <HugeiconsIcon icon={Icon} className="size-6" />
       </span>
