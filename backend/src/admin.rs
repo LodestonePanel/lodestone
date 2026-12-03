@@ -4,7 +4,6 @@
 //! user gets a random password (which they will replace later) and a single
 //! invite link that signs them straight into their account.
 
-use argon2::{Argon2, password_hash::PasswordHasher};
 use axum::{
     Json,
     extract::{Path, State},
@@ -13,16 +12,16 @@ use axum::{
 use axum_extra::extract::{Multipart, cookie::CookieJar};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
     AppState, audit,
     auth::{
-        ApiError, User, bad_request, conflict, internal, load_user, not_found, require_permission,
-        validate_email,
+        ApiError, User, bad_request, conflict, hash_password, internal, load_user, not_found,
+        require_permission, validate_display_name, validate_email, validate_username,
     },
     roles::{self, Permission, ensure_covers},
+    util::{hash_token, now, random_token},
 };
 
 /// Invite links stay valid for a week.
@@ -52,64 +51,6 @@ pub struct CreateUserResponse {
     pub invite_url: String,
     #[serde(rename = "expiresAt")]
     pub expires_at: i64,
-}
-
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-}
-
-/// Tokens and temporary passwords are stored hashed; this mirrors
-/// `auth::hash_token` without widening its visibility.
-fn hash_token(token: &str) -> String {
-    Sha256::digest(token.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// 32 random bytes encoded as 64 lowercase hex characters.
-fn random_hex() -> String {
-    format!(
-        "{:032x}{:032x}",
-        rand::random::<u128>(),
-        rand::random::<u128>()
-    )
-}
-
-fn validate_username(username: &str) -> Result<(), ApiError> {
-    let length = username.chars().count();
-    if !(3..=32).contains(&length)
-        || !username
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    {
-        return Err(bad_request(
-            "Username must be 3-32 letters, numbers, or underscores.",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_display_name(name: &str) -> Result<(), ApiError> {
-    if name.chars().count() > 50 {
-        return Err(bad_request("Display name can be at most 50 characters."));
-    }
-    if name.chars().any(char::is_control) {
-        return Err(bad_request(
-            "Display name cannot contain control characters.",
-        ));
-    }
-    Ok(())
-}
-
-fn hash_password(password: &str) -> Result<String, ApiError> {
-    Argon2::default()
-        .hash_password(password.as_bytes())
-        .map(|hash| hash.to_string())
-        .map_err(|_| internal("Could not set a temporary password."))
 }
 
 /// Either a role id or, for older clients, a role name such as `admin`.
@@ -362,8 +303,8 @@ pub async fn create_user(
     };
     let avatar_key = input.avatar_key.unwrap_or_default();
 
-    let password_hash = hash_password(&random_hex())?;
-    let token = random_hex();
+    let password_hash = hash_password(&random_token()).await?;
+    let token = random_token();
     let token_hash = hash_token(&token);
     let expires_at = now() + INVITE_TTL.as_secs() as i64;
 

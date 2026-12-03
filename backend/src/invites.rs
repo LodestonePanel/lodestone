@@ -9,13 +9,16 @@ use axum::{
     http::Uri,
 };
 use axum_extra::extract::cookie::CookieJar;
-use serde::Serialize;
-use sha2::{Digest, Sha256};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 use crate::{
     AppState,
-    auth::{ApiError, AuthResponse, internal, load_user, not_found, start_session},
+    auth::{
+        ApiError, AuthResponse, hash_password, internal, load_user, not_found, start_session,
+        validate_password,
+    },
+    util::{hash_token, now, secure_cookie},
 };
 
 /// Invitees get a normal, renewable 30-day session when they accept.
@@ -36,30 +39,9 @@ pub struct InviteViewResponse {
     user: InviteUserView,
 }
 
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-}
-
-fn hash_token(token: &str) -> String {
-    Sha256::digest(token.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// Mirrors `auth::secure_cookie` so invite sessions get the same cookie flags
-/// as ordinary logins.
-fn secure_cookie(uri: &Uri) -> bool {
-    match std::env::var("COOKIE_SECURE") {
-        Ok(value) => matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes"
-        ),
-        Err(_) => uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS),
-    }
+#[derive(Deserialize)]
+pub struct AcceptInviteInput {
+    pub password: String,
 }
 
 /// `GET /v0/invites/{token}` — show who is being invited. Does not sign in.
@@ -94,14 +76,21 @@ pub async fn view(
     }))
 }
 
-/// `POST /v0/invites/{token}/accept` — claim the invite and start a session.
-/// No body is required; the invitee chooses their own password later.
+/// `POST /v0/invites/{token}/accept` — choose a password, claim the invite and
+/// start a session.
+///
+/// The password is required here because an administrator-provisioned account
+/// starts with a random one nobody knows; without this step the invitee could
+/// use the link once but never sign in again after that session ends.
 pub async fn accept(
     State(state): State<AppState>,
     uri: Uri,
     jar: CookieJar,
     Path(token): Path<String>,
+    Json(input): Json<AcceptInviteInput>,
 ) -> Result<(CookieJar, Json<AuthResponse>), ApiError> {
+    validate_password(&input.password)?;
+
     let token_hash = hash_token(&token);
     let timestamp = now();
 
@@ -118,6 +107,15 @@ pub async fn accept(
         return Err(not_found("This invite is invalid or has expired."));
     };
 
+    let password_hash = hash_password(&input.password).await?;
+
+    // Claiming the invite and setting the password commit together, so a
+    // failed write never burns the link.
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| internal("Could not claim that invite."))?;
     // Conditional update makes claiming the invite atomic: concurrent
     // requests race on this statement and exactly one of them succeeds.
     let result = sqlx::query(
@@ -127,12 +125,22 @@ pub async fn accept(
     .bind(timestamp)
     .bind(&token_hash)
     .bind(timestamp)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await
     .map_err(|_| internal("Could not claim that invite."))?;
     if result.rows_affected() != 1 {
         return Err(not_found("This invite has already been used."));
     }
+
+    sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
+        .bind(&password_hash)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| internal("Could not save your password."))?;
+    tx.commit()
+        .await
+        .map_err(|_| internal("Could not claim that invite."))?;
 
     let user = load_user(&state.db, user_id)
         .await

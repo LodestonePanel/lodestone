@@ -112,7 +112,7 @@ fn adopt_legacy_file(legacy: &FsPath, current: &FsPath) -> std::io::Result<()> {
         }
     }
     fs::rename(legacy, current)?;
-    println!(
+    tracing::info!(
         "Renamed {} to {} (Lodestone rename)",
         legacy.display(),
         current.display()
@@ -149,7 +149,7 @@ pub async fn connect() -> Result<Db, Box<dyn std::error::Error + Send + Sync>> {
         .await?;
 
     backend.migrator().run(&db).await?;
-    println!("Using {backend} database");
+    tracing::info!("Using {backend} database");
 
     Ok(db)
 }

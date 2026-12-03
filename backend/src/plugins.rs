@@ -746,8 +746,7 @@ async fn registry_results(
 
 /// Alternate between sources so an "All sources" page is a balanced mix.
 fn interleave(groups: Vec<Vec<PluginResult>>) -> Vec<PluginResult> {
-    let mut queues: Vec<VecDeque<PluginResult>> =
-        groups.into_iter().map(VecDeque::from).collect();
+    let mut queues: Vec<VecDeque<PluginResult>> = groups.into_iter().map(VecDeque::from).collect();
     let mut results = Vec::new();
     loop {
         let mut any = false;

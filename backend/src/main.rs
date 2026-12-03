@@ -21,6 +21,7 @@ mod sftp;
 mod skript;
 mod subusers;
 mod usage;
+mod util;
 mod worlds;
 
 use axum::{
@@ -33,6 +34,12 @@ use axum::{
 };
 use serde::Serialize;
 use std::sync::Arc;
+use tower_http::{
+    compression::CompressionLayer,
+    trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer},
+};
+use tracing::Level;
+use tracing_subscriber::EnvFilter;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -52,6 +59,15 @@ struct HealthResponse {
 
 #[tokio::main]
 async fn main() {
+    // A local `.env` is convenient for development; real environments set
+    // variables directly, and `dotenv` leaves those untouched.
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
+
     let db = db::connect().await.expect("failed to initialize database");
     let state = AppState {
         db,
@@ -227,6 +243,12 @@ async fn main() {
         )
         .layer(middleware::from_fn(same_origin_writes))
         .layer(middleware::from_fn(security_headers))
+        .layer(CompressionLayer::new())
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
         .with_state(state);
 
     let port = std::env::var("PORT")
@@ -238,7 +260,7 @@ async fn main() {
         .await
         .expect("failed to bind listener");
 
-    println!(
+    tracing::info!(
         "Lodestone API listening on http://{}",
         listener.local_addr().unwrap()
     );

@@ -7,7 +7,9 @@ edition = "2024"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }
 axum-extra = { version = "0.12.6", features = ["cookie", "multipart"] }
+dotenvy = "0.15"
 futures-util = "0.3"
+hex = "0.4"
 rand = "0.10.4"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -15,6 +17,9 @@ serde_json = "1"
 sha2 = "0.11.2"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls-aws-lc-rs-native-roots", "any", "sqlite", "postgres", "migrate", "macros"] }
 toml = { version = "0.8", features = ["parse"] }
+tower-http = { version = "0.6", features = ["compression-gzip", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 time = "0.3.55"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }

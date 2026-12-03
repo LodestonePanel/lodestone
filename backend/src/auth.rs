@@ -11,15 +11,15 @@ use axum::{
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use sqlx::FromRow;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{sync::LazyLock, time::Duration};
 use time::{Duration as CookieDuration, OffsetDateTime};
 
 use crate::{
     AppState,
     db::Db,
     roles::{self, Permission},
+    util::{hash_token, now, random_token, secure_cookie},
 };
 
 pub const SESSION_COOKIE: &str = "lodestone_session";
@@ -45,6 +45,9 @@ pub struct RegisterInput {
     pub email: String,
     pub username: String,
     pub password: String,
+    /// Same meaning as on login: keep the new account signed in.
+    #[serde(default = "default_remember")]
+    pub remember: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -213,6 +216,12 @@ pub fn unauthorized() -> ApiError {
     ApiError::new(StatusCode::UNAUTHORIZED, "Invalid or missing session.")
 }
 
+/// Failed login, deliberately identical for an unknown address and a wrong
+/// password so the response cannot be used to discover registered emails.
+pub fn invalid_credentials() -> ApiError {
+    ApiError::new(StatusCode::UNAUTHORIZED, "Incorrect email or password.")
+}
+
 pub fn internal(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, message)
 }
@@ -229,32 +238,43 @@ pub fn conflict(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::CONFLICT, message)
 }
 
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-}
-
-fn hash_token(token: &str) -> String {
-    Sha256::digest(token.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-fn hash_password(password: &str) -> Result<String, ApiError> {
+/// Verified against when an email does not exist, so a missing account costs
+/// the same time as a wrong password.
+static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
     Argon2::default()
-        .hash_password(password.as_bytes())
+        .hash_password(b"lodestone-timing-equalizer")
         .map(|hash| hash.to_string())
-        .map_err(|_| internal("Could not hash password."))
+        .unwrap_or_default()
+});
+
+/// Argon2 is CPU- and memory-hard; run it on the blocking pool instead of
+/// stalling the async executor.
+pub(crate) async fn hash_password(password: &str) -> Result<String, ApiError> {
+    let password = password.to_owned();
+    tokio::task::spawn_blocking(move || {
+        Argon2::default()
+            .hash_password(password.as_bytes())
+            .map(|hash| hash.to_string())
+    })
+    .await
+    .map_err(|_| internal("Could not hash password."))?
+    .map_err(|_| internal("Could not hash password."))
 }
 
-fn verify_password(password: &str, stored: &str) -> Result<(), ApiError> {
-    let parsed = PasswordHash::new(stored).map_err(|_| unauthorized())?;
-    Argon2::default()
-        .verify_password(password.as_bytes(), &parsed)
-        .map_err(|_| unauthorized())
+/// Returns whether the password matches. A malformed stored hash simply does
+/// not match; callers decide which error to surface.
+async fn verify_password(password: &str, stored: &str) -> Result<bool, ApiError> {
+    let password = password.to_owned();
+    let stored = stored.to_owned();
+    tokio::task::spawn_blocking(move || {
+        PasswordHash::new(&stored).ok().is_some_and(|parsed| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok()
+        })
+    })
+    .await
+    .map_err(|_| internal("Could not verify the password."))
 }
 
 pub(crate) fn validate_email(email: &str) -> Result<(), ApiError> {
@@ -278,7 +298,7 @@ pub(crate) fn validate_email(email: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn validate_username(username: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_username(username: &str) -> Result<(), ApiError> {
     let length = username.chars().count();
     if !(3..=32).contains(&length)
         || !username
@@ -292,9 +312,13 @@ fn validate_username(username: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn validate_password(password: &str) -> Result<(), ApiError> {
-    if password.chars().count() < 8 {
+pub(crate) fn validate_password(password: &str) -> Result<(), ApiError> {
+    let length = password.chars().count();
+    if length < 8 {
         return Err(bad_request("Password must be at least 8 characters."));
+    }
+    if length > 128 {
+        return Err(bad_request("Password can be at most 128 characters."));
     }
     Ok(())
 }
@@ -305,7 +329,7 @@ fn validate_registration(email: &str, username: &str, password: &str) -> Result<
     validate_password(password)
 }
 
-fn validate_display_name(name: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_display_name(name: &str) -> Result<(), ApiError> {
     if name.chars().count() > 50 {
         return Err(bad_request("Display name can be at most 50 characters."));
     }
@@ -317,18 +341,6 @@ fn validate_display_name(name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Explicit overrides let deployments behind a TLS terminator mark cookies
-/// Secure even when the API itself only sees plain HTTP.
-fn secure_cookie(uri: &Uri) -> bool {
-    match std::env::var("COOKIE_SECURE") {
-        Ok(value) => matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes"
-        ),
-        Err(_) => uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS),
-    }
-}
-
 pub(crate) async fn start_session(
     db: &Db,
     jar: CookieJar,
@@ -336,11 +348,15 @@ pub(crate) async fn start_session(
     ttl: Duration,
     secure: bool,
 ) -> Result<CookieJar, ApiError> {
-    let token = format!(
-        "{:032x}{:032x}",
-        rand::random::<u128>(),
-        rand::random::<u128>()
-    );
+    let token = random_token();
+
+    // Expired rows are never valid, but clearing the user's own history keeps
+    // the table from growing without bound on long-lived deployments.
+    let _ = sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND expires_at <= $2")
+        .bind(user_id)
+        .bind(now())
+        .execute(db)
+        .await;
 
     let expires = now() + ttl.as_secs() as i64;
     sqlx::query(
@@ -543,14 +559,19 @@ pub async fn register(
         ));
     }
 
-    let password_hash = hash_password(&input.password)?;
+    let password_hash = hash_password(&input.password).await?;
     let user_id = create_account(&state.db, &email, &username, &password_hash).await?;
 
     let user = load_user(&state.db, user_id)
         .await
         .map_err(|_| internal("Could not load the new account."))?
         .ok_or_else(|| internal("Could not load the new account."))?;
-    let jar = start_session(&state.db, jar, user_id, SESSION_TTL, secure_cookie(&uri)).await?;
+    let ttl = if input.remember {
+        REMEMBER_TTL
+    } else {
+        SHORT_TTL
+    };
+    let jar = start_session(&state.db, jar, user_id, ttl, secure_cookie(&uri)).await?;
     Ok((jar, Json(AuthResponse { user })))
 }
 
@@ -564,7 +585,10 @@ pub async fn login(
     if email.is_empty() || input.password.is_empty() {
         return Err(bad_request("Email and password are required."));
     }
-    state.login_limit.check(&format!("login:{email}"))?;
+    let limit_key = format!("login:{email}");
+    // Only failed attempts count, so signing in successfully never locks a
+    // user out of their own account.
+    state.login_limit.peek(&limit_key)?;
 
     let record: Option<UserRecord> =
         sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1")
@@ -574,10 +598,17 @@ pub async fn login(
             .map_err(|_| internal("Could not look up the account."))?;
 
     let Some(record) = record else {
-        return Err(unauthorized());
+        // Spend the same hashing time as a real account so the response does
+        // not reveal whether this email is registered.
+        let _ = verify_password(&input.password, &DUMMY_HASH).await;
+        state.login_limit.record(&limit_key);
+        return Err(invalid_credentials());
     };
 
-    verify_password(&input.password, &record.password_hash)?;
+    if !verify_password(&input.password, &record.password_hash).await? {
+        state.login_limit.record(&limit_key);
+        return Err(invalid_credentials());
+    }
 
     let user = load_user(&state.db, record.id)
         .await
@@ -701,10 +732,11 @@ pub async fn change_password(
         .fetch_one(&state.db)
         .await
         .map_err(|_| internal("Could not look up your account."))?;
-    verify_password(&input.current_password, &stored)
-        .map_err(|_| bad_request("Current password is incorrect."))?;
+    if !verify_password(&input.current_password, &stored).await? {
+        return Err(bad_request("Current password is incorrect."));
+    }
 
-    let hash = hash_password(&input.new_password)?;
+    let hash = hash_password(&input.new_password).await?;
     sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
         .bind(hash)
         .bind(user.id)
