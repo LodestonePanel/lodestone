@@ -1,5 +1,4 @@
 import {
-  ArrowRight01Icon,
   Folder01Icon,
   SquareTerminalIcon,
   UsersIcon,
@@ -8,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Brand } from "@/components/brand";
+import { HomeHeroActions } from "@/components/home-hero-actions";
 import { SiteFooter } from "@/components/site-footer";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
@@ -92,16 +92,7 @@ export default function Home() {
               exactly the access they need, all from the same place.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/register" className={buttonVariants({ size: "lg" })}>
-                Create an account
-                <HugeiconsIcon icon={ArrowRight01Icon} data-icon="inline-end" />
-              </Link>
-              <Link
-                href="/login"
-                className={buttonVariants({ size: "lg", variant: "outline" })}
-              >
-                Sign in
-              </Link>
+              <HomeHeroActions />
             </div>
             <p className="mt-5 font-mono text-xs text-muted-foreground">
               Bring your own service definitions. One login, exact access for
