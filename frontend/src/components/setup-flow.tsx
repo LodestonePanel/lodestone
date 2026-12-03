@@ -131,10 +131,6 @@ export function SetupFlow({
   }
 
   function continueFromAvatar() {
-    if (!avatarUploaded) {
-      toast.error("Upload a profile picture to continue.");
-      return;
-    }
     setStep("complete");
   }
 
@@ -153,9 +149,12 @@ export function SetupFlow({
       <section className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6 lg:py-16">
         <div className="w-full max-w-xl">
           <div className="mb-8">
-            <div className="flex items-center gap-4 mb-6">
+            <div className="flex items-start justify-between gap-2 mb-6">
               {steps.map((s, i) => (
-                <div key={s} className="flex items-center gap-2">
+                <div
+                  key={s}
+                  className="flex flex-col items-center gap-1.5 shrink-0"
+                >
                   <div
                     className={cn(
                       "size-6 shrink-0 rounded-full border flex items-center justify-center font-medium text-xs transition-colors",
@@ -175,25 +174,22 @@ export function SetupFlow({
                   {i < steps.length - 1 && (
                     <span
                       className={cn(
-                        "h-px w-6 shrink-0 flex-1 max-w-12",
+                        "h-px w-4 shrink-0",
                         currentIndex > i ? "bg-primary" : "bg-muted/30",
                       )}
                     />
                   )}
+                  <span
+                    className={cn(
+                      "text-[0.65rem] leading-none text-center",
+                      currentIndex === i
+                        ? "text-foreground font-medium"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {stepLabels[s]}
+                  </span>
                 </div>
-              ))}
-            </div>
-            <div className="flex text-xs text-muted-foreground sm:justify-between">
-              {steps.map((s) => (
-                <span
-                  key={s}
-                  className={cn(
-                    "flex-1 text-center",
-                    steps.length > 2 ? "px-2" : undefined,
-                  )}
-                >
-                  {stepLabels[s]}
-                </span>
               ))}
             </div>
           </div>
@@ -400,15 +396,11 @@ export function SetupFlow({
                 />
                 <p className="mt-4 text-xs text-muted-foreground">
                   {avatarUploaded
-                    ? "Picture saved. You're ready to continue."
-                    : "Upload a picture to continue."}
+                    ? "Picture saved."
+                    : "Skip if you'd rather add one later in settings."}
                 </p>
               </div>
-              <Button
-                onClick={continueFromAvatar}
-                disabled={!avatarUploaded}
-                className="h-11 w-full"
-              >
+              <Button onClick={continueFromAvatar} className="h-11 w-full">
                 Continue
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
