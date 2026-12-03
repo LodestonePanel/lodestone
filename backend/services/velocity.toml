@@ -1,0 +1,17 @@
+# Service definition ("egg"). The file name is the service key.
+name = "Velocity Proxy"
+description = "Velocity is the modern, high-performance proxy. Designed with performance and stability in mind, it’s a full alternative to Waterfall (and BungeeCord) with its own plugin ecosystem."
+
+# Where to download the server JAR. Versions are chosen when creating a server.
+jar_api = "https://mcutils.com/api/server-jars"
+
+# Platform key used by the JAR API, e.g. paper, purpur, velocity, fabric.
+software = "velocity"
+
+[resources]
+memory_mb = 2048
+cpu_cores = 2
+pids_limit = 512
+
+[env]
+
