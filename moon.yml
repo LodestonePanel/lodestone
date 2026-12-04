@@ -3,10 +3,11 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 tasks:
   garage:
     description: 'Start the local Garage S3 service (waits for readiness)'
-    command: 'bash scripts/start-garage.sh'
+    command: 'node scripts/start-garage.mjs'
     inputs:
-      - 'scripts/start-garage.sh'
+      - 'scripts/start-garage.mjs'
       - 'deploy/garage/**/*'
+      - 'moon.yml'
     options:
       cache: false
       runInCI: false

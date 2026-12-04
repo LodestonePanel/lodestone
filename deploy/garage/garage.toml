@@ -1,4 +1,4 @@
-# Template for the local Garage instance. `scripts/start-garage.sh` renders it
+# Template for the local Garage instance. `scripts/start-garage.mjs` renders it
 # to generated.toml with random secrets; no usable secret is committed here.
 metadata_dir = "/var/lib/garage/meta"
 data_dir = "/var/lib/garage/data"
