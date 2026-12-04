@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useFontPreferences } from "@/components/font-preferences";
 import { useServerLive } from "@/components/server-live";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,14 +40,7 @@ const ESCAPE = String.fromCharCode(27);
 type Connection = "connecting" | "open" | "closed";
 type Span = { text: string; style?: React.CSSProperties };
 type Line = Span[];
-
-type AnsiState = {
-  fg?: string;
-  bg?: string;
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
-};
+type LogLevel = "error" | "warn" | "success" | "info";
 
 const ANSI_FOREGROUNDS = Array.from(
   { length: 16 },
@@ -56,6 +50,51 @@ const ANSI_BACKGROUNDS = Array.from(
   { length: 16 },
   (_, index) => `var(--ansi-bg-${index})`,
 );
+
+type AnsiState = {
+  fg?: string;
+  bg?: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+};
+
+/**
+ * Semantic console colors, picked from the ANSI palette so they follow the
+ * light/dark theme: error = red, warn = yellow/orange, success = green,
+ * info = gray.
+ */
+const LOG_LEVEL_COLORS: Record<LogLevel, string> = {
+  error: "31",
+  warn: "33",
+  success: "32",
+  info: "37",
+};
+
+const ERROR_LINE_PATTERN =
+  /error|exception|fatal|critical|caused by|traceback|at \S+\(/i;
+const WARNING_LINE_PATTERN = /warn|deprecat/i;
+const SUCCESS_LINE_PATTERN = /build successful|done \(|done!|done loading|✔|✓/i;
+
+/** Guess the severity of a raw console line; anything else is informational. */
+function detectLogLevel(line: string): LogLevel {
+  if (ERROR_LINE_PATTERN.test(line)) return "error";
+  if (WARNING_LINE_PATTERN.test(line)) return "warn";
+  if (SUCCESS_LINE_PATTERN.test(line)) return "success";
+  return "info";
+}
+
+/**
+ * Plain server lines have no styling left after the backend stripped the
+ * original escape codes, so tag them with a semantic severity color. Lines
+ * that already carry their own escape sequence (system notes, command echoes,
+ * previously colored errors) are left untouched.
+ */
+function applyLogColor(line: string): string {
+  if (line.includes(ESCAPE)) return line;
+  const code = LOG_LEVEL_COLORS[detectLogLevel(line)];
+  return `\x1b[${code}m${line}`;
+}
 
 function applyCode(state: AnsiState, code: number): AnsiState {
   if (code === 0) return { bold: false, italic: false, underline: false };
@@ -177,6 +216,7 @@ function linkify(text: string): ReactNode {
 
 export function ServerConsole({ serverId }: { serverId: number }) {
   const { revision, refresh, containerState, power, pending } = useServerLive();
+  const { consoleFont } = useFontPreferences();
   // A provisioned server can still have a stopped container. The console can
   // only follow logs and run commands while that container is actually up.
   const offline =
@@ -209,7 +249,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
   const append = useCallback((text: string) => {
     const parsed = text.split(/\r?\n/).map((value) => ({
       id: nextLineId.current++,
-      spans: parseAnsi(value),
+      spans: parseAnsi(applyLogColor(value)),
     }));
     setLines((previous) => [...previous, ...parsed].slice(-MAX_LINES));
     if (!followOutput.current) setUnseen((count) => count + parsed.length);
@@ -433,89 +473,76 @@ export function ServerConsole({ serverId }: { serverId: number }) {
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-2">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2">
-            <span
-              className={cn(
-                "size-2 rounded-full",
-                canSend
-                  ? "bg-emerald-500"
-                  : connection === "closed" || status === "failed"
-                    ? "bg-destructive"
-                    : "animate-pulse bg-amber-500 motion-reduce:animate-none",
-              )}
-            />
-            <span className="font-mono text-sm font-medium">console</span>
-            <span className="text-xs text-muted-foreground">
-              {offline
-                ? "server offline"
-                : canSend
-                  ? "connected"
-                  : connection === "closed"
-                    ? "disconnected"
-                    : status === "provisioning"
-                      ? "creating server"
-                      : "connecting"}
-            </span>
-          </div>
-          <div className="ml-4 flex items-center gap-1 border-l pl-3">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    onClick={clearTerminal}
-                    aria-label="Clear terminal"
-                    disabled={lines.length === 0}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={XIcon} className="size-4" />
-              </TooltipTrigger>
-              <TooltipContent>Clear</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    onClick={copySelection}
-                    aria-label="Copy selection"
-                  />
-                }
-              >
-                <HugeiconsIcon icon={CopyIcon} className="size-4" />
-              </TooltipTrigger>
-              <TooltipContent>Copy selection</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    onClick={() => setSearchActive((value) => !value)}
-                    aria-label={searchActive ? "Close search" : "Search"}
-                  />
-                }
-              >
-                <HugeiconsIcon
-                  icon={ChevronRightIcon}
-                  className={cn("size-4", searchActive && "rotate-90")}
+          <span
+            className={cn(
+              "size-2 rounded-full",
+              canSend
+                ? "bg-emerald-500"
+                : connection === "closed" || status === "failed"
+                  ? "bg-destructive"
+                  : "animate-pulse bg-amber-500 motion-reduce:animate-none",
+            )}
+          />
+          <span className="font-mono text-sm font-medium">console</span>
+        </div>
+        <div className="flex items-center gap-1 border-l pl-3">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  onClick={clearTerminal}
+                  aria-label="Clear terminal"
+                  disabled={lines.length === 0}
                 />
-              </TooltipTrigger>
-              <TooltipContent>
-                {searchActive ? "Close search" : "Search (Ctrl+F)"}
-              </TooltipContent>
-            </Tooltip>
-          </div>
+              }
+            >
+              <HugeiconsIcon icon={XIcon} className="size-4" />
+            </TooltipTrigger>
+            <TooltipContent>Clear</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  onClick={copySelection}
+                  aria-label="Copy selection"
+                />
+              }
+            >
+              <HugeiconsIcon icon={CopyIcon} className="size-4" />
+            </TooltipTrigger>
+            <TooltipContent>Copy selection</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  onClick={() => setSearchActive((value) => !value)}
+                  aria-label={searchActive ? "Close search" : "Search"}
+                />
+              }
+            >
+              <HugeiconsIcon
+                icon={ChevronRightIcon}
+                className={cn("size-4", searchActive && "rotate-90")}
+              />
+            </TooltipTrigger>
+            <TooltipContent>
+              {searchActive ? "Close search" : "Search (Ctrl+F)"}
+            </TooltipContent>
+          </Tooltip>
         </div>
         {offline ? (
           <Button
@@ -567,6 +594,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
           role="log"
           aria-label="Server console output"
           aria-live="polite"
+          style={{ fontFamily: consoleFont }}
           className="terminal-scroll min-h-0 flex-1 overflow-auto bg-background px-3 py-2 font-mono text-[13px] leading-[1.6]"
           onScroll={(event) => {
             // Only a scroll *up* away from the bottom pauses following. New
@@ -665,6 +693,7 @@ export function ServerConsole({ serverId }: { serverId: number }) {
                 ? "Type a command, e.g. list…"
                 : "Console not available yet"
           }
+          style={{ fontFamily: consoleFont }}
           className="border-none bg-transparent px-1 font-mono text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
         <Button

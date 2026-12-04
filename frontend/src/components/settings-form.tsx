@@ -3,7 +3,10 @@
 import {
   KeyRoundIcon,
   LoaderCircleIcon,
+  LogOutIcon,
+  PaletteIcon,
   ShieldCheckIcon,
+  TrashIcon,
   TriangleAlertIcon,
   UserRoundIcon,
 } from "@hugeicons/core-free-icons";
@@ -13,10 +16,31 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { AvatarPicker } from "@/components/avatar-picker";
+import {
+  FONT_OPTIONS,
+  isFontId,
+  useFontPreferences,
+} from "@/components/font-preferences";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { errorMessage } from "@/lib/files";
 import type { AuthResponse, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -53,8 +77,21 @@ function Unsaved({ visible }: { visible: boolean }) {
 }
 
 /** Account settings: identity rail, then profile and security as one sheet. */
-export function SettingsForm({ user }: { user: User }) {
+export function SettingsForm({
+  user,
+  serverCount,
+}: {
+  user: User;
+  serverCount: number;
+}) {
   const router = useRouter();
+  const { editorFontId, consoleFontId, setEditorFontId, setConsoleFontId } =
+    useFontPreferences();
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmServers, setConfirmServers] = useState(false);
+  const [confirmIrreversible, setConfirmIrreversible] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [username, setUsername] = useState(user.username);
   const [email, setEmail] = useState(user.email);
   const [displayName, setDisplayName] = useState(user.display_name);
@@ -139,6 +176,43 @@ export function SettingsForm({ user }: { user: User }) {
     }
   }
 
+  async function signOut() {
+    await fetch("/v0/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
+
+  async function deleteAccount() {
+    setDeleting(true);
+    setAccountError(null);
+    try {
+      const response = await fetch("/v0/auth/account", { method: "DELETE" });
+      if (!response.ok) {
+        throw new Error(
+          await errorMessage(response, "Could not delete your account."),
+        );
+      }
+      setDeleteOpen(false);
+      router.push("/login");
+      router.refresh();
+    } catch (cause) {
+      setAccountError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not delete your account.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const fontItems = FONT_OPTIONS.map((option) => ({
+    value: option.id,
+    label: option.label,
+  }));
+  const canDelete =
+    confirmIrreversible && (serverCount === 0 || confirmServers);
+
   const display = user.display_name || user.username;
   const avatarSrc = user.avatar_key
     ? `/v0/avatars/users/${user.id}`
@@ -192,6 +266,20 @@ export function SettingsForm({ user }: { user: User }) {
           >
             <HugeiconsIcon icon={KeyRoundIcon} className="size-4" />
             Security
+          </Link>
+          <Link
+            href="#appearance"
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <HugeiconsIcon icon={PaletteIcon} className="size-4" />
+            Appearance
+          </Link>
+          <Link
+            href="#account"
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <HugeiconsIcon icon={TrashIcon} className="size-4" />
+            Account
           </Link>
         </nav>
         <p className="mt-5 hidden px-3 text-xs leading-5 text-muted-foreground lg:block">
@@ -398,7 +486,194 @@ export function SettingsForm({ user }: { user: User }) {
             </div>
           </form>
         </section>
+
+        <section
+          id="appearance"
+          aria-labelledby="appearance-heading"
+          className="scroll-mt-20 overflow-hidden rounded-xl border bg-card shadow-xs"
+        >
+          <header className="border-b px-5 py-4 sm:px-6">
+            <h2
+              id="appearance-heading"
+              className="text-lg font-medium tracking-[-0.02em]"
+            >
+              Appearance
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choose the fonts used by the file editor and the live console.
+              These apply to this browser.
+            </p>
+          </header>
+          <div className="grid gap-5 px-5 py-5 sm:grid-cols-2 sm:px-6">
+            <div className="grid gap-2">
+              <Label htmlFor="editor-font">Editor font</Label>
+              <Select
+                items={fontItems}
+                value={editorFontId}
+                onValueChange={(value) => {
+                  if (isFontId(value)) setEditorFontId(value);
+                }}
+              >
+                <SelectTrigger id="editor-font" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {fontItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs leading-5 text-muted-foreground">
+                Used by the Monaco file editor and diffs.
+              </p>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="console-font">Console font</Label>
+              <Select
+                items={fontItems}
+                value={consoleFontId}
+                onValueChange={(value) => {
+                  if (isFontId(value)) setConsoleFontId(value);
+                }}
+              >
+                <SelectTrigger id="console-font" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {fontItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs leading-5 text-muted-foreground">
+                Used by console output and the command line.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section
+          id="account"
+          aria-labelledby="account-heading"
+          className="scroll-mt-20 overflow-hidden rounded-xl border border-destructive/30 bg-card shadow-xs"
+        >
+          <header className="border-b px-5 py-4 sm:px-6">
+            <h2
+              id="account-heading"
+              className="text-lg font-medium tracking-[-0.02em]"
+            >
+              Account
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Sign out here or permanently remove your account.
+            </p>
+          </header>
+          <div className="grid gap-4 px-5 py-5 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Sign out</p>
+                <p className="text-xs text-muted-foreground">
+                  End this session and return to the sign-in page.
+                </p>
+              </div>
+              <Button variant="outline" onClick={signOut}>
+                <HugeiconsIcon icon={LogOutIcon} data-icon="inline-start" />
+                Sign out
+              </Button>
+            </div>
+            <div className="h-px bg-border/70" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-destructive">
+                  Delete account
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {serverCount === 0
+                    ? "You do not own any servers."
+                    : `This deletes your ${serverCount} server${serverCount === 1 ? "" : "s"} and all their data.`}
+                </p>
+              </div>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setConfirmServers(false);
+                  setConfirmIrreversible(false);
+                  setAccountError(null);
+                  setDeleteOpen(true);
+                }}
+              >
+                <HugeiconsIcon icon={TrashIcon} data-icon="inline-start" />
+                Delete account
+              </Button>
+            </div>
+            {accountError && !deleteOpen && <Alert>{accountError}</Alert>}
+          </div>
+        </section>
       </div>
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete your account?</DialogTitle>
+            <DialogDescription>
+              This permanently removes your account and everything tied to it.
+              Confirm both statements to continue.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            {serverCount > 0 && (
+              <Label className="items-start gap-3 rounded-lg border px-3 py-2.5 font-normal leading-snug">
+                <Checkbox
+                  checked={confirmServers}
+                  onCheckedChange={(checked) =>
+                    setConfirmServers(checked === true)
+                  }
+                  className="mt-0.5"
+                />
+                <span>
+                  I understand that all my servers will be deleted
+                  {serverCount > 0 ? ` (${serverCount})` : ""}, including their
+                  files and worlds.
+                </span>
+              </Label>
+            )}
+            <Label className="items-start gap-3 rounded-lg border px-3 py-2.5 font-normal leading-snug">
+              <Checkbox
+                checked={confirmIrreversible}
+                onCheckedChange={(checked) =>
+                  setConfirmIrreversible(checked === true)
+                }
+                className="mt-0.5"
+              />
+              <span>I understand that this action cannot be undone.</span>
+            </Label>
+            {accountError && <Alert>{accountError}</Alert>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!canDelete || deleting}
+              onClick={deleteAccount}
+            >
+              {deleting && (
+                <HugeiconsIcon
+                  icon={LoaderCircleIcon}
+                  className="animate-spin"
+                  data-icon="inline-start"
+                />
+              )}
+              Delete account
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

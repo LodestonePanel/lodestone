@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { SettingsForm } from "@/components/settings-form";
 import { Skeleton } from "@/components/ui/skeleton";
+import { apiGet } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
+import type { ServersResponse } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -36,7 +38,12 @@ function SettingsSkeleton() {
 }
 
 async function Settings() {
-  const user = await getCurrentUser();
+  const [user, servers] = await Promise.all([
+    getCurrentUser(),
+    apiGet<ServersResponse>("/v0/servers"),
+  ]);
   if (!user) redirect("/login");
-  return <SettingsForm user={user} />;
+  return (
+    <SettingsForm user={user} serverCount={servers?.servers.length ?? 0} />
+  );
 }

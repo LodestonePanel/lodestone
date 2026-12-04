@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useFontPreferences } from "@/components/font-preferences";
 import { monaco } from "@/lib/monaco";
 import {
   defineEditorThemes,
@@ -187,6 +188,7 @@ export function CodeEditor(props: CodeEditorProps) {
     markers,
     reveal,
   } = props;
+  const { editorFont } = useFontPreferences();
 
   const editorRef = useRef<EditorInstance | null>(null);
   const hiddenRef = useRef(hidden);
@@ -402,11 +404,10 @@ export function CodeEditor(props: CodeEditorProps) {
       padding: { top: 8, bottom: 8 },
       readOnly,
       tabSize: 2,
-      fontFamily:
-        "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+      fontFamily: editorFont,
       ariaLabel: `Contents of ${path.split("/").pop() ?? path}`,
     }),
-    [readOnly, path],
+    [readOnly, path, editorFont],
   );
 
   return (
@@ -442,6 +443,7 @@ export function CodeDiff({
   original: string;
   modified: string;
 }) {
+  const { editorFont } = useFontPreferences();
   const [theme, setTheme] = useState<string>(EDITOR_THEMES.light);
   useEffect(() => {
     const root = document.documentElement;
@@ -474,8 +476,7 @@ export function CodeDiff({
         lineHeight: 21,
         scrollBeyondLastLine: false,
         automaticLayout: true,
-        fontFamily:
-          "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+        fontFamily: editorFont,
       }}
     />
   );

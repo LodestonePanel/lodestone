@@ -96,6 +96,7 @@ async fn main() {
         .route("/v0/auth/logout", post(auth::logout))
         .route("/v0/auth/me", get(auth::me).patch(auth::update_profile))
         .route("/v0/auth/password", post(auth::change_password))
+        .route("/v0/auth/account", delete(auth::delete_account))
         .route(
             "/v0/me/avatar",
             post(avatars::upload_me).delete(avatars::remove_me),

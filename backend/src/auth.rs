@@ -263,7 +263,7 @@ pub(crate) async fn hash_password(password: &str) -> Result<String, ApiError> {
 
 /// Returns whether the password matches. A malformed stored hash simply does
 /// not match; callers decide which error to surface.
-async fn verify_password(password: &str, stored: &str) -> Result<bool, ApiError> {
+pub(crate) async fn verify_password(password: &str, stored: &str) -> Result<bool, ApiError> {
     let password = password.to_owned();
     let stored = stored.to_owned();
     tokio::task::spawn_blocking(move || {
@@ -756,6 +756,109 @@ pub async fn change_password(
         .await;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /v0/auth/account` — close this account, including its services.
+///
+/// Self-service counterpart to `admin::delete_user`: the user decides, so all
+/// servers they own are removed with their containers and volumes. The last
+/// administrator is protected, and records that merely name the account are
+/// handed to another user (or removed) so foreign keys stay valid.
+pub async fn delete_account(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<(CookieJar, StatusCode), ApiError> {
+    let user = current_user(&state.db, &jar).await?;
+    let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role_id = $1")
+        .bind(roles::ADMIN_ROLE_ID)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| internal("Could not check administrator accounts."))?;
+    if user.role_id == roles::ADMIN_ROLE_ID && admins <= 1 {
+        return Err(bad_request(
+            "The last administrator cannot delete their account.",
+        ));
+    }
+
+    let owned: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, container_name FROM servers WHERE owner_id = $1")
+            .bind(user.id)
+            .fetch_all(&state.db)
+            .await
+            .map_err(|_| internal("Could not list your servers."))?;
+    for (id, container) in owned {
+        if let Err(error) = state.runtime.remove_service(&container).await {
+            eprintln!("Failed to remove container for server {id}: {error}");
+        }
+    }
+
+    let failed = || internal("Could not delete your account.");
+    let mut tx = state.db.begin().await.map_err(|_| failed())?;
+    // The owned servers are gone; other rows still reference this account in
+    // non-cascading columns. Hand them to another account when one exists.
+    let replacement: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE id <> $1 ORDER BY (role_id = $2) DESC, id LIMIT 1",
+    )
+    .bind(user.id)
+    .bind(roles::ADMIN_ROLE_ID)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| failed())?;
+    if let Some(replacement) = replacement {
+        for statement in [
+            "UPDATE servers SET created_by = $1 WHERE created_by = $2",
+            "UPDATE server_subusers SET added_by = $1 WHERE added_by = $2",
+            "UPDATE collections SET created_by = $1 WHERE created_by = $2",
+        ] {
+            sqlx::query(statement)
+                .bind(replacement)
+                .bind(user.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| failed())?;
+        }
+    } else {
+        for statement in [
+            "DELETE FROM server_subusers WHERE added_by = $1",
+            "DELETE FROM collections WHERE created_by = $1",
+        ] {
+            sqlx::query(statement)
+                .bind(user.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| failed())?;
+        }
+    }
+    sqlx::query("DELETE FROM server_activity WHERE actor_id = $1")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| failed())?;
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| failed())?;
+    tx.commit().await.map_err(|_| failed())?;
+
+    if !user.avatar_key.is_empty()
+        && let Err(error) = state.storage.delete(&user.avatar_key).await
+    {
+        eprintln!("Could not delete avatar {}: {error}", user.avatar_key);
+    }
+
+    let removal = |name: &'static str| {
+        Cookie::build((name, ""))
+            .path("/")
+            .http_only(true)
+            .same_site(SameSite::Lax)
+            .max_age(CookieDuration::ZERO)
+            .build()
+    };
+    let jar = jar
+        .remove(removal(SESSION_COOKIE))
+        .remove(removal(LEGACY_SESSION_COOKIE));
+    Ok((jar, StatusCode::NO_CONTENT))
 }
 
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> (CookieJar, StatusCode) {

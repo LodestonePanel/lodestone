@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { FontPreferencesProvider } from "@/components/font-preferences";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -48,8 +49,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Skip to content
         </a>
         <ThemeProvider>
-          <TooltipProvider>{children}</TooltipProvider>
-          <Toaster position="bottom-right" />
+          <FontPreferencesProvider>
+            <TooltipProvider>{children}</TooltipProvider>
+            <Toaster position="bottom-right" />
+          </FontPreferencesProvider>
         </ThemeProvider>
       </body>
     </html>
