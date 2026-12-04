@@ -15,6 +15,7 @@ type UsagePoint = {
   cpuPeak: number;
   memoryBytes: number;
   memoryLimitBytes: number;
+  diskBytes: number;
 };
 
 type UsageHistory = {
@@ -54,7 +55,7 @@ function formatTime(t: number) {
   });
 }
 
-/** CPU and memory over the last hour or day, from the panel's samples. */
+/** CPU, memory and disk over the last hour or day, from the panel's samples. */
 export function ServerUsage({
   serverId,
   memoryLimitMb,
@@ -154,6 +155,7 @@ export function ServerUsage({
         <div className="grid gap-5">
           <Skeleton className="h-64 w-full rounded-xl" />
           <Skeleton className="h-64 w-full rounded-xl" />
+          <Skeleton className="h-64 w-full rounded-xl" />
         </div>
       ) : history.points.length === 0 ? (
         <div className="rounded-xl border border-dashed px-6 py-14 text-center text-sm text-muted-foreground">
@@ -204,6 +206,19 @@ export function ServerUsage({
             seriesClass="[--series:#00b894] dark:[--series:#00a888]"
             unit={1024 * 1024}
           />
+          {history.points.some((point) => point.diskBytes > 0) && (
+            <UsageChart
+              title="Disk"
+              description="Size of the server's data volume."
+              headline={recent ? formatBytes(recent.diskBytes) : "Not running"}
+              history={history}
+              range={range}
+              value={(point) => point.diskBytes}
+              format={formatBytes}
+              seriesClass="[--series:#b45309] dark:[--series:#f59e0b]"
+              unit={1024 * 1024}
+            />
+          )}
         </>
       )}
     </div>

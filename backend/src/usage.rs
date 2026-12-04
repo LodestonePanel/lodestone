@@ -1,9 +1,11 @@
-//! CPU and memory history of each server, for the Usage graphs.
+//! CPU, memory and disk history of each server, for the Usage graphs.
 //!
 //! A background task samples every running server every
 //! [`SAMPLE_INTERVAL`] with one `stats --no-stream` call and keeps a day of
-//! samples. `GET /v0/servers/{id}/usage?range=1h|24h` returns them, averaged
-//! into fixed buckets so a day stays a few hundred points.
+//! samples. Disk usage of each server's data volume comes from one
+//! `system df` call per round. `GET /v0/servers/{id}/usage?range=1h|24h`
+//! returns the samples, averaged into fixed buckets so a day stays a few
+//! hundred points.
 
 use std::{collections::BTreeMap, time::Duration};
 
@@ -76,6 +78,8 @@ async fn sample(state: &AppState) -> Result<(), sqlx::Error> {
     if stats.is_empty() {
         return Ok(());
     }
+    // One call for every volume, instead of one `du` per server.
+    let sizes = state.runtime.volume_sizes().await;
     // Align samples to the interval so every server shares timestamps.
     let step = SAMPLE_INTERVAL.as_secs() as i64;
     let now = unix_now() / step * step;
@@ -85,10 +89,14 @@ async fn sample(state: &AppState) -> Result<(), sqlx::Error> {
         let Some(usage) = stats.get(container) else {
             continue;
         };
+        let disk = sizes
+            .get(&format!("{container}-data"))
+            .copied()
+            .unwrap_or(0);
         let inserted = sqlx::query(
             "INSERT INTO server_usage
-                 (server_id, sampled_at, cpu_percent, memory_bytes, memory_limit_bytes)
-             VALUES ($1, $2, $3, $4, $5)
+                 (server_id, sampled_at, cpu_percent, memory_bytes, memory_limit_bytes, disk_bytes)
+             VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (server_id, sampled_at) DO NOTHING",
         )
         .bind(id)
@@ -96,6 +104,7 @@ async fn sample(state: &AppState) -> Result<(), sqlx::Error> {
         .bind(usage.cpu_percent)
         .bind(i64::try_from(usage.memory_bytes).unwrap_or(i64::MAX))
         .bind(i64::try_from(usage.memory_limit_bytes).unwrap_or(i64::MAX))
+        .bind(i64::try_from(disk).unwrap_or(i64::MAX))
         .execute(&state.db)
         .await;
         if let Err(error) = inserted {
@@ -147,6 +156,8 @@ pub struct UsagePoint {
     pub cpu_peak: f64,
     pub memory_bytes: u64,
     pub memory_limit_bytes: u64,
+    /// Size of the server's data volume, averaged over the bucket.
+    pub disk_bytes: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -160,26 +171,28 @@ pub struct UsageHistory {
     points: Vec<UsagePoint>,
 }
 
-/// Average raw samples `(t, cpu, memory, limit)` into buckets of `width`.
-pub fn bucket_samples(samples: &[(i64, f64, i64, i64)], width: i64) -> Vec<UsagePoint> {
-    let mut buckets: BTreeMap<i64, (f64, f64, i128, i64, u32)> = BTreeMap::new();
-    for &(t, cpu, memory, limit) in samples {
+/// Average raw samples `(t, cpu, memory, limit, disk)` into buckets of `width`.
+pub fn bucket_samples(samples: &[(i64, f64, i64, i64, i64)], width: i64) -> Vec<UsagePoint> {
+    let mut buckets: BTreeMap<i64, (f64, f64, i128, i64, i128, u32)> = BTreeMap::new();
+    for &(t, cpu, memory, limit, disk) in samples {
         let start = t.div_euclid(width) * width;
-        let entry = buckets.entry(start).or_insert((0.0, 0.0, 0, 0, 0));
+        let entry = buckets.entry(start).or_insert((0.0, 0.0, 0, 0, 0, 0));
         entry.0 += cpu;
         entry.1 = entry.1.max(cpu);
         entry.2 += i128::from(memory);
         entry.3 = entry.3.max(limit);
-        entry.4 += 1;
+        entry.4 += i128::from(disk);
+        entry.5 += 1;
     }
     buckets
         .into_iter()
-        .map(|(t, (cpu, peak, memory, limit, count))| UsagePoint {
+        .map(|(t, (cpu, peak, memory, limit, disk, count))| UsagePoint {
             t,
             cpu_percent: cpu / f64::from(count),
             cpu_peak: peak,
             memory_bytes: u64::try_from(memory / i128::from(count)).unwrap_or(0),
             memory_limit_bytes: u64::try_from(limit).unwrap_or(0),
+            disk_bytes: u64::try_from(disk / i128::from(count)).unwrap_or(0),
         })
         .collect()
 }
@@ -197,8 +210,8 @@ pub async fn history(
 
     let to = unix_now();
     let from = to - query.range.seconds();
-    let samples: Vec<(i64, f64, i64, i64)> = sqlx::query_as(
-        "SELECT sampled_at, cpu_percent, memory_bytes, memory_limit_bytes
+    let samples: Vec<(i64, f64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT sampled_at, cpu_percent, memory_bytes, memory_limit_bytes, disk_bytes
            FROM server_usage
           WHERE server_id = $1 AND sampled_at >= $2
           ORDER BY sampled_at",
@@ -224,9 +237,9 @@ mod tests {
     #[test]
     fn buckets_average_and_keep_peaks() {
         let samples = [
-            (0, 10.0, 100, 1000),
-            (30, 30.0, 300, 1000),
-            (300, 50.0, 500, 2000),
+            (0, 10.0, 100, 1000, 1_000),
+            (30, 30.0, 300, 1000, 3_000),
+            (300, 50.0, 500, 2000, 5_000),
         ];
         let points = bucket_samples(&samples, 300);
         assert_eq!(points.len(), 2);
@@ -234,8 +247,10 @@ mod tests {
         assert!((points[0].cpu_percent - 20.0).abs() < 1e-9);
         assert!((points[0].cpu_peak - 30.0).abs() < 1e-9);
         assert_eq!(points[0].memory_bytes, 200);
+        assert_eq!(points[0].disk_bytes, 2_000);
         assert_eq!(points[1].t, 300);
         assert_eq!(points[1].memory_limit_bytes, 2000);
+        assert_eq!(points[1].disk_bytes, 5_000);
         assert!(bucket_samples(&[], 30).is_empty());
     }
 

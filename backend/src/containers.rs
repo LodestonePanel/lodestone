@@ -2,8 +2,10 @@
 //!
 //! Every call passes arguments directly to the binary (never through a shell), so
 //! user-provided values such as the server name cannot inject extra arguments.
-//! The binary is configurable via `CONTAINER_RUNTIME` (default `podman`); the
-//! Docker CLI is argument-compatible for everything used here.
+//! The binary is configurable via `CONTAINER_RUNTIME`; otherwise the first
+//! available of `podman` and `docker` is used, so a fresh install works on
+//! Windows and Linux with either CLI. The Docker CLI is argument-compatible
+//! for everything used here.
 
 use std::{
     collections::HashMap,
@@ -296,6 +298,30 @@ impl LimitArgs {
     }
 }
 
+/// Use the explicitly configured runtime, or whichever CLI is actually
+/// installed. Without this, a Docker-only machine tries to spawn `podman` and
+/// every file/container operation fails with "program not found".
+fn container_binary() -> String {
+    if let Ok(configured) = std::env::var("CONTAINER_RUNTIME")
+        && !configured.trim().is_empty()
+    {
+        return configured;
+    }
+    for candidate in ["podman", "docker"] {
+        let available = std::process::Command::new(candidate)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if available {
+            return candidate.to_string();
+        }
+    }
+    // Keep a meaningful error message when neither CLI is installed.
+    "podman".to_string()
+}
+
 impl Runtime {
     pub fn from_env() -> Self {
         let env = |key: &str, default: &str| {
@@ -306,7 +332,7 @@ impl Runtime {
         };
 
         Self {
-            binary: env("CONTAINER_RUNTIME", "podman"),
+            binary: container_binary(),
             image: env("MC_IMAGE", DEFAULT_IMAGE),
             file_image: env("MC_FILE_IMAGE", &env("MC_IMAGE", DEFAULT_IMAGE)),
             sftp_image: env("SFTP_IMAGE", DEFAULT_SFTP_IMAGE),
@@ -912,6 +938,38 @@ impl Runtime {
             return HashMap::new();
         };
         output.lines().filter_map(parse_stats_line).collect()
+    }
+
+    /// Disk usage of every volume, keyed by volume name, from one
+    /// `system df` call. Empty when the runtime cannot report it.
+    pub async fn volume_sizes(&self) -> HashMap<String, u64> {
+        #[derive(serde::Deserialize)]
+        struct Report {
+            #[serde(rename = "Volumes", default)]
+            volumes: Vec<Volume>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Volume {
+            #[serde(rename = "Name")]
+            name: String,
+            #[serde(rename = "Size", default)]
+            size: String,
+        }
+
+        let Ok(output) = self
+            .run_checked(&["system", "df", "-v", "--format", "{{json .}}"])
+            .await
+        else {
+            return HashMap::new();
+        };
+        let Ok(report) = serde_json::from_str::<Report>(output.trim()) else {
+            return HashMap::new();
+        };
+        report
+            .volumes
+            .into_iter()
+            .filter_map(|volume| parse_size(&volume.size).map(|size| (volume.name, size)))
+            .collect()
     }
 
     /// Start, stop or restart a container. Stopping sends SIGTERM so the server
