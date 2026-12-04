@@ -1,4 +1,4 @@
-# Lint, type-check, test and build the API and the web app on every push to
+# Lint, type-check, test and build the Rust workspace and the web app on every push to
 # main and every pull request. Mirrors the moon tasks in backend/moon.yml,
 # frontend/moon.yml and packages/editor/moon.yml.
 name: CI
@@ -23,12 +23,9 @@ env:
 
 jobs:
   backend:
-    name: Backend (Rust)
+    name: Backend (Rust workspace)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@v4
 
@@ -37,19 +34,18 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      # The Cargo workspace at the repository root holds backend/ and crates/.
       - name: Cache cargo registry and build
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend
 
       - name: Check formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
 
       - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --workspace --locked
 
   frontend:
     name: Frontend (Next.js)
