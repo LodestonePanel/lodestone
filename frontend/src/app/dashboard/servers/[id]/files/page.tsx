@@ -9,7 +9,13 @@ export default function ServerFilesPage({
   params,
 }: PageProps<"/dashboard/servers/[id]/files">) {
   return (
-    <Suspense fallback={<Skeleton className="h-[32rem] w-full rounded-xl" />}>
+    <Suspense
+      fallback={
+        <div className="h-full p-4 sm:p-6">
+          <Skeleton className="h-full min-h-[32rem] w-full rounded-xl" />
+        </div>
+      }
+    >
       <Files params={params} />
     </Suspense>
   );
@@ -22,7 +28,7 @@ async function Files({
 }) {
   const { id } = await params;
   return (
-    <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
+    <div className="h-full min-h-0">
       <FileManager serverId={Number(id)} />
     </div>
   );

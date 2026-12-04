@@ -303,7 +303,7 @@ export function FileManager({ serverId }: { serverId: number }) {
     }
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
+  function handleDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
@@ -327,7 +327,7 @@ export function FileManager({ serverId }: { serverId: number }) {
     startUpload(files);
   }
 
-  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+  function handleDragEnter(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) {
       return;
     }
@@ -410,7 +410,7 @@ export function FileManager({ serverId }: { serverId: number }) {
   return (
     <section
       aria-label="Server files"
-      className="flex flex-col h-full"
+      className="relative flex h-full flex-col"
     >
       {/* Header */}
       <header className="flex flex-col gap-3 border-b bg-background/50 px-4 sm:px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -511,15 +511,17 @@ export function FileManager({ serverId }: { serverId: number }) {
                 <HugeiconsIcon icon={FolderPlusIcon} />
                 Folder
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => setNameDialog({ kind: "file" })}
-              >
+              <DropdownMenuItem onClick={() => setNameDialog({ kind: "file" })}>
                 <HugeiconsIcon icon={FilePlusIcon} />
                 Text file
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button disabled={!ready} onClick={() => setUploadOpen(true)}>
+          <Button
+            size="sm"
+            disabled={!ready}
+            onClick={() => setUploadOpen(true)}
+          >
             <HugeiconsIcon icon={Upload01Icon} data-icon="inline-start" />
             Upload
           </Button>
@@ -674,10 +676,9 @@ export function FileManager({ serverId }: { serverId: number }) {
         </DialogContent>
       </Dialog>
 
-      {/* Listing, also the drop target for uploads */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: drag and drop is an optional shortcut for the Upload button. */}
+      {/* Listing, also the drop target for uploads. Dragging is an optional shortcut for the Upload button. */}
       <main
-        className="flex-1 overflow-auto"
+        className="min-h-0 flex-1 overflow-auto"
         onDragEnter={handleDragEnter}
         onDragOver={(event) => {
           if (dragging) {
@@ -694,30 +695,32 @@ export function FileManager({ serverId }: { serverId: number }) {
         )}
 
         {listing.state === "error" && (
-          <ListingMessage
-            icon={TriangleAlertIcon}
-            title="Could not open this folder"
-            description={listing.message}
-            action={
-              listing.status === 409 || listing.status === 0 ? (
-                <Button variant="outline" onClick={refresh}>
-                  <HugeiconsIcon
-                    icon={RefreshCwIcon}
-                    data-icon="inline-start"
-                  />
-                  Try again
-                </Button>
-              ) : path ? (
-                <Button variant="outline" onClick={() => navigate("")}>
-                  <HugeiconsIcon
-                    icon={HardDriveIcon}
-                    data-icon="inline-start"
-                  />
-                  Go to the top folder
-                </Button>
-              ) : null
-            }
-          />
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            <ListingMessage
+              icon={TriangleAlertIcon}
+              title="Could not open this folder"
+              description={listing.message}
+              action={
+                listing.status === 409 || listing.status === 0 ? (
+                  <Button variant="outline" onClick={refresh}>
+                    <HugeiconsIcon
+                      icon={RefreshCwIcon}
+                      data-icon="inline-start"
+                    />
+                    Try again
+                  </Button>
+                ) : path ? (
+                  <Button variant="outline" onClick={() => navigate("")}>
+                    <HugeiconsIcon
+                      icon={HardDriveIcon}
+                      data-icon="inline-start"
+                    />
+                    Go to the top folder
+                  </Button>
+                ) : null
+              }
+            />
+          </div>
         )}
 
         {ready && entries.length === 0 && (
@@ -733,13 +736,27 @@ export function FileManager({ serverId }: { serverId: number }) {
         {ready && entries.length > 0 && (
           <div className="p-4 sm:p-6">
             <div className="overflow-x-auto border border-border rounded-xl bg-card">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm" aria-label="Files">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    <th className="px-4 py-3 font-mono">Name</th>
-                    <th className="px-4 py-3 text-right font-mono">Size</th>
-                    <th className="px-4 py-3 font-mono">Modified</th>
-                    <th className="px-4 py-3 text-right w-16">Actions</th>
+                    <th scope="col" className="px-4 py-3 font-mono">
+                      Name
+                    </th>
+                    <th
+                      scope="col"
+                      className="hidden px-4 py-3 text-right font-mono md:table-cell"
+                    >
+                      Size
+                    </th>
+                    <th
+                      scope="col"
+                      className="hidden px-4 py-3 text-right font-mono md:table-cell"
+                    >
+                      Modified
+                    </th>
+                    <th scope="col" className="w-16 px-4 py-3 text-right">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -752,13 +769,13 @@ export function FileManager({ serverId }: { serverId: number }) {
                         key={entry.name}
                         className="group hover:bg-accent/40 transition-colors"
                       >
-                        <td className="px-4 py-3">
+                        <td className="min-w-0 px-4 py-3">
                           <Button
                             type="button"
                             variant="ghost"
                             onClick={() => open(entry)}
                             disabled={entry.kind === "other"}
-                            className="h-auto w-full min-w-0 justify-start gap-3 rounded-md px-0 text-left disabled:cursor-default"
+                            className="h-auto w-full min-w-0 justify-start gap-3 rounded-md px-0 text-left hover:bg-transparent dark:hover:bg-transparent disabled:cursor-default"
                           >
                             <HugeiconsIcon
                               icon={Icon}
@@ -780,17 +797,17 @@ export function FileManager({ serverId }: { serverId: number }) {
                               >
                                 {entry.name}
                               </span>
-                              <span className="block truncate text-xs text-muted-foreground tabular-nums">
+                              <span className="block truncate text-xs text-muted-foreground tabular-nums md:hidden">
                                 {isFolder ? "Folder" : formatSize(entry.size)},{" "}
                                 {formatModified(entry.modified)}
                               </span>
                             </span>
                           </Button>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-muted-foreground tabular-nums">
+                        <td className="hidden px-4 py-3 text-right font-mono text-muted-foreground tabular-nums md:table-cell">
                           {isFolder ? "" : formatSize(entry.size)}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-muted-foreground tabular-nums">
+                        <td className="hidden px-4 py-3 text-right font-mono text-muted-foreground tabular-nums md:table-cell">
                           {formatModified(entry.modified)}
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -807,9 +824,14 @@ export function FileManager({ serverId }: { serverId: number }) {
                             >
                               <HugeiconsIcon icon={EllipsisIcon} />
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="min-w-44">
+                            <DropdownMenuContent
+                              align="end"
+                              className="min-w-44"
+                            >
                               {isFolder ? (
-                                <DropdownMenuItem onClick={() => navigate(target)}>
+                                <DropdownMenuItem
+                                  onClick={() => navigate(target)}
+                                >
                                   <HugeiconsIcon icon={FolderOpenIcon} />
                                   Open
                                 </DropdownMenuItem>
@@ -823,7 +845,9 @@ export function FileManager({ serverId }: { serverId: number }) {
                                   </DropdownMenuItem>
                                 )
                               )}
-                              <DropdownMenuItem onClick={() => download(target)}>
+                              <DropdownMenuItem
+                                onClick={() => download(target)}
+                              >
                                 <HugeiconsIcon icon={Download01Icon} />
                                 {isFolder ? "Download as .tar.gz" : "Download"}
                               </DropdownMenuItem>
@@ -854,23 +878,23 @@ export function FileManager({ serverId }: { serverId: number }) {
             </div>
           </div>
         )}
+      </main>
 
-        {dragging && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center">
-            <div className="rounded-xl border-2 border-dashed border-foreground/30 bg-background/85 backdrop-blur-sm p-8 text-center">
-              <div className="inline-flex flex-col items-center">
-                <HugeiconsIcon
-                  icon={Upload01Icon}
-                  className="mb-2 size-8 text-muted-foreground"
-                />
-                <p className="font-medium">
-                  Drop to upload to {segments.at(-1) ?? "the server folder"}
-                </p>
-              </div>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center p-4">
+          <div className="w-full max-w-md rounded-xl border-2 border-dashed border-[var(--lodestone-clay)] bg-background/90 p-8 text-center shadow-lg backdrop-blur-sm">
+            <div className="inline-flex flex-col items-center">
+              <HugeiconsIcon
+                icon={Upload01Icon}
+                className="mb-2 size-8 text-muted-foreground"
+              />
+              <p className="font-medium">
+                Drop to upload to {segments.at(-1) ?? "the server folder"}
+              </p>
             </div>
           </div>
-        )}
-      </main>
+        </div>
+      )}
 
       <FileNameDialog
         open={nameDialog !== null}

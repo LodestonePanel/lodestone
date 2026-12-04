@@ -130,6 +130,13 @@ export function FileTree({ serverId }: { serverId: number }) {
     if (opening && !folders[path]) void load(path);
   }
 
+  // Refresh every open folder, not just the root: edits made in the manager
+  // can change the contents of any expanded directory.
+  const refreshTree = useCallback(() => {
+    clearFileCache(serverId);
+    for (const path of expanded) void load(path);
+  }, [expanded, load, serverId]);
+
   function row(entry: FileEntry, parent: string, depth: number): ReactNode {
     const path = joinPath(parent, entry.name);
     const isFolder = entry.kind === "directory";
@@ -145,7 +152,7 @@ export function FileTree({ serverId }: { serverId: number }) {
         ? "cursor-pointer outline-none hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50"
         : "cursor-default opacity-60 select-none",
       active
-        ? "bg-accent font-medium text-foreground border-l-2 border-l-[var(--lodestone-clay)] pl-[calc(3px-3px)]"
+        ? "bg-accent font-medium text-foreground"
         : "text-muted-foreground",
     );
     const content = (
@@ -190,7 +197,14 @@ export function FileTree({ serverId }: { serverId: number }) {
               )}
             />
           )}
-          <span className="truncate text-foreground/90">{entry.name}</span>
+          <span
+            className={cn(
+              "truncate",
+              active ? "text-foreground" : "text-foreground/90",
+            )}
+          >
+            {entry.name}
+          </span>
         </span>
       </>
     );
@@ -264,7 +278,10 @@ export function FileTree({ serverId }: { serverId: number }) {
       );
     }
     return (
-      <ul className="space-y-0.5">
+      <ul
+        className="space-y-0.5"
+        aria-label={path ? `Contents of ${path}` : "Server files"}
+      >
         {folder.entries.map((entry) => row(entry, path, depth))}
       </ul>
     );
@@ -278,7 +295,7 @@ export function FileTree({ serverId }: { serverId: number }) {
     return (
       <aside
         aria-label="Server files"
-        className="hidden md:flex md:w-12 md:shrink-0 md:flex-col md:items-center md:border-r md:bg-sidebar md:py-4"
+        className="hidden md:flex md:w-12 md:shrink-0 md:flex-col md:items-center md:border-r md:border-sidebar-border md:bg-sidebar md:py-4"
       >
         <div className="flex flex-col items-center gap-2 pt-1 px-1">
           <Button
@@ -286,10 +303,7 @@ export function FileTree({ serverId }: { serverId: number }) {
             variant="ghost"
             size="icon"
             className="size-8"
-            onClick={() => {
-              clearFileCache(serverId);
-              void load("");
-            }}
+            onClick={refreshTree}
             aria-label="Refresh file tree"
             title="Refresh"
           >
@@ -314,7 +328,7 @@ export function FileTree({ serverId }: { serverId: number }) {
   return (
     <aside
       aria-label="Server files"
-      className="flex min-h-0 flex-col border-r border-sidebar-border bg-sidebar"
+      className="flex min-h-0 w-full flex-col border-b border-sidebar-border bg-sidebar md:w-64 md:shrink-0 md:border-b-0 md:border-r"
     >
       {/* Header */}
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border bg-sidebar/50 px-4">
@@ -329,10 +343,7 @@ export function FileTree({ serverId }: { serverId: number }) {
             className="size-7"
             aria-label="Refresh file tree"
             title="Refresh"
-            onClick={() => {
-              clearFileCache(serverId);
-              void load("");
-            }}
+            onClick={refreshTree}
           >
             <HugeiconsIcon icon={RefreshCwIcon} className="size-3.5" />
           </Button>
@@ -353,9 +364,7 @@ export function FileTree({ serverId }: { serverId: number }) {
         </div>
       </div>
       {/* Tree */}
-      <div className="min-h-0 flex-1 overflow-auto py-2">
-        {children("", 0)}
-      </div>
+      <div className="min-h-0 flex-1 overflow-auto py-2">{children("", 0)}</div>
       {/* Footer */}
       <div className="shrink-0 border-t border-sidebar-border px-4 py-3">
         <p className="text-[11px] text-sidebar-foreground/70 tabular-nums">
