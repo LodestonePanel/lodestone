@@ -236,7 +236,6 @@ export function CreateServerForm({
   const [image, setImage] = useState("");
   const [port, setPort] = useState("");
   const [suggestedPort, setSuggestedPort] = useState<number | null>(null);
-  const [acceptEula, setAcceptEula] = useState(false);
   /** Reachable from the internet; database templates default to private. */
   const [publicPort, setPublicPort] = useState(true);
   const [memoryMb, setMemoryMb] = useState("");
@@ -368,10 +367,6 @@ export function CreateServerForm({
     ) {
       return;
     }
-    if (mode === "minecraft" && !acceptEula) {
-      toast.error("Accept the Minecraft EULA to create this server.");
-      return;
-    }
     if (mode === "database" && !engine) {
       toast.error("Choose a database engine.");
       return;
@@ -394,7 +389,8 @@ export function CreateServerForm({
           ...(mode !== "blank" && parsedPort !== null
             ? { port: parsedPort }
             : {}),
-          accept_eula: mode === "minecraft" ? acceptEula : true,
+          // EULA acceptance is confirmed in a modal on the server's first start.
+          accept_eula: true,
           ...(mode !== "blank"
             ? { exposure: publicPort ? "public" : "private" }
             : {}),
@@ -952,29 +948,6 @@ export function CreateServerForm({
               </p>
             )}
           </div>
-
-          {mode === "minecraft" && (
-            <Label className="items-start font-normal leading-snug">
-              <Checkbox
-                checked={acceptEula}
-                onCheckedChange={(checked) => setAcceptEula(checked === true)}
-                className="mt-0.5"
-              />
-              <span>
-                I accept the{" "}
-                <a
-                  href="https://aka.ms/MinecraftEULA"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-3"
-                >
-                  Minecraft EULA
-                </a>{" "}
-                for this server.
-                <RequiredMark />
-              </span>
-            </Label>
-          )}
         </section>
 
         <section className="grid gap-4 rounded-xl border bg-card p-4 shadow-xs sm:p-5">

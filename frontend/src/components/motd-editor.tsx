@@ -6,7 +6,7 @@ import {
   ServerIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Pixelify_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,8 +17,13 @@ import { MINECRAFT_ICON_FILE, syncMinecraftIcon } from "@/lib/minecraft-icon";
 import type { PlayersResponse, ServerResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// A free pixel font; Minecraft's own font may not be shipped.
-const pixel = Pixelify_Sans({ subsets: ["latin"], weight: ["400", "700"] });
+// Monocraft is a free Minecraft-style font (see src/fonts).
+const minecraft = localFont({
+  src: "../fonts/Monocraft.ttf",
+  weight: "400",
+  style: "normal",
+  display: "swap",
+});
 
 /** Minecraft's chat colors, mapped to CSS for the preview. */
 const colors: Record<string, string> = {
@@ -426,7 +431,7 @@ function ServerListPreview({
       <div className="overflow-x-auto rounded-lg border bg-[#0b0b0b] bg-[radial-gradient(circle_at_50%_0%,#2a2a2a,transparent_70%)] p-4 sm:p-6">
         <div
           className={cn(
-            pixel.className,
+            minecraft.className,
             "relative mx-auto flex h-[72px] w-[610px] gap-1.5 bg-black/60 p-1 text-base leading-[18px] text-white outline-2 outline-[#808080]",
           )}
         >

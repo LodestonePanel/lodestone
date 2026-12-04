@@ -130,7 +130,7 @@ Owners can grant other registered accounts explicit permissions on a server. The
 | ------------------- | ------------------------------------------ | ---------------------------------------------------- |
 | `DATABASE_URL`      | `sqlite://data/lodestone.db`               | `sqlite://…` or `postgres://…`, see [Database](#database) |
 | `DATABASE_MAX_CONNECTIONS` | `5`                                 | Database connection pool size                        |
-| `CONTAINER_RUNTIME` | `podman`                                   | Container CLI (`docker` works too, e.g. for testing) |
+| `CONTAINER_RUNTIME` | first available: `podman` or `docker`      | Container CLI (auto-detected when unset)             |
 | `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest`   | Server image                                         |
 | `MC_FILE_IMAGE`     | `MC_IMAGE`                                 | Image for short-lived file-management containers     |
 | `MC_MEMORY`         | `2G`                                       | Java heap per server (`MEMORY`)                      |

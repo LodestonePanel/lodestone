@@ -26,7 +26,7 @@ Today, Minecraft is the first fully supported workload. The platform underneath 
 | Settings, owner selection, server icons, activity log | Shipped |
 | Sub-users with per-capability permissions | Shipped |
 | File history (last 10 versions, diff and restore), .zip/.jar browsing, YAML/JSON checks in the editor | Shipped |
-| SFTP access per server (own port from `SFTP_PORT_BASE`, generated password) | Shipped |
+| SFTP access per server (own port from `SFTP_PORT_BASE`, account password) | Shipped |
 | **Databases** — a server kind like Minecraft: PostgreSQL, MySQL, MariaDB, MongoDB, Redis or Valkey with a version picker, private by default, generated passwords, Database tab with connection strings | Shipped |
 | **Web services** — deploy, proxy, and manage app containers | On the roadmap |
 | **Discord bots** — tokens, restarts, and log streaming | On the roadmap |
@@ -67,11 +67,24 @@ The console and editor are intentionally dependency-free: no xterm.js or CodeMir
 
 ## Getting started
 
+On Linux/macOS:
+
 ```bash
 curl -fsSL https://moonrepo.dev/install/moon.sh | bash
 source "$HOME/.moon/bin/env"
 moon run root:all
 ```
+
+On Windows (PowerShell):
+
+```powershell
+irm https://moonrepo.dev/install/moon.ps1 | iex
+moon run root:all
+```
+
+The dev tasks call `cargo`, `pnpm`, `node` and your container CLI directly, so
+no Bash, `sed`, `openssl` or `curl` is needed on Windows. Set
+`CONTAINER_RUNTIME=docker` if you use Docker instead of the default Podman.
 
 Frontend: `http://localhost:3000` — API: `http://localhost:3001` — Garage S3 API: `http://localhost:3900`. `root:all` starts Garage first, then the API and web app. On first start the API creates `backend/data/lodestone.db` and applies the migrations in `backend/migrations/sqlite/` automatically. To use PostgreSQL instead, set `DATABASE_URL=postgres://…` (see [Database](#database)). Register an account, then create a server from the dashboard.
 
@@ -110,7 +123,7 @@ Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-mine
 | `PORT`              | `3001`                                   | backend  | API listen port                                               |
 | `DATABASE_URL`      | `sqlite://data/lodestone.db`             | backend  | Database: `sqlite://<file>` or `postgres://user:pass@host/db` |
 | `DATABASE_MAX_CONNECTIONS` | `5`                               | backend  | Database connection pool size                                 |
-| `CONTAINER_RUNTIME` | `podman`                                 | backend  | Container CLI (`docker` also works)                            |
+| `CONTAINER_RUNTIME` | first available: `podman` or `docker`    | backend  | Container CLI (auto-detected when unset)                       |
 | `MC_IMAGE`          | `docker.io/itzg/minecraft-server:latest` | backend  | Service image                                                 |
 | `MC_MEMORY`         | `2G`                                     | backend  | Java heap per service                                         |
 | `MC_PORT_BASE`      | `25565`                                  | backend  | First host port; services without a chosen port get the next free one |

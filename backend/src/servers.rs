@@ -98,7 +98,7 @@ pub(crate) struct ServerRow {
 /// A server together with the caller's permissions on it.
 pub(crate) struct ServerAccess {
     pub row: ServerRow,
-    /// `None` for the owner or creator, who have full access.
+    /// `None` for the owner, creator, or a panel manager, who have full access.
     pub permissions: Option<Vec<Permission>>,
 }
 
@@ -114,7 +114,8 @@ impl ServerAccess {
             .is_none_or(|granted| granted.contains(&permission))
     }
 
-    /// Only the owner (or creator) may manage who has access.
+    /// Only the owner (or creator), or a panel manager, may manage who has
+    /// access.
     pub fn can_manage(&self) -> bool {
         self.permissions.is_none()
     }
@@ -410,6 +411,13 @@ pub struct UpdateServerInput {
     port: u16,
     owner_id: i64,
     icon: ServerIcon,
+    /// Resource limits are optional so older clients keep the stored values.
+    #[serde(default, rename = "memoryMb")]
+    memory_mb: Option<u32>,
+    #[serde(default, rename = "cpuCores")]
+    cpu_cores: Option<u32>,
+    #[serde(default, rename = "pidsLimit")]
+    pids_limit: Option<u32>,
 }
 
 fn validate_server(name: &str, description: &str) -> Result<(), ApiError> {
@@ -617,10 +625,11 @@ async fn fetch_server(state: &AppState, id: i64) -> Result<Option<ServerRow>, Ap
         .map_err(|_| internal("Could not look up the server."))
 }
 
-/// Resolve a server the user may access, with their permissions on it. Owners
-/// and creators have full access; sub-users get the grants stored in the
-/// database. Servers the user cannot access are reported as missing, not
-/// forbidden, so their existence is not leaked.
+/// Resolve a server the user may access, with their permissions on it. Owners,
+/// creators and panel managers (`servers.manage_all`) have full access;
+/// sub-users get the grants stored in the database. Servers the user cannot
+/// access are reported as missing, not forbidden, so their existence is not
+/// leaked.
 pub(crate) async fn server_access(
     state: &AppState,
     id: i64,
@@ -629,6 +638,13 @@ pub(crate) async fn server_access(
     let Some(row) = fetch_server(state, id).await? else {
         return Err(not_found("Server not found."));
     };
+
+    if user.can(roles::Permission::ServersManageAll) {
+        return Ok(ServerAccess {
+            row,
+            permissions: None,
+        });
+    }
 
     if row.owner_id == user.id || row.created_by == user.id {
         return Ok(ServerAccess {
@@ -677,7 +693,7 @@ pub struct ExposureInput {
 /// `PUT /v0/servers/{id}/exposure` — make a server public or private. The
 /// container is re-created with the new port binding (and joins the shared
 /// network if it was not on it yet); data, settings and its running state
-/// are kept. Only the owner (or creator) may change it.
+/// are kept. Panel managers (`servers.manage_all`) only.
 pub async fn update_exposure(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -686,8 +702,8 @@ pub async fn update_exposure(
 ) -> Result<Json<ServerResponse>, ApiError> {
     let user = current_user(&state.db, &jar).await?;
     let access = server_access(&state, id, &user).await?;
-    if !access.can_manage() {
-        return Err(forbidden("Only the owner can change network access."));
+    if !user.can(roles::Permission::ServersManageAll) {
+        return Err(forbidden("Only a panel admin can change network access."));
     }
     if ServerKind::parse(&access.row.kind) == ServerKind::Blank {
         return Err(bad_request("Blank projects do not publish a port."));
@@ -897,7 +913,9 @@ pub async fn get_server(
     }))
 }
 
-/// Update the editable details of a server. Owner/creator only.
+/// Update the editable details of a server. Owners and creators may change its
+/// identity and appearance; changes to the port, owner, or resource limits are
+/// reserved for panel managers (`servers.manage_all`).
 pub async fn update_server(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -909,15 +927,33 @@ pub async fn update_server(
     if !access.can_manage() {
         return Err(forbidden("Only the owner can change server settings."));
     }
-    // A creator who is no longer the owner must not be able to reassign the
-    // service to themselves.
-    if input.owner_id != access.row.owner_id && access.row.owner_id != user.id {
-        return Err(forbidden("Only the owner can transfer this service."));
-    }
 
     let name = input.name.trim().to_string();
     let description = input.description.trim().to_string();
     validate_server(&name, &description)?;
+
+    let current_limits = Limits {
+        memory_mb: access.row.memory_mb as u32,
+        cpu_cores: access.row.cpu_cores as u32,
+        pids_limit: access.row.pids_limit as u32,
+    };
+    let limits = Limits {
+        memory_mb: input.memory_mb.unwrap_or(current_limits.memory_mb),
+        cpu_cores: input.cpu_cores.unwrap_or(current_limits.cpu_cores),
+        pids_limit: input.pids_limit.unwrap_or(current_limits.pids_limit),
+    };
+    validate_limits(limits)?;
+
+    let port_changed = i64::from(input.port) != access.row.port;
+    let owner_changed = input.owner_id != access.row.owner_id;
+    let limits_changed = limits != current_limits;
+    if (port_changed || owner_changed || limits_changed)
+        && !user.can(roles::Permission::ServersManageAll)
+    {
+        return Err(forbidden(
+            "Only a panel admin can change the port, owner, or resource limits.",
+        ));
+    }
 
     let owner_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = $1")
         .bind(input.owner_id)
@@ -928,7 +964,7 @@ pub async fn update_server(
     if !owner_exists {
         return Err(bad_request("The selected owner does not exist."));
     }
-    if i64::from(input.port) != access.row.port {
+    if port_changed {
         // The current server still publishes its own port, so only an actually
         // changed port needs a uniqueness and availability check.
         check_requested_port(&state, input.port).await?;
@@ -936,14 +972,18 @@ pub async fn update_server(
 
     sqlx::query(
         "UPDATE servers
-            SET name = $1, description = $2, port = $3, owner_id = $4, icon = $5
-          WHERE id = $6",
+            SET name = $1, description = $2, port = $3, owner_id = $4, icon = $5,
+                memory_mb = $6, cpu_cores = $7, pids_limit = $8
+          WHERE id = $9",
     )
     .bind(&name)
     .bind(&description)
     .bind(i64::from(input.port))
     .bind(input.owner_id)
     .bind(input.icon.as_str())
+    .bind(i64::from(limits.memory_mb))
+    .bind(i64::from(limits.cpu_cores))
+    .bind(i64::from(limits.pids_limit))
     .bind(id)
     .execute(&state.db)
     .await
@@ -984,12 +1024,12 @@ pub async fn update_server(
     }))
 }
 
-/// Delete a service and its data. Only the owner (or creator) may do this.
+/// Delete a service and its data. Panel managers (`servers.manage_all`) only.
 async fn remove_server(state: &AppState, id: i64, jar: &CookieJar) -> Result<(), ApiError> {
     let user = current_user(&state.db, jar).await?;
     let access = server_access(state, id, &user).await?;
-    if !access.can_manage() {
-        return Err(forbidden("Only the owner can delete this service."));
+    if !user.can(roles::Permission::ServersManageAll) {
+        return Err(forbidden("Only a panel admin can delete a service."));
     }
 
     if let Err(error) = state

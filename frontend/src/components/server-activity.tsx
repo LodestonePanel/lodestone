@@ -7,7 +7,6 @@ import {
   FilePlusIcon,
   FolderPlusIcon,
   Gamepad01Icon,
-  GlobeIcon,
   HistoryIcon,
   ListMinusIcon,
   ListPlusIcon,
@@ -27,6 +26,7 @@ import {
   UserPlusIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { Globe, type LucideIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/files";
@@ -54,7 +54,7 @@ const tones = {
 };
 
 type EventStyle = {
-  icon: IconSvgElement;
+  icon: IconSvgElement | LucideIcon;
   tone: keyof typeof tones;
   category: Category;
   /** The action, phrased after the actor's name. */
@@ -110,7 +110,7 @@ const eventStyles: Record<string, EventStyle> = {
     icon: Settings01Icon,
     tone: "amber",
     category: "server",
-    text: () => <>created a new SFTP password</>,
+    text: () => <>updated the SFTP account password</>,
   },
   skript_reloaded: {
     icon: RotateCwIcon,
@@ -125,7 +125,7 @@ const eventStyles: Record<string, EventStyle> = {
     text: (detail) => <>made the server {detail}</>,
   },
   world_created: {
-    icon: GlobeIcon,
+    icon: Globe,
     tone: "green",
     category: "server",
     text: (detail) => <>created the world {detail}</>,
@@ -491,6 +491,24 @@ type Entry = {
   oldest: number;
 };
 
+function isHugeIcon(icon: IconSvgElement | LucideIcon): icon is IconSvgElement {
+  return Array.isArray(icon);
+}
+
+function EventIcon({
+  icon,
+  className,
+}: {
+  icon: IconSvgElement | LucideIcon;
+  className?: string;
+}) {
+  if (isHugeIcon(icon)) {
+    return <HugeiconsIcon icon={icon} className={className} />;
+  }
+  const Component = icon;
+  return <Component className={className} />;
+}
+
 function ActivityRow({ entry, now }: { entry: Entry; now: Date }) {
   const { event, count } = entry;
   const { icon: Icon, tone, text } = describe(event.kind);
@@ -514,7 +532,7 @@ function ActivityRow({ entry, now }: { entry: Entry; now: Date }) {
           tones[tone],
         )}
       >
-        <HugeiconsIcon icon={Icon} className="size-4" />
+        <EventIcon icon={Icon} className="size-4" />
       </span>
       <p className="min-w-0 flex-1 text-sm leading-6 text-muted-foreground">
         <span className="font-medium text-foreground">{actor}</span>{" "}

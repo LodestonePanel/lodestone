@@ -12,14 +12,17 @@ import {
   type ReactNode,
   use,
   useCallback,
+  useEffect,
   useMemo,
   useState,
 } from "react";
 import { toast } from "sonner";
+import { EulaDialog } from "@/components/eula-dialog";
 import { ServerStatusBadge } from "@/components/server-status-badge";
 import { Button } from "@/components/ui/button";
+import { acceptEula, eulaAccepted } from "@/lib/eula";
 import { errorMessage } from "@/lib/files";
-import type { ServerResponse, ServerStatus } from "@/lib/types";
+import type { ServerKind, ServerResponse, ServerStatus } from "@/lib/types";
 
 export type PowerAction = "start" | "stop" | "restart";
 
@@ -181,9 +184,30 @@ const actions: {
 ];
 
 /** Start, restart and stop buttons for the server header. */
-export function ServerPowerControls() {
-  const { status, containerState, installing, pending, power } =
+export function ServerPowerControls({
+  kind,
+  serverName,
+}: {
+  kind?: ServerKind;
+  serverName?: string;
+}) {
+  const { serverId, status, containerState, installing, pending, power } =
     useServerLive();
+  const [eulaOpen, setEulaOpen] = useState(false);
+  const needsEula = kind === "minecraft";
+
+  // First start of a Minecraft server: ask before it runs, once per browser.
+  useEffect(() => {
+    if (needsEula && !eulaAccepted(serverId)) setEulaOpen(true);
+  }, [needsEula, serverId]);
+
+  function request(action: PowerAction) {
+    if (action === "start" && needsEula && !eulaAccepted(serverId)) {
+      setEulaOpen(true);
+      return;
+    }
+    void power(action);
+  }
 
   const running =
     containerState === "running" ||
@@ -207,7 +231,7 @@ export function ServerPowerControls() {
             pending !== null ||
             !allowed[action]
           }
-          onClick={() => void power(action)}
+          onClick={() => request(action)}
           className="flex-1 sm:flex-none"
         >
           {pending === action ? (
@@ -222,6 +246,16 @@ export function ServerPowerControls() {
           {label}
         </Button>
       ))}
+      <EulaDialog
+        open={eulaOpen}
+        onOpenChange={setEulaOpen}
+        serverName={serverName}
+        onAccept={() => {
+          acceptEula(serverId);
+          setEulaOpen(false);
+          void power("start");
+        }}
+      />
     </div>
   );
 }

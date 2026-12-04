@@ -3,12 +3,12 @@
 import {
   CheckIcon,
   CopyIcon,
-  GlobeIcon,
   LockIcon,
   ViewIcon,
   ViewOffIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Globe } from "lucide-react";
 import { useEffect, useState } from "react";
 import { InlineError } from "@/components/state-views";
 import { Badge } from "@/components/ui/badge";
@@ -139,7 +139,7 @@ export function ServerDatabase({ serverId }: { serverId: number }) {
           </p>
         </div>
         <Badge variant={isPrivate ? "secondary" : "outline"}>
-          <HugeiconsIcon icon={isPrivate ? LockIcon : GlobeIcon} />
+          {isPrivate ? <HugeiconsIcon icon={LockIcon} /> : <Globe />}
           {isPrivate ? "Private" : "Public"}
         </Badge>
       </header>

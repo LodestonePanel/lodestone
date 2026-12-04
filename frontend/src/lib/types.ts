@@ -8,6 +8,7 @@ export const PANEL_PERMISSIONS = [
   "servers.create",
   "servers.view_all",
   "servers.power_all",
+  "servers.manage_all",
   "collections.manage",
   "services.manage",
 ] as const;

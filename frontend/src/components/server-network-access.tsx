@@ -1,11 +1,8 @@
 "use client";
 
-import {
-  GlobeIcon,
-  LoaderCircleIcon,
-  LockIcon,
-} from "@hugeicons/core-free-icons";
+import { LoaderCircleIcon, LockIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Globe } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/files";
 import type { Exposure, Server } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 /**
  * Switch a server between public (host port on every interface) and private
@@ -31,9 +29,12 @@ import type { Exposure, Server } from "@/lib/types";
 export function ServerNetworkAccess({
   server,
   canManage,
+  embedded = false,
 }: {
   server: Server;
   canManage: boolean;
+  /** Render inside an existing card instead of as a standalone panel. */
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const current: Exposure = server.exposure ?? "public";
@@ -76,14 +77,14 @@ export function ServerNetworkAccess({
   return (
     <section
       aria-labelledby="network-heading"
-      className="rounded-xl border bg-card p-5 shadow-xs"
+      className={cn(!embedded && "rounded-xl border bg-card p-5 shadow-xs")}
     >
       <header className="flex items-center justify-between gap-3">
         <h3 id="network-heading" className="text-sm font-medium tracking-tight">
           Network access
         </h3>
         <Badge variant={isPrivate ? "secondary" : "outline"}>
-          <HugeiconsIcon icon={isPrivate ? LockIcon : GlobeIcon} />
+          {isPrivate ? <HugeiconsIcon icon={LockIcon} /> : <Globe />}
           {isPrivate ? "Private" : "Public"}
         </Badge>
       </header>
@@ -107,10 +108,11 @@ export function ServerNetworkAccess({
           className="mt-4"
           onClick={() => setConfirm(true)}
         >
-          <HugeiconsIcon
-            icon={target === "private" ? LockIcon : GlobeIcon}
-            data-icon="inline-start"
-          />
+          {target === "private" ? (
+            <HugeiconsIcon icon={LockIcon} data-icon="inline-start" />
+          ) : (
+            <Globe className="size-4" data-icon="inline-start" />
+          )}
           {target === "private" ? "Make private" : "Make public"}
         </Button>
       )}

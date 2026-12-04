@@ -3,9 +3,14 @@
 //! Each server can get its own SFTP-only SSH container (see
 //! `Runtime::create_sftp`): it mounts nothing but the server's data volume,
 //! chrooted, with files owned by the same user as the file manager. It has its
-//! own host port (from `SFTP_PORT_BASE`, default 2022) and a generated
-//! password, follows the server's public/private exposure, and is removed
-//! together with the server.
+//! own host port (from `SFTP_PORT_BASE`, default 2022) and follows the server's
+//! public/private exposure.
+//!
+//! The login is a panel account: its username is the SFTP username and its
+//! panel password is the SFTP password. Passwords are only ever stored as a
+//! hash, so the panel checks the account password when SFTP is turned on and
+//! passes it straight to the container. The password is never stored in the
+//! panel database or sent to the browser.
 
 use std::collections::HashSet;
 
@@ -18,15 +23,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppState,
-    auth::{ApiError, conflict, current_user, forbidden, internal},
+    auth::{ApiError, bad_request, conflict, current_user, forbidden, internal, verify_password},
     containers::Runtime,
     permissions::Permission,
-    servers::{ServerAccess, generate_password, host_port_is_free, ready_container_access},
+    servers::{ServerAccess, host_port_is_free, ready_container_access},
     services::Exposure,
 };
 
-/// Account name inside every SFTP container.
-pub const SFTP_USER: &str = "lodestone";
+/// Account name used by SFTP containers created before account logins.
+const LEGACY_SFTP_USER: &str = "lodestone";
 const DEFAULT_SFTP_PORT_BASE: u16 = 2022;
 
 fn sftp_port_base() -> u16 {
@@ -43,9 +48,10 @@ pub struct SftpResponse {
     enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     port: Option<u16>,
-    username: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    password: Option<String>,
+    /// The panel account whose username and password sign in over SFTP.
+    username: String,
+    /// False for containers created before SFTP used account logins.
+    uses_account_password: bool,
     exposure: Exposure,
     /// Live state of the SFTP container (`running`, …) when enabled.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -57,16 +63,45 @@ pub struct SftpResponse {
 #[derive(Debug, Deserialize)]
 pub struct SftpInput {
     enabled: bool,
+    /// The caller's panel password, needed to turn SFTP on.
+    #[serde(default)]
+    password: Option<String>,
 }
 
-async fn stored(state: &AppState, id: i64) -> Result<(u16, String, String), ApiError> {
-    let (port, password, exposure): (i64, String, String) =
-        sqlx::query_as("SELECT sftp_port, sftp_password, exposure FROM servers WHERE id = $1")
-            .bind(id)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|_| internal("Could not load the SFTP settings."))?;
-    Ok((u16::try_from(port).unwrap_or(0), password, exposure))
+#[derive(Debug, Deserialize)]
+pub struct SftpPasswordInput {
+    password: String,
+}
+
+struct StoredSftp {
+    port: u16,
+    exposure: Exposure,
+    /// Account username, or the legacy container's fixed username.
+    username: String,
+    /// The panel account the container was built with.
+    account_id: Option<i64>,
+}
+
+async fn stored(state: &AppState, id: i64) -> Result<StoredSftp, ApiError> {
+    let (port, exposure, username, account_id): (i64, String, String, Option<i64>) =
+        sqlx::query_as(
+            "SELECT s.sftp_port, s.exposure,
+                    COALESCE(NULLIF(s.sftp_username, ''), $1),
+                    s.sftp_user_id
+               FROM servers s
+              WHERE s.id = $2",
+        )
+        .bind(LEGACY_SFTP_USER)
+        .bind(id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| internal("Could not load the SFTP settings."))?;
+    Ok(StoredSftp {
+        port: u16::try_from(port).unwrap_or(0),
+        exposure: Exposure::parse(&exposure),
+        username,
+        account_id,
+    })
 }
 
 async fn response(
@@ -74,8 +109,8 @@ async fn response(
     id: i64,
     container: &str,
 ) -> Result<Json<SftpResponse>, ApiError> {
-    let (port, password, exposure) = stored(state, id).await?;
-    let enabled = port > 0;
+    let stored = stored(state, id).await?;
+    let enabled = stored.port > 0;
     let live = if enabled {
         state
             .runtime
@@ -86,10 +121,10 @@ async fn response(
     };
     Ok(Json(SftpResponse {
         enabled,
-        port: enabled.then_some(port),
-        username: SFTP_USER,
-        password: enabled.then_some(password),
-        exposure: Exposure::parse(&exposure),
+        port: enabled.then_some(stored.port),
+        uses_account_password: enabled && stored.account_id.is_some(),
+        username: stored.username,
+        exposure: stored.exposure,
         state: live,
         folder: "/data",
     }))
@@ -137,16 +172,46 @@ async fn start(
     container: &str,
     port: u16,
     exposure: Exposure,
+    username: &str,
     password: &str,
 ) -> Result<(), ApiError> {
     state
         .runtime
-        .create_sftp(container, id, port, exposure, SFTP_USER, password)
+        .create_sftp(container, id, port, exposure, username, password)
         .await
         .map_err(|error| {
             eprintln!("Could not start SFTP for server {id}: {error}");
             internal("Could not start the SFTP container.")
         })
+}
+
+/// Check `password` against the panel account, so the SFTP login really is
+/// that account's password without the plaintext ever being stored in the
+/// browser.
+async fn check_account_password(
+    state: &AppState,
+    user_id: i64,
+    password: &str,
+) -> Result<(), ApiError> {
+    if password.is_empty() {
+        return Err(bad_request("Enter your Lodestone account password."));
+    }
+    // SFTP users are written as `name:password:uid:gid`, and the container's
+    // user tooling splits that on colons.
+    if password.contains(':') || password.chars().any(char::is_control) {
+        return Err(bad_request(
+            "SFTP cannot use a password containing a colon or control characters. Change your account password, then try again.",
+        ));
+    }
+    let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| internal("Could not check your password."))?;
+    if !verify_password(password, &hash).await? {
+        return Err(forbidden("That is not your Lodestone account password."));
+    }
+    Ok(())
 }
 
 /// `GET /v0/servers/{id}/sftp`
@@ -159,7 +224,8 @@ pub async fn get(
     response(&state, id, &container).await
 }
 
-/// `PUT /v0/servers/{id}/sftp` `{ "enabled": bool }`
+/// `PUT /v0/servers/{id}/sftp` `{ "enabled": bool, "password"?: string }`.
+/// Turning it on needs the caller's panel password.
 pub async fn set(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -168,42 +234,48 @@ pub async fn set(
 ) -> Result<Json<SftpResponse>, ApiError> {
     let (container, _) = access(&state, id, &jar, true).await?;
     let user = current_user(&state.db, &jar).await?;
-    let (current_port, current_password, exposure) = stored(&state, id).await?;
+    let current = stored(&state, id).await?;
 
-    if input.enabled {
-        let port = if current_port > 0 {
-            current_port
-        } else {
-            next_sftp_port(&state).await?
-        };
-        let password = if current_password.is_empty() {
-            generate_password()
-        } else {
-            current_password
-        };
+    if input.enabled && current.port == 0 {
+        let password = input
+            .password
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| bad_request("Enter your Lodestone account password to turn on SFTP."))?;
+        check_account_password(&state, user.id, &password).await?;
+        let port = next_sftp_port(&state).await?;
         // Reserve the port first; the UNIQUE-free check above can race, so a
         // failed start releases it again.
-        sqlx::query("UPDATE servers SET sftp_port = $1, sftp_password = $2 WHERE id = $3")
-            .bind(i64::from(port))
-            .bind(&password)
-            .bind(id)
-            .execute(&state.db)
-            .await
-            .map_err(|_| internal("Could not save the SFTP settings."))?;
+        sqlx::query(
+            "UPDATE servers
+                SET sftp_port = $1, sftp_password = '', sftp_username = $2, sftp_user_id = $3
+              WHERE id = $4",
+        )
+        .bind(i64::from(port))
+        .bind(&user.username)
+        .bind(user.id)
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| internal("Could not save the SFTP settings."))?;
         if let Err(error) = start(
             &state,
             id,
             &container,
             port,
-            Exposure::parse(&exposure),
+            current.exposure,
+            &user.username,
             &password,
         )
         .await
         {
-            let _ = sqlx::query("UPDATE servers SET sftp_port = 0 WHERE id = $1")
-                .bind(id)
-                .execute(&state.db)
-                .await;
+            let _ = sqlx::query(
+                "UPDATE servers
+                    SET sftp_port = 0, sftp_password = '', sftp_username = '', sftp_user_id = NULL
+                  WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&state.db)
+            .await;
             return Err(error);
         }
         crate::activity::record(
@@ -214,7 +286,7 @@ pub async fn set(
             Some(&port.to_string()),
         )
         .await;
-    } else if current_port > 0 {
+    } else if !input.enabled && current.port > 0 {
         state
             .runtime
             .remove_sftp(&container)
@@ -223,45 +295,57 @@ pub async fn set(
                 eprintln!("Could not stop SFTP for server {id}: {error}");
                 internal("Could not stop the SFTP container.")
             })?;
-        sqlx::query("UPDATE servers SET sftp_port = 0 WHERE id = $1")
-            .bind(id)
-            .execute(&state.db)
-            .await
-            .map_err(|_| internal("Could not save the SFTP settings."))?;
+        // Forget the account login while SFTP is off.
+        sqlx::query(
+            "UPDATE servers
+                SET sftp_port = 0, sftp_password = '', sftp_username = '', sftp_user_id = NULL
+              WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| internal("Could not save the SFTP settings."))?;
         crate::activity::record(&state.db, id, user.id, "sftp_disabled", None).await;
     }
     response(&state, id, &container).await
 }
 
-/// `POST /v0/servers/{id}/sftp/password` — generate a new password. Open
-/// SFTP sessions are disconnected.
+/// `POST /v0/servers/{id}/sftp/password` `{ "password": string }` — rebuild
+/// the login around the caller's current panel password. Open sessions end.
 pub async fn rotate_password(
     State(state): State<AppState>,
     jar: CookieJar,
     Path(id): Path<i64>,
+    Json(input): Json<SftpPasswordInput>,
 ) -> Result<Json<SftpResponse>, ApiError> {
     let (container, _) = access(&state, id, &jar, true).await?;
     let user = current_user(&state.db, &jar).await?;
-    let (port, _, exposure) = stored(&state, id).await?;
-    if port == 0 {
+    let current = stored(&state, id).await?;
+    if current.port == 0 {
         return Err(conflict("Turn SFTP on first."));
     }
-    let password = generate_password();
+    check_account_password(&state, user.id, &input.password).await?;
     start(
         &state,
         id,
         &container,
-        port,
-        Exposure::parse(&exposure),
-        &password,
+        current.port,
+        current.exposure,
+        &user.username,
+        &input.password,
     )
     .await?;
-    sqlx::query("UPDATE servers SET sftp_password = $1 WHERE id = $2")
-        .bind(&password)
-        .bind(id)
-        .execute(&state.db)
-        .await
-        .map_err(|_| internal("Could not save the SFTP settings."))?;
+    sqlx::query(
+        "UPDATE servers
+            SET sftp_password = '', sftp_username = $1, sftp_user_id = $2
+          WHERE id = $3",
+    )
+    .bind(&user.username)
+    .bind(user.id)
+    .bind(id)
+    .execute(&state.db)
+    .await
+    .map_err(|_| internal("Could not save the SFTP settings."))?;
     crate::activity::record(&state.db, id, user.id, "sftp_password_changed", None).await;
     response(&state, id, &container).await
 }

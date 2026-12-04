@@ -14,6 +14,7 @@ import {
   UsersIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { Globe, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
@@ -25,7 +26,29 @@ import {
 import type { ServerKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Tab = { href: string; label: string; icon: IconSvgElement };
+type Tab = {
+  href: string;
+  label: string;
+  icon: IconSvgElement | LucideIcon;
+};
+
+function isHugeIcon(icon: IconSvgElement | LucideIcon): icon is IconSvgElement {
+  return Array.isArray(icon);
+}
+
+function TabIcon({
+  icon,
+  className,
+}: {
+  icon: IconSvgElement | LucideIcon;
+  className?: string;
+}) {
+  if (isHugeIcon(icon)) {
+    return <HugeiconsIcon icon={icon} className={className} />;
+  }
+  const Component = icon;
+  return <Component className={className} />;
+}
 
 export function ServerTabs({
   serverId,
@@ -48,10 +71,12 @@ export function ServerTabs({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const base = `/dashboard/servers/${serverId}`;
+  const usage: Tab = {
+    href: `${base}/usage`,
+    label: "Usage",
+    icon: ChartLineData01Icon,
+  };
   const trailing: Tab[] = [
-    ...(kind === "blank"
-      ? []
-      : [{ href: `${base}/usage`, label: "Usage", icon: ChartLineData01Icon }]),
     { href: `${base}/activity`, label: "Activity", icon: Activity01Icon },
     { href: `${base}/subusers`, label: "Subusers", icon: UsersIcon },
     ...(kind === "minecraft"
@@ -70,11 +95,17 @@ export function ServerTabs({
     label: "Files",
     icon: Folder01Icon,
   };
+  const network: Tab = {
+    href: `${base}/network`,
+    label: "Network",
+    icon: Globe,
+  };
   const tabs: Tab[] =
     kind === "blank"
-      ? [files, ...trailing]
+      ? [files, network, ...trailing]
       : [
           { href: base, label: "Console", icon: SquareTerminalIcon },
+          usage,
           ...(database
             ? [
                 {
@@ -100,6 +131,7 @@ export function ServerTabs({
                 },
               ]
             : []),
+          network,
           ...trailing,
         ];
 
@@ -141,7 +173,7 @@ export function ServerTabs({
                 : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
             )}
           >
-            <HugeiconsIcon icon={Icon} className="size-4 shrink-0" />
+            <TabIcon icon={Icon} className="size-4 shrink-0" />
             {!iconOnly && label}
           </Link>
         );

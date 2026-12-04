@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { RequiredMark } from "@/components/required-mark";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -100,7 +99,6 @@ export function CreateServerDialog({
   const [image, setImage] = useState("");
   const [port, setPort] = useState("");
   const [suggestedPort, setSuggestedPort] = useState<number | null>(null);
-  const [acceptEula, setAcceptEula] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const focusError = useCallback(
@@ -143,7 +141,6 @@ export function CreateServerDialog({
       setImage("");
       setPort("");
       setSuggestedPort(null);
-      setAcceptEula(false);
       setError(null);
       setPending(false);
     }
@@ -173,7 +170,8 @@ export function CreateServerDialog({
           ...(mode === "blank" || parsedPort === null
             ? {}
             : { port: parsedPort }),
-          accept_eula: mode === "minecraft" ? acceptEula : true,
+          // EULA acceptance is confirmed in a modal on the server's first start.
+          accept_eula: true,
         }),
       });
 
@@ -375,29 +373,6 @@ export function CreateServerDialog({
               </p>
             )}
           </div>
-
-          {mode === "minecraft" && (
-            <Label className="items-start font-normal leading-snug">
-              <Checkbox
-                checked={acceptEula}
-                onCheckedChange={(checked) => setAcceptEula(checked)}
-                className="mt-0.5"
-              />
-              <span>
-                I accept the{" "}
-                <a
-                  href="https://aka.ms/MinecraftEULA"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-3"
-                >
-                  Minecraft EULA
-                </a>{" "}
-                for this server.
-                <RequiredMark />
-              </span>
-            </Label>
-          )}
 
           {error && (
             <p

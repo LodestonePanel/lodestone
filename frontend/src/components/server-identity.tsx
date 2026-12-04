@@ -87,7 +87,7 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
                 )}
               </div>
             </div>
-            <ServerPowerControls />
+            <ServerPowerControls kind={server.kind} serverName={server.name} />
           </div>
           <dl
             className={cn(
