@@ -136,6 +136,7 @@ Each service is an [`itzg/minecraft-server`](https://github.com/itzg/docker-mine
 | `COOKIE_SECURE`     | request scheme                             | backend  | Force/override the `Secure` flag on the session cookie         |
 | `ALLOWED_IMAGE_PREFIXES`   | unset (any image)                   | backend  | Comma-separated registry prefixes allowed for Docker services |
 | `SFTP_PORT_BASE`           | `2022`                              | backend  | First host port for per-server SFTP access |
+| `NODE_SECRET_KEY`          | generated, stored in the database   | backend  | Key that encrypts node tokens at rest (64 hex characters, or any passphrase). Set it to keep tokens out of database dumps; existing tokens are re-encrypted on start |
 | `SFTP_IMAGE`               | `docker.io/atmoz/sftp:alpine`       | backend  | Image of the per-server SFTP containers |
 | `MODRINTH_API_URL`         | `https://api.modrinth.com/v2`       | backend  | Modrinth API (or a mirror) for plugin search and updates |
 | `SPIGET_API_URL`           | `https://api.spiget.org/v2`         | backend  | Spiget API (or a mirror) for Spigot plugins |

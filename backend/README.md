@@ -124,6 +124,38 @@ Owners can grant other registered accounts explicit permissions on a server. The
 
 `permissions` is an array of `power_start`, `power_stop`, `power_restart`, `console_command`, `file_read` and `file_write`. At least one is required. Adding, changing and removing are owner-only; unknown or duplicate keys, unknown usernames and the owner themselves are rejected. Servers a user has access to appear in their `/v0/servers` list, and inaccessible servers return `404`.
 
+### Nodes
+
+Servers run on **nodes**. Node 1, `local`, is the panel's own machine and is
+driven directly with `lodestone-runtime`; a single-machine install needs no
+configuration and never sees another node. Further machines run the
+`lodestone-node` agent (see `deploy/node/`), which the panel calls over the
+signed protocol in [`crates/lodestone-protocol/CONTRACT.md`](../crates/lodestone-protocol/CONTRACT.md).
+
+- Every server has a `node_id`; host ports are unique per node and come from
+  the node's port base (the agent's `MC_PORT_BASE`), SFTP ports from its SFTP
+  port base. Connection details use the node's public host.
+- The panel checks every node every 30 s (`last_seen_at`, agent version) and
+  marks nodes that do not answer offline. Panel-wide work (usage sampling,
+  lists, Admin → Servers usage and bulk power) skips offline nodes; actions on
+  their servers fail fast with "The node … is offline.".
+- `server-<id>` names on the shared network only reach servers on the same
+  node.
+- Node tokens are stored as a SHA-256 hash plus an XChaCha20-Poly1305
+  ciphertext. The key is `NODE_SECRET_KEY`, or a random key generated on first
+  start and stored in `panel_settings`.
+
+| Method   | Path                    | Permission       | Purpose |
+| -------- | ----------------------- | ---------------- | ------- |
+| `GET`    | `/v0/admin/nodes`       | `nodes.manage`   | Nodes with status, last seen, version, load and the default node |
+| `POST`   | `/v0/admin/nodes`       | `nodes.manage`   | `{name, url, publicHost?, portBase?, sftpPortBase?}` → the node, its token (shown once), `dockerRun` and `compose` snippets |
+| `PATCH`  | `/v0/admin/nodes/{id}`  | `nodes.manage`   | `{name?, url?, publicHost?, sftpPortBase?, enabled?}`; `enabled: false` stops new servers going there |
+| `DELETE` | `/v0/admin/nodes/{id}`  | `nodes.manage`   | Remove a node without servers (never `local`) |
+| `GET`    | `/v0/nodes`             | `servers.create` | Nodes for the create form and the default (enabled, online, most free memory) |
+
+`POST /v0/servers` takes an optional `node` id, and `GET /v0/servers/next-port`
+an optional `?node=`.
+
 ### Configuration
 
 | Variable            | Default                                    | Purpose                                              |
@@ -144,6 +176,7 @@ Owners can grant other registered accounts explicit permissions on a server. The
 | `COOKIE_SECURE`     | request scheme                                 | Override the session cookie `Secure` flag  |
 | `ALLOWED_IMAGE_PREFIXES`   | unset                                   | Comma-separated allowed image registries   |
 | `SFTP_PORT_BASE`           | `2022`                                  | First host port for per-server SFTP        |
+| `NODE_SECRET_KEY`          | generated, stored in `panel_settings`   | Encrypts node tokens at rest (64 hex chars or a passphrase), see [Nodes](#nodes) |
 | `SFTP_IMAGE`               | `docker.io/atmoz/sftp:alpine`           | Image of the per-server SFTP containers    |
 | `MODRINTH_API_URL`         | `https://api.modrinth.com/v2`           | Modrinth API or mirror                     |
 | `SPIGET_API_URL`           | `https://api.spiget.org/v2`             | Spiget API or mirror                       |
