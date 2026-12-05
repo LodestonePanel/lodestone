@@ -1,0 +1,11 @@
+# Service definition ("egg"). The file name is the service key.
+name = "Paper"
+description = "Fast Paper server with Bukkit and Paper plugin support."
+software = "paper"
+
+[resources]
+memory_mb = 2048
+cpu_cores = 2
+
+[env]
+USE_AIKAR_FLAGS = "true"

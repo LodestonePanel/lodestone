@@ -1,0 +1,10 @@
+# Service definition ("egg"). The file name is the service key.
+name = "Velocity"
+description = "Modern, high-performance proxy for linking Minecraft servers."
+software = "velocity"
+
+[resources]
+memory_mb = 1024
+cpu_cores = 2
+
+[env]
