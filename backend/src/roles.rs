@@ -78,10 +78,13 @@ pub enum Permission {
     /// Add, edit and delete TOML service definitions.
     #[serde(rename = "services.manage")]
     ServicesManage,
+    /// Add, edit and remove the nodes servers run on.
+    #[serde(rename = "nodes.manage")]
+    NodesManage,
 }
 
 /// Every permission, in catalogue order.
-pub const ALL: [Permission; 11] = [
+pub const ALL: [Permission; 12] = [
     Permission::UsersView,
     Permission::UsersInvite,
     Permission::UsersAssignRoles,
@@ -93,6 +96,7 @@ pub const ALL: [Permission; 11] = [
     Permission::ServersManageAll,
     Permission::CollectionsManage,
     Permission::ServicesManage,
+    Permission::NodesManage,
 ];
 
 impl Permission {
@@ -109,6 +113,7 @@ impl Permission {
             Self::ServersManageAll => "servers.manage_all",
             Self::CollectionsManage => "collections.manage",
             Self::ServicesManage => "services.manage",
+            Self::NodesManage => "nodes.manage",
         }
     }
 
@@ -127,6 +132,7 @@ impl Permission {
             | Self::ServersPowerAll
             | Self::ServersManageAll => "servers",
             Self::CollectionsManage | Self::ServicesManage => "templates",
+            Self::NodesManage => "nodes",
         }
     }
 
@@ -143,6 +149,7 @@ impl Permission {
             Self::ServersManageAll => "Manage all servers",
             Self::CollectionsManage => "Manage collections",
             Self::ServicesManage => "Manage service templates",
+            Self::NodesManage => "Manage nodes",
         }
     }
 
@@ -163,6 +170,9 @@ impl Permission {
             }
             Self::CollectionsManage => "Group service templates into collections.",
             Self::ServicesManage => "Add, edit and delete TOML service definitions.",
+            Self::NodesManage => {
+                "Add, edit and remove the machines servers run on, and see their tokens once."
+            }
         }
     }
 
