@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { can, canAny, canOpenAdmin } from "@/lib/permissions";
 import type {
   CollectionsResponse,
+  NodesResponse,
   RolesResponse,
   ServersResponse,
   ServicesResponse,
@@ -46,24 +47,33 @@ async function Admin() {
     "users.view",
     "users.invite",
   ]);
-  const [userData, serverData, collectionData, serviceData, roleData] =
-    await Promise.all([
-      can(user, "users.view")
-        ? apiGet<UsersResponse>("/v0/users")
-        : Promise.resolve(EMPTY_USERS),
-      can(user, "servers.view_all")
-        ? apiGet<ServersResponse>("/v0/servers")
-        : Promise.resolve(EMPTY_SERVERS),
-      loadsTemplates
-        ? apiGet<CollectionsResponse>("/v0/admin/collections")
-        : Promise.resolve(EMPTY_COLLECTIONS),
-      loadsTemplates
-        ? apiGet<ServicesResponse>("/v0/admin/services")
-        : Promise.resolve(EMPTY_SERVICES),
-      loadsRoles
-        ? apiGet<RolesResponse>("/v0/admin/roles")
-        : Promise.resolve(EMPTY_ROLES),
-    ]);
+  const [
+    userData,
+    serverData,
+    collectionData,
+    serviceData,
+    roleData,
+    nodeData,
+  ] = await Promise.all([
+    can(user, "users.view")
+      ? apiGet<UsersResponse>("/v0/users")
+      : Promise.resolve(EMPTY_USERS),
+    can(user, "servers.view_all")
+      ? apiGet<ServersResponse>("/v0/servers")
+      : Promise.resolve(EMPTY_SERVERS),
+    loadsTemplates
+      ? apiGet<CollectionsResponse>("/v0/admin/collections")
+      : Promise.resolve(EMPTY_COLLECTIONS),
+    loadsTemplates
+      ? apiGet<ServicesResponse>("/v0/admin/services")
+      : Promise.resolve(EMPTY_SERVICES),
+    loadsRoles
+      ? apiGet<RolesResponse>("/v0/admin/roles")
+      : Promise.resolve(EMPTY_ROLES),
+    can(user, "nodes.manage")
+      ? apiGet<NodesResponse>("/v0/admin/nodes")
+      : Promise.resolve(EMPTY_NODES),
+  ]);
   // Accounts with `users.view` receive full user records.
   const users = (userData?.users ?? []) as User[];
   const servers = serverData?.servers ?? [];
@@ -75,7 +85,8 @@ async function Admin() {
         !serverData ||
         !collectionData ||
         !serviceData ||
-        !roleData) && (
+        !roleData ||
+        !nodeData) && (
         <InlineError
           className="mb-6"
           message="Couldn't load all admin data. Refresh the page to try again."
@@ -89,6 +100,7 @@ async function Admin() {
         services={serviceData?.services ?? []}
         roles={roleData?.roles ?? []}
         permissionCatalogue={roleData?.permissions ?? []}
+        nodes={nodeData ?? EMPTY_NODES}
       />
     </div>
   );
@@ -99,3 +111,4 @@ const EMPTY_SERVERS: ServersResponse = { servers: [] };
 const EMPTY_COLLECTIONS: CollectionsResponse = { collections: [] };
 const EMPTY_SERVICES: ServicesResponse = { services: [], invalid: [] };
 const EMPTY_ROLES: RolesResponse = { roles: [], permissions: [] };
+const EMPTY_NODES: NodesResponse = { nodes: [], defaultNodeId: null };
