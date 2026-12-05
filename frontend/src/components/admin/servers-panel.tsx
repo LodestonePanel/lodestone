@@ -43,7 +43,7 @@ import { cn } from "@/lib/utils";
 /** How often live usage is refreshed while the page is visible. */
 const POLL_MS = 5000;
 
-type SortKey = "name" | "type" | "owner" | "status" | "cpu" | "memory";
+type SortKey = "name" | "type" | "node" | "owner" | "status" | "cpu" | "memory";
 type PowerAction = "start" | "stop" | "restart";
 
 const ACTION_LABELS: Record<PowerAction, { verb: string; done: string }> = {
@@ -132,9 +132,12 @@ export function ServersPanel({
     const needle = query.trim().toLowerCase();
     const filtered = needle
       ? servers.filter((server) =>
-          [server.name, server.owner.username, runtimeLabel(server)].some(
-            (value) => value.toLowerCase().includes(needle),
-          ),
+          [
+            server.name,
+            server.owner.username,
+            runtimeLabel(server),
+            server.node?.name ?? "",
+          ].some((value) => value.toLowerCase().includes(needle)),
         )
       : servers;
     const direction = sort.descending ? -1 : 1;
@@ -145,6 +148,8 @@ export function ServersPanel({
           return server.name.toLowerCase();
         case "type":
           return runtimeLabel(server).toLowerCase();
+        case "node":
+          return (server.node?.name ?? "").toLowerCase();
         case "owner":
           return server.owner.username.toLowerCase();
         case "status":
@@ -367,6 +372,13 @@ export function ServersPanel({
                 className="hidden lg:table-cell"
               />
               <SortHeader
+                label="Node"
+                sortKey="node"
+                sort={sort}
+                onSort={toggleSort}
+                className="hidden md:table-cell"
+              />
+              <SortHeader
                 label="Owner"
                 sortKey="owner"
                 sort={sort}
@@ -397,7 +409,7 @@ export function ServersPanel({
             {visible.length === 0 ? (
               <tr>
                 <td
-                  colSpan={canPower ? 7 : 6}
+                  colSpan={canPower ? 8 : 7}
                   className="px-4 py-10 text-center text-muted-foreground"
                 >
                   <HugeiconsIcon
@@ -466,6 +478,14 @@ export function ServersPanel({
                         title={runtimeLabel(server)}
                       >
                         {runtimeLabel(server)}
+                      </span>
+                    </td>
+                    <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">
+                      <span
+                        className="block max-w-32 truncate"
+                        title={server.node?.name}
+                      >
+                        {server.node?.name ?? "local"}
                       </span>
                     </td>
                     <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">

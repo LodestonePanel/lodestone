@@ -90,12 +90,17 @@ export function ServerNetworkAccess({
       </header>
       <p className="mt-1 text-sm text-muted-foreground">
         {isPrivate
-          ? `Port ${server.port} only listens on 127.0.0.1 of the panel host.`
+          ? `Port ${server.port} only listens on 127.0.0.1 of its node (${server.node?.name ?? "local"}).`
           : `Port ${server.port} is reachable from the internet.`}
       </p>
       <dl className="mt-4 grid gap-3 border-t pt-4 text-sm">
         <div className="flex items-center justify-between gap-3">
-          <dt className="text-muted-foreground">Name on shared network</dt>
+          <dt
+            className="text-muted-foreground"
+            title="Only servers on the same node can reach this name."
+          >
+            Name on shared network (same node)
+          </dt>
           <dd className="truncate font-mono text-xs">
             {server.network_alias || "Not joined"}
           </dd>
@@ -130,7 +135,7 @@ export function ServerNetworkAccess({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {target === "private"
-                ? "Its port will only listen on 127.0.0.1. Other servers can still reach it by its name on the shared network."
+                ? "Its port will only listen on 127.0.0.1. Other servers on the same node can still reach it by its name on the shared network."
                 : "Its port will be reachable from the internet. Make sure it requires a password."}{" "}
               The container is re-created, so a running server restarts briefly.
               Files and data are kept.

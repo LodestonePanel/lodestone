@@ -4,6 +4,7 @@ import {
   PlugIcon,
   PlusIcon,
   ServerIcon,
+  ServerStack01Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -42,6 +43,8 @@ async function Dashboard() {
   ]);
   if (!user) redirect("/login");
   const servers = serverData?.servers ?? [];
+  // Single-machine panels never mention nodes.
+  const showNodes = servers.some((server) => server.node && !isLocal(server));
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
@@ -128,6 +131,18 @@ async function Dashboard() {
                     <HugeiconsIcon icon={UserIcon} className="size-3.5" />
                     {server.owner.username}
                   </dd>
+                  {showNodes && (
+                    <>
+                      <dt className="sr-only">Node</dt>
+                      <dd className="inline-flex items-center gap-1.5">
+                        <HugeiconsIcon
+                          icon={ServerStack01Icon}
+                          className="size-3.5"
+                        />
+                        {server.node?.name ?? "local"}
+                      </dd>
+                    </>
+                  )}
                   {server.kind !== "blank" && (
                     <>
                       <dt className="sr-only">Port</dt>
@@ -149,4 +164,9 @@ async function Dashboard() {
       )}
     </div>
   );
+}
+
+/** The built-in node for the panel's own machine has id 1. */
+function isLocal(server: { node?: { id: number } }) {
+  return (server.node?.id ?? 1) === 1;
 }

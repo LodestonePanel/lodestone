@@ -4,6 +4,7 @@ import {
   Calendar01Icon,
   LayoutTemplateIcon,
   PlugIcon,
+  ServerStack01Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
@@ -92,11 +93,15 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
           <dl
             className={cn(
               "mt-5 grid gap-x-6 gap-y-4 border-t pt-4 text-xs sm:grid-cols-2",
-              server.service ? "lg:grid-cols-5" : "lg:grid-cols-4",
+              server.service ? "lg:grid-cols-6" : "lg:grid-cols-5",
             )}
           >
             <Fact icon={PlugIcon} label="Address">
-              <ServerAddress port={server.port} exposure={server.exposure} />
+              <ServerAddress
+                port={server.port}
+                exposure={server.exposure}
+                publicHost={server.node?.publicHost}
+              />
             </Fact>
             <Fact
               icon={BoxesIcon}
@@ -109,6 +114,9 @@ export async function ServerIdentity({ serverId }: { serverId: number }) {
               }
             >
               {runtimeLabel(server)}
+            </Fact>
+            <Fact icon={ServerStack01Icon} label="Node">
+              {server.node?.name ?? "local"}
             </Fact>
             <Fact icon={UserIcon} label="Owner">
               {server.owner.username}

@@ -11,6 +11,7 @@ export const PANEL_PERMISSIONS = [
   "servers.manage_all",
   "collections.manage",
   "services.manage",
+  "nodes.manage",
 ] as const;
 
 export type PanelPermission = (typeof PANEL_PERMISSIONS)[number];
@@ -49,7 +50,7 @@ export type Role = {
 /** One entry of the permission catalogue served with the roles. */
 export type PermissionInfo = {
   key: PanelPermission;
-  group: "users" | "roles" | "servers" | "templates" | string;
+  group: "users" | "roles" | "servers" | "templates" | "nodes" | string;
   label: string;
   description: string;
   /** Permissions that are always granted together with this one. */
@@ -173,6 +174,89 @@ export type Server = {
   network_alias?: string;
   /** Connection scheme when the server is a database. */
   database?: ConnectionScheme;
+  /** The machine the server runs on. */
+  node: ServerNode;
+};
+
+/** The node a server runs on, as served with the server. */
+export type ServerNode = {
+  id: number;
+  name: string;
+  /** Host players and SFTP clients connect to; empty = the panel's host. */
+  publicHost: string;
+};
+
+/** Optional host figures; `null` when the node does not report them. */
+export type NodeResources = {
+  cpu_count: number | null;
+  memory_total_bytes: number | null;
+  memory_available_bytes: number | null;
+  disk_total_bytes: number | null;
+  disk_available_bytes: number | null;
+};
+
+/** Live load of a node from the latest usage samples of its servers. */
+export type NodeUsage = {
+  serverCount: number;
+  runningCount: number;
+  cpuPercent: number;
+  memoryBytes: number;
+  diskBytes: number;
+  allocatedMemoryMb: number;
+};
+
+/** `GET /v0/admin/nodes`: a machine servers run on. */
+export type Node = {
+  id: number;
+  name: string;
+  /** Agent URL; `local` for the built-in node. */
+  url: string;
+  local: boolean;
+  publicHost: string;
+  portBase: number;
+  sftpPortBase: number;
+  /** Disabled nodes keep their servers but get no new ones. */
+  enabled: boolean;
+  online: boolean;
+  lastSeenAt: number | null;
+  version: string;
+  runtime: string;
+  runtimeAvailable: boolean;
+  /** Why the node is offline or unhealthy. */
+  error?: string;
+  createdAt: number;
+  usage: NodeUsage;
+  resources: NodeResources;
+  freeMemoryBytes: number | null;
+};
+
+export type NodesResponse = {
+  nodes: Node[];
+  /** Where a new server goes when no node is chosen. */
+  defaultNodeId: number | null;
+};
+
+/** `POST /v0/admin/nodes`: the token is only ever shown here. */
+export type CreateNodeResponse = {
+  node: Node;
+  token: string;
+  dockerRun: string;
+  compose: string;
+};
+
+/** `GET /v0/nodes`: nodes offered when creating a server. */
+export type NodeChoice = {
+  id: number;
+  name: string;
+  online: boolean;
+  enabled: boolean;
+  serverCount: number;
+  freeMemoryBytes: number | null;
+};
+
+export type NodeChoicesResponse = {
+  nodes: NodeChoice[];
+  defaultNodeId: number | null;
 };
 
 /** Whether a server's host port is reachable from other machines. */
@@ -194,6 +278,8 @@ export type ServerConnection = {
   network: string;
   /** Port to use together with `networkAlias`. */
   containerPort: number;
+  /** The node's public host; empty means the panel's own host name. */
+  host: string;
 };
 
 /**

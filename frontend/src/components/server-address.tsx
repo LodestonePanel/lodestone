@@ -10,21 +10,31 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-/** The address players join with, using the host the panel is opened on. */
+/**
+ * The address players join with: the node's public host, or the host the
+ * panel is opened on for the panel's own machine.
+ */
 export function ServerAddress({
   port,
   exposure = "public",
+  publicHost = "",
 }: {
   port: number;
-  /** Private servers are only reachable on the panel host itself. */
+  /** Private servers are only reachable on their node's host itself. */
   exposure?: "public" | "private";
+  /** Public host of the server's node; empty for the panel's host. */
+  publicHost?: string;
 }) {
   const [host, setHost] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setHost(exposure === "private" ? "127.0.0.1" : window.location.hostname);
-  }, [exposure]);
+    setHost(
+      exposure === "private"
+        ? "127.0.0.1"
+        : publicHost || window.location.hostname,
+    );
+  }, [exposure, publicHost]);
 
   useEffect(() => {
     if (!copied) {

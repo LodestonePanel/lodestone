@@ -24,6 +24,8 @@ type SftpInfo = {
   exposure: "public" | "private";
   state?: string;
   folder: string;
+  /** The node's public host; empty means the panel's own host name. */
+  host: string;
 };
 
 /**
@@ -125,7 +127,9 @@ export function ServerSftp({
 
   if (hidden || !info) return null;
   const address =
-    info.exposure === "private" ? "127.0.0.1" : host || "your-server";
+    info.exposure === "private"
+      ? "127.0.0.1"
+      : info.host || host || "your-server";
   const sftpAddress = `sftp://${info.username}@${address}:${info.port ?? 22}`;
 
   return (

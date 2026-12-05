@@ -38,6 +38,7 @@ const GROUP_LABELS: Record<string, string> = {
   roles: "Roles",
   servers: "Servers",
   templates: "Service templates",
+  nodes: "Nodes",
 };
 
 /** Catalogue entries grouped in catalogue order. */

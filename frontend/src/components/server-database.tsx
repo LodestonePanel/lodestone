@@ -120,7 +120,7 @@ export function ServerDatabase({ serverId }: { serverId: number }) {
 
   const isPrivate = connection.exposure === "private";
   const outside: Endpoint = {
-    host: isPrivate ? "127.0.0.1" : panelHost,
+    host: isPrivate ? "127.0.0.1" : connection.host || panelHost,
     port: connection.port,
   };
   const inside: Endpoint | null = connection.networkAlias
@@ -157,10 +157,10 @@ export function ServerDatabase({ serverId }: { serverId: number }) {
       </section>
 
       <ConnectionGroup
-        title={isPrivate ? "From the panel host" : "From anywhere"}
+        title={isPrivate ? "From the server's machine" : "From anywhere"}
         description={
           isPrivate
-            ? "This database is private: its port only listens on 127.0.0.1 of the machine running Lodestone. Use an SSH tunnel to reach it from elsewhere."
+            ? "This database is private: its port only listens on 127.0.0.1 of the machine (node) it runs on. Use an SSH tunnel to reach it from elsewhere."
             : "This database is reachable from the internet on its host port. Keep the password secret."
         }
         connection={connection}
@@ -169,7 +169,7 @@ export function ServerDatabase({ serverId }: { serverId: number }) {
       {inside && (
         <ConnectionGroup
           title="From other servers"
-          description={`Servers on the shared "${connection.network}" network reach this database by its name. New servers join it automatically.`}
+          description={`Servers on the same node reach this database by its name on the shared "${connection.network}" network; servers on other nodes cannot. New servers join it automatically.`}
           connection={connection}
           endpoint={inside}
         />

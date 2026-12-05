@@ -36,6 +36,7 @@ export const ADMIN_AREA_PERMISSIONS: readonly PanelPermission[] = [
   "servers.manage_all",
   "collections.manage",
   "services.manage",
+  "nodes.manage",
 ];
 
 /** Whether the account may open `/admin` at all. */
