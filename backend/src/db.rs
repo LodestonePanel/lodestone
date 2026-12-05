@@ -154,10 +154,130 @@ pub async fn connect() -> Result<Db, Box<dyn std::error::Error + Send + Sync>> {
     Ok(db)
 }
 
+/// A migrated in-memory SQLite database for tests. One connection, because
+/// every connection to `sqlite::memory:` is a database of its own.
+#[cfg(test)]
+pub async fn memory() -> Db {
+    install_default_drivers();
+    let db = AnyPoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .expect("in-memory SQLite opens");
+    SQLITE_MIGRATIONS.run(&db).await.expect("migrations apply");
+    db
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    /// A database from before nodes existed keeps every server, its history
+    /// and its ports, all on the built-in local node.
+    #[tokio::test]
+    async fn migrates_a_single_node_database() {
+        install_default_drivers();
+        let db = AnyPoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        SQLITE_MIGRATIONS.run_to(28, &db).await.unwrap();
+        sqlx::query("PRAGMA foreign_keys = ON")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO users (username, email, password_hash) VALUES ('a', 'a@x', 'x')")
+            .execute(&db)
+            .await
+            .unwrap();
+        for (name, port, sftp) in [("one", 25565, 2022), ("two", 25566, 0)] {
+            sqlx::query(
+                "INSERT INTO servers (name, owner_id, created_by, container_name, port, sftp_port,
+                                      status, network_alias)
+                 VALUES ($1, 1, 1, $2, $3, $4, 'ready', 'server-1')",
+            )
+            .bind(name)
+            .bind(format!("lodestone-{name}"))
+            .bind(port)
+            .bind(sftp)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        sqlx::query("INSERT INTO server_activity (server_id, actor_id, kind) VALUES (1, 1, 'x')")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO server_subusers (server_id, user_id, added_by) VALUES (2, 1, 1)")
+            .execute(&db)
+            .await
+            .unwrap();
+
+        SQLITE_MIGRATIONS.run(&db).await.unwrap();
+
+        let nodes: Vec<(i64, String, String)> = sqlx::query_as("SELECT id, name, url FROM nodes")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        assert_eq!(nodes, vec![(1, "local".to_string(), "local".to_string())]);
+        let servers: Vec<(String, i64, i64, i64, String)> = sqlx::query_as(
+            "SELECT name, port, sftp_port, node_id, network_alias FROM servers ORDER BY id",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            servers,
+            vec![
+                ("one".into(), 25565, 2022, 1, "server-1".into()),
+                ("two".into(), 25566, 0, 1, "server-1".into()),
+            ]
+        );
+        // Rows that reference servers survived the table rebuild...
+        let activity: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM server_activity")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let subusers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM server_subusers")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!((activity, subusers), (1, 1));
+        let broken: Vec<(String, i64, String, i64)> = sqlx::query_as("PRAGMA foreign_key_check")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        assert!(broken.is_empty(), "{broken:?}");
+        // ...and still cascade with them.
+        sqlx::query("DELETE FROM servers WHERE id = 1")
+            .execute(&db)
+            .await
+            .unwrap();
+        let activity: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM server_activity")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(activity, 0);
+
+        // Ports are now unique per node, not panel-wide.
+        sqlx::query("INSERT INTO nodes (name, url) VALUES ('b', 'http://b:8443')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let insert = |container: &'static str, node: i64| {
+            sqlx::query(
+                "INSERT INTO servers (name, owner_id, created_by, container_name, port, node_id)
+                 VALUES ('x', 1, 1, $1, 25566, $2)",
+            )
+            .bind(container)
+            .bind(node)
+        };
+        insert("on-b", 2).execute(&db).await.unwrap();
+        assert!(insert("again-on-local", 1).execute(&db).await.is_err());
+        assert!(insert("again-on-b", 2).execute(&db).await.is_err());
+    }
 
     #[test]
     fn adopts_the_legacy_database_file() {
