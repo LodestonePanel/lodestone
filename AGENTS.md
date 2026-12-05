@@ -18,30 +18,90 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 <!-- END:library-agent-rules -->
 
-# Lodestone
+<!-- BEGIN:project-overview -->
+
+## Project overview
 
 A Minecraft-only server panel. `frontend/` is a Next.js 16 app; `backend/` is a
 small Rust/Axum API that drives Podman directly. There is no auth, no database,
 and no websocket layer — keep it that way unless asked.
 
+<!-- END:project-overview -->
+
+<!-- BEGIN:do -->
+
+## Do
+
+- Keep the dashboard empty by default; servers come from the API, never from
+  sample data.
+- Keep the **Create server** button in the top-right of `/dashboard` and the
+  **New service** button and service list on `/admin`.
+- Use one service dialog for both create and edit, prefilled from the TOML
+  `source` returned by the API.
+- Load Monaco through `next/dynamic` with `ssr: false`, from a client-only
+  component (`frontend/src/components/toml-editor.tsx`).
+- Keep the Visual and TOML editors in sync whenever a service field is added or
+  changed (`frontend/src/lib/toml.ts`).
+- Style links that look like buttons with
+  `nativeButton={false} render={<Link href="..." />}`.
+- Use locally owned shadcn/Base UI components from
+  `frontend/src/components/ui/` and lucide-react icons.
+- Keep dark mode forced via `<html class="dark">` and `color-scheme: dark`.
+- Read API configuration from `NEXT_PUBLIC_API_URL` (default
+  `http://localhost:8080`).
+- Validate both projects before finishing: `pnpm exec tsc --noEmit`,
+  `pnpm build`, and `cargo build`.
+- Clean up smoke-test containers and temporary services so the panel returns to
+  the three stock services (paper, vanilla, velocity) and an empty server list.
+
+<!-- END:do -->
+
+<!-- BEGIN:dont -->
+
+## Do not
+
+- Do not add example servers or hardcode server data in the frontend.
+- Do not use native components. Prefer their shadcn/ui equivalent over them.
+- Do not add any features unless explicitly asked.
+- Do not reintroduce Radix UI or copy Radix-era props into `components/ui/`.
+- Do not use `@hugeicons/*`; lucide-react is the icon library.
+- Do not statically import Monaco or `lib/monaco.ts` from a page or another
+  component — Monaco touches `window` during module evaluation.
+- Do not add a theme library or theme toggle, and do not make the app light.
+- Do not add a `tailwind.config.*`; Tailwind 4 tokens live in `globals.css`.
+- Do not rely on a Tailwind utility without confirming it is emitted, and do not
+  use semantic tokens that are not defined in `globals.css`.
+- Do not hardcode the backend URL in components or fetch from a page's server
+  render path; the API is called from client components.
+- Do not commit `node_modules/`, `.next/`, `backend/target/`, or
+  `backend/data/servers.json`.
+- Do not expose the backend publicly — it has no authentication.
+- Do not delete a service that a server still uses; the backend blocks it.
+
+<!-- END:dont -->
+
+<!-- BEGIN:layout -->
+
 ## Layout
 
-- `frontend/src/app/dashboard/page.tsx` — server list. Starts empty; servers come
-  from the API, never sample data. Top-right **Create server** opens a modal.
-- `frontend/src/app/admin/page.tsx` — service management. Lists services with
-  edit/delete and owns the **New service** button.
-- `frontend/src/components/create-service-dialog.tsx` — one dialog used for both
-  create and edit, with Visual / TOML tabs.
-- `frontend/src/components/create-server-dialog.tsx` — picks one of the services
-  returned by the backend, then names the server.
-- `frontend/src/components/toml-editor.tsx` — Monaco. Monaco touches `window`
-  during module evaluation, so always load it through `next/dynamic` with
-  `ssr: false`; never import it statically from a page or another component.
-- `frontend/src/lib/toml.ts` — TOML <-> visual form conversion. Keep both editor
-  modes in sync when adding a field.
-- `backend/src/main.rs` — all API handlers, service parsing, and `podman`
-  invocation. `backend/services/*.toml` are the stock services; the file stem is
-  the service key.
+- `frontend/src/app/dashboard/page.tsx` — server list and **Create server** modal.
+- `frontend/src/app/admin/page.tsx` — service list with edit/delete actions,
+  **New service** button links to `/admin/services/new`.
+- `frontend/src/app/admin/services/new/page.tsx` — create service page.
+- `frontend/src/app/admin/services/[key]/page.tsx` — edit service page.
+- `frontend/src/components/service-editor.tsx` — shared create/edit page
+  component with Visual / TOML tabs (client-only, uses `next/dynamic` for Monaco).
+- `frontend/src/components/create-server-dialog.tsx` — picks a service, then
+  names the server.
+- `frontend/src/components/toml-editor.tsx` — Monaco editor (TOML + shell), client-only.
+- `frontend/src/lib/toml.ts` — TOML <-> visual form conversion (Pelican Egg schema).
+- `frontend/src/lib/api.ts` — typed API client.
+- `backend/src/main.rs` — API handlers, service parsing, and `podman` calls.
+- `backend/services/*.toml` — stock services; the file stem is the service key.
+
+<!-- END:layout -->
+
+<!-- BEGIN:toolchain -->
 
 ## Toolchain
 
@@ -50,44 +110,50 @@ Tailwind CSS 4.3.3 (`@tailwindcss/turbopack`), shadcn/ui 4.24.1 on Base UI
 (`@base-ui/react` 1.9.0), Monaco 0.58.0 / `@monaco-editor/react` 4.7.0.
 
 - Tailwind 4 is CSS-first: tokens and variants live in
-  `frontend/src/app/globals.css` (`@theme inline`, `@custom-variant`). There is
-  no `tailwind.config.*`. Check that a utility is emitted before relying on it,
-  and only use semantic tokens defined in `globals.css`.
+  `frontend/src/app/globals.css` (`@theme inline`, `@custom-variant`).
 - shadcn components in `frontend/src/components/ui/` are locally owned Base UI
-  wrappers. Do not copy Radix-era props or add a Radix dependency. For links
-  styled as buttons use `nativeButton={false} render={<Link href="..." />}`.
-- Icons are lucide-react, never `@hugeicons/*`.
-- Dark mode is forced: `<html class="dark">` in `frontend/src/app/layout.tsx`
-  plus `color-scheme: dark` in `globals.css`. Do not add a theme library or a
-  theme toggle. Any new editor theme should be dark.
+  wrappers.
+
+<!-- END:toolchain -->
+
+<!-- BEGIN:backend-contract -->
 
 ## Backend contract
 
 Run with `cd backend && cargo run`; it listens on `http://localhost:8080`.
-The frontend reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | liveness |
+| GET | `/api/shells` | list available shells on the backend host |
 | GET/POST | `/api/services` | list (with TOML source) / create `{ key, source }` |
 | PUT/DELETE | `/api/services/{key}` | update / remove a service |
 | GET/POST | `/api/servers` | list with live Podman status / create `{ name, serviceKey }` |
 | POST | `/api/servers/{id}/{start,stop,restart,delete}` | control a container |
 
-A service TOML has `name`, `description`, `image`, `software`,
-`startup_command`, `container_port`, `[resources] memory_mb/cpu_cores`, and
-`[env]`. `software` set means a Minecraft platform on the itzg image (backend
+A service TOML has the full Pelican Egg schema:
+- **General**: `name`, `author`, `description`, `update_url`, `force_outgoing_ip`, `file_denylist`, `features`, `tags`, `docker_images[]`, `startup_commands[]`
+- **Process Management**: `copy_from`, `stop`, `start_config`, `config_files`, `log_config`
+- **Install Script**: `copy_from`, `container`, `entry`, `script`
+- **Backend settings** (not shown in editor): `software`, `image`, `startup_command`, `container_port`, `[resources]`, `[env]`
+
+`software` set means a Minecraft platform on the itzg image (backend
 sets `EULA`, `TYPE`, `MEMORY`); `software` empty means run `image` directly.
 `startup_command` is run with `sh -c`. Container names are `lodestone-<id>`.
 Server records are persisted in `backend/data/servers.json` (gitignored).
 
-## Before finishing changes
+<!-- END:backend-contract -->
+
+<!-- BEGIN:validation -->
+
+## Validation
 
 ```bash
 cd frontend && pnpm exec tsc --noEmit && pnpm build
 cd ../backend && cargo build
 ```
 
-Podman must be available to the backend user. When smoke-testing containers,
-always remove them and any temporary services afterwards so the panel returns
-to its empty state with only the three stock services (paper, vanilla, velocity).
+Podman must be available to the backend user. Remove any smoke-test containers
+and temporary services after testing.
+
+<!-- END:validation -->

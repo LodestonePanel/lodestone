@@ -11,7 +11,6 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { CreateServiceDialog } from "@/components/create-service-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,8 +38,6 @@ import type { Service } from "@/lib/types";
 export default function AdminPage() {
   const [services, setServices] = useState<Service[]>([]);
   const [offline, setOffline] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<Service>();
   const [deleting, setDeleting] = useState<Service | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,16 +55,6 @@ export default function AdminPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  function openCreate() {
-    setEditing(undefined);
-    setDialogOpen(true);
-  }
-
-  function openEdit(service: Service) {
-    setEditing(service);
-    setDialogOpen(true);
-  }
 
   async function confirmDelete() {
     if (!deleting) return;
@@ -91,7 +78,7 @@ export default function AdminPage() {
           <ArrowLeft data-icon="inline-start" />
           Dashboard
         </Button>
-        <Button onClick={openCreate}>
+        <Button nativeButton={false} render={<Link href="/admin/services/new" />}>
           <Plus data-icon="inline-start" />
           New service
         </Button>
@@ -143,7 +130,13 @@ export default function AdminPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="icon-sm" onClick={() => openEdit(service)} aria-label={`Edit ${service.name}`}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    nativeButton={false}
+                    render={<Link href={`/admin/services/${service.key}`} />}
+                    aria-label={`Edit ${service.name}`}
+                  >
                     <Pencil />
                   </Button>
                   <Button
@@ -173,7 +166,7 @@ export default function AdminPage() {
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button onClick={openCreate}>
+              <Button nativeButton={false} render={<Link href="/admin/services/new" />}>
                 <Plus data-icon="inline-start" />
                 New service
               </Button>
@@ -181,13 +174,6 @@ export default function AdminPage() {
           </Empty>
         )
       )}
-
-      <CreateServiceDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        onCreated={() => void refresh()}
-        initialService={editing}
-      />
 
       <AlertDialog
         open={deleting !== null}

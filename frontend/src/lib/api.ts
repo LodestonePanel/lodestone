@@ -37,6 +37,9 @@ export const deleteService = (key: string) =>
     method: "DELETE",
   });
 
+/** Shells installed on the backend host, for the install script entrypoint. */
+export const getShells = () => request<string[]>("/api/shells");
+
 export const createServer = (name: string, serviceKey: string) =>
   request<Server>("/api/servers", {
     method: "POST",

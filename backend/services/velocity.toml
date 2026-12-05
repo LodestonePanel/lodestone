@@ -1,5 +1,6 @@
 # Service definition ("egg"). The file name is the service key.
 name = "Velocity"
+author = "Lodestone Panel"
 description = "Modern, high-performance proxy for linking Minecraft servers."
 software = "velocity"
 

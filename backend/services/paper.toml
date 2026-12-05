@@ -1,5 +1,6 @@
 # Service definition ("egg"). The file name is the service key.
 name = "Paper"
+author = "Lodestone Panel"
 description = "Fast Paper server with Bukkit and Paper plugin support."
 software = "paper"
 

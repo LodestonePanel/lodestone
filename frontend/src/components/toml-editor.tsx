@@ -22,17 +22,21 @@ monaco.editor.defineTheme("lodestone", {
   },
 });
 
-export function TomlEditor({
+function CodeEditor({
   value,
   onChange,
+  language,
+  height,
 }: {
   value: string;
   onChange: (value: string) => void;
+  language: string;
+  height: string;
 }) {
   return (
     <Editor
-      height="320px"
-      language="toml"
+      height={height}
+      language={language}
       theme="lodestone"
       value={value}
       onChange={(next) => onChange(next ?? "")}
@@ -47,4 +51,24 @@ export function TomlEditor({
       }}
     />
   );
+}
+
+export function TomlEditor({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return <CodeEditor value={value} onChange={onChange} language="toml" height="520px" />;
+}
+
+export function ShellEditor({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return <CodeEditor value={value} onChange={onChange} language="shell" height="360px" />;
 }

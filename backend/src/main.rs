@@ -43,6 +43,8 @@ struct AppState {
 struct Service {
     key: String,
     name: String,
+    /// Author of this version of the service definition.
+    author: String,
     description: String,
     /// Container image. Defaults to the itzg image when `software` is set.
     image: String,
@@ -60,6 +62,8 @@ struct Service {
 #[derive(Debug, Deserialize)]
 struct ServiceFile {
     name: String,
+    #[serde(default)]
+    author: String,
     #[serde(default)]
     description: String,
     #[serde(default)]
@@ -221,6 +225,7 @@ fn service_from_file(
     Ok(Service {
         key: key.to_string(),
         name: name.to_string(),
+        author: file.author.trim().to_string(),
         description: file.description,
         image,
         software,
@@ -287,6 +292,24 @@ fn container_status(id: &str) -> String {
 
 async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
+}
+
+async fn list_shells() -> Json<Vec<String>> {
+    #[cfg(unix)]
+    {
+        Json(vec![
+            "/bin/sh".into(),
+            "/bin/bash".into(),
+            "/bin/ash".into(),
+            "/bin/zsh".into(),
+            "/bin/fish".into(),
+            "/usr/bin/env".into(),
+        ])
+    }
+    #[cfg(windows)]
+    {
+        Json(vec!["powershell.exe".into(), "cmd.exe".into(), "bash.exe".into()])
+    }
 }
 
 async fn list_services(State(state): State<AppState>) -> Json<Vec<Service>> {
@@ -521,6 +544,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/health", get(health))
+        .route("/api/shells", get(list_shells))
         .route("/api/services", get(list_services).post(create_service))
         .route(
             "/api/services/{key}",

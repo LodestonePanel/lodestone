@@ -2,6 +2,7 @@
 export interface Service {
   key: string;
   name: string;
+  author: string;
   description: string;
   /** Container image, e.g. itzg/minecraft-server or redis:7-alpine. */
   image: string;
