@@ -13,6 +13,7 @@ import { can } from "@/lib/permissions";
 import type {
   CollectionsResponse,
   DatabaseEnginesResponse,
+  NodeChoicesResponse,
   ServicesResponse,
   UsersResponse,
 } from "@/lib/types";
@@ -49,14 +50,14 @@ async function Create() {
   if (!user) redirect("/login");
   if (!can(user, "servers.create")) redirect("/dashboard");
 
-  const [userData, collectionData, serviceData, engineData] = await Promise.all(
-    [
+  const [userData, collectionData, serviceData, engineData, nodeData] =
+    await Promise.all([
       apiGet<UsersResponse>("/v0/users"),
       apiGet<CollectionsResponse>("/v0/admin/collections"),
       apiGet<ServicesResponse>("/v0/admin/services"),
       apiGet<DatabaseEnginesResponse>("/v0/databases/engines"),
-    ],
-  );
+      apiGet<NodeChoicesResponse>("/v0/nodes"),
+    ]);
   const users = userData?.users ?? [];
 
   // Collections become template groups; members whose definition is missing
@@ -81,6 +82,8 @@ async function Create() {
       users={users}
       templates={templates}
       engines={engineData?.engines ?? []}
+      nodes={nodeData?.nodes ?? []}
+      defaultNodeId={nodeData?.defaultNodeId ?? null}
     />
   );
 }

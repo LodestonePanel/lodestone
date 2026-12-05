@@ -41,6 +41,7 @@ import { softwareOptions } from "@/lib/software";
 import type {
   ApiErrorBody,
   DatabaseEngine,
+  NodeChoice,
   PortSuggestion,
   ServerResponse,
   ServerSoftware,
@@ -204,17 +205,37 @@ function LimitField({
   );
 }
 
+/** Whether new servers can be placed on `node`. */
+function nodeAvailable(node: NodeChoice) {
+  return node.enabled && node.online;
+}
+
+function nodeHint(node: NodeChoice) {
+  if (!node.online) return "offline";
+  if (!node.enabled) return "not taking new servers";
+  const servers = `${node.serverCount} server${node.serverCount === 1 ? "" : "s"}`;
+  if (node.freeMemoryBytes === null) return servers;
+  const gib = node.freeMemoryBytes / 1024 ** 3;
+  return `${servers} · ${gib >= 10 ? gib.toFixed(0) : gib.toFixed(1)} GiB free`;
+}
+
 export function CreateServerForm({
   currentUser,
   users,
   templates,
   engines,
+  nodes = [],
+  defaultNodeId = null,
 }: {
   currentUser: User;
   users: UserSummary[];
   templates: TemplateGroup[];
   /** Engines offered for database servers. */
   engines: DatabaseEngine[];
+  /** Machines the server can run on; the picker is hidden with one. */
+  nodes?: NodeChoice[];
+  /** Enabled, online node with the most free memory. */
+  defaultNodeId?: number | null;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<CreateMode>("minecraft");
@@ -236,6 +257,10 @@ export function CreateServerForm({
   const [image, setImage] = useState("");
   const [port, setPort] = useState("");
   const [suggestedPort, setSuggestedPort] = useState<number | null>(null);
+  const showNodes = nodes.length > 1;
+  const [nodeId, setNodeId] = useState(() =>
+    String(defaultNodeId ?? nodes.find(nodeAvailable)?.id ?? ""),
+  );
   /** Reachable from the internet; database templates default to private. */
   const [publicPort, setPublicPort] = useState(true);
   const [memoryMb, setMemoryMb] = useState("");
@@ -340,21 +365,33 @@ export function CreateServerForm({
     if (!description.trim()) setDescription(service.description);
   }
 
+  // Ports are per node: suggest the next free one on the chosen node, and
+  // replace an earlier suggestion the user did not change.
+  const lastSuggestion = useRef<string | null>(null);
   useEffect(() => {
+    let cancelled = false;
     const suggestPort = async () => {
       try {
-        const response = await fetch("/v0/servers/next-port");
-        if (response.ok) {
+        const query = showNodes && nodeId ? `?node=${nodeId}` : "";
+        const response = await fetch(`/v0/servers/next-port${query}`);
+        if (response.ok && !cancelled) {
           const data = (await response.json()) as PortSuggestion;
+          const previous = lastSuggestion.current;
+          lastSuggestion.current = String(data.port);
           setSuggestedPort(data.port);
-          setPort((current) => current || String(data.port));
+          setPort((current) =>
+            !current || current === previous ? String(data.port) : current,
+          );
         }
       } catch {
         // Leaving the field empty lets the API pick a port.
       }
     };
     void suggestPort();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [nodeId, showNodes]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -383,6 +420,7 @@ export function CreateServerForm({
           name: name.trim(),
           description: description.trim(),
           owner_id: Number(ownerId),
+          ...(showNodes && nodeId ? { node: Number(nodeId) } : {}),
           software,
           kind: mode,
           ...(mode === "docker" ? { image: image.trim() } : {}),
@@ -868,6 +906,48 @@ export function CreateServerForm({
             </div>
           )}
 
+          {showNodes && (
+            <div className="grid gap-2">
+              <Label htmlFor="server-node">
+                Node
+                <RequiredMark />
+              </Label>
+              <Select
+                items={nodes.map((node) => ({
+                  value: String(node.id),
+                  label: node.name,
+                }))}
+                value={nodeId}
+                onValueChange={(value) => {
+                  if (value !== null) setNodeId(value);
+                }}
+              >
+                <SelectTrigger id="server-node" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {nodes.map((node) => (
+                    <SelectItem
+                      key={node.id}
+                      value={String(node.id)}
+                      disabled={!nodeAvailable(node)}
+                    >
+                      {node.name}
+                      <span className="text-xs text-muted-foreground">
+                        {nodeHint(node)}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                The machine the service runs on. Players connect to that
+                node&apos;s address, and server-&lt;id&gt; names on the shared
+                network only reach services on the same node.
+              </p>
+            </div>
+          )}
+
           {mode !== "blank" && (
             <div className="grid gap-2">
               <Label htmlFor="server-port">Host port</Label>
@@ -912,7 +992,9 @@ export function CreateServerForm({
                 <span className="text-xs text-muted-foreground">
                   {publicPort
                     ? "The host port listens on every network interface."
-                    : "Private: the host port only listens on 127.0.0.1. Other servers still reach it by its server-<id> name on the shared network."}
+                    : showNodes
+                      ? "Private: the host port only listens on 127.0.0.1 of its node. Other servers on the same node still reach it by its server-<id> name on the shared network."
+                      : "Private: the host port only listens on 127.0.0.1. Other servers still reach it by its server-<id> name on the shared network."}
                 </span>
               </span>
             </Label>
