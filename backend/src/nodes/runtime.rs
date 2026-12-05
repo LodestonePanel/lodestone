@@ -293,6 +293,15 @@ impl Runtimes {
         Ok(())
     }
 
+    /// Why servers on node `id` cannot be reached right now, if they cannot.
+    pub fn offline_reason(&self, id: i64) -> Option<String> {
+        match self.node(id) {
+            None => Some(format!("The server's node (id {id}) no longer exists.")),
+            Some(node) if !node.is_local() && !node.is_online() => Some(node.offline_error()),
+            Some(_) => None,
+        }
+    }
+
     pub fn node(&self, id: i64) -> Option<Arc<NodeHandle>> {
         read(&self.nodes).get(&id).cloned()
     }

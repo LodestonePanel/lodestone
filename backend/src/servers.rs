@@ -1250,7 +1250,9 @@ pub async fn bulk_power(
                             }
                             Err(PowerError::Failed(error)) => {
                                 eprintln!("Bulk {action:?} on server {id} failed: {error}");
-                                Some("The container runtime reported an error.".to_string())
+                                Some(state.runtime.offline_reason(row.node_id).unwrap_or_else(
+                                    || "The container runtime reported an error.".to_string(),
+                                ))
                             }
                         }
                     }
@@ -1306,6 +1308,9 @@ pub async fn power(
                 "Power action {:?} on {container} failed: {error}",
                 input.action
             );
+            if let Some(reason) = state.runtime.offline_reason(access.row.node_id) {
+                return Err(conflict(reason));
+            }
             return Err(internal(match input.action {
                 PowerAction::Start => "The server could not be started.",
                 PowerAction::Stop => "The server could not be stopped.",
