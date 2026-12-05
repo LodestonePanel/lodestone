@@ -18,10 +18,7 @@ use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    time::{Instant, sleep, sleep_until},
-};
+use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::{
     AppState,
@@ -322,30 +319,21 @@ async fn run_live(
         }
 
         // Follow only new log lines; the snapshot above covers the past.
-        let Ok(mut child) = state.runtime.follow_logs(&container, 0) else {
+        let Ok(mut logs) = state.runtime.follow_logs(&container, 0).await else {
             if !idle(&mut socket, LIVE_RETRY).await {
                 return;
             }
             continue;
         };
-        let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-            return;
-        };
-        let mut stdout = BufReader::new(stdout).lines();
-        let mut stderr = BufReader::new(stderr).lines();
-        let (mut stdout_open, mut stderr_open) = (true, true);
+        let mut log_open = true;
         let mut reload_at: Option<Instant> = None;
         let mut refresh_at = Instant::now() + LIVE_REFRESH;
 
-        while stdout_open || stderr_open {
+        while log_open {
             let line = tokio::select! {
-                line = stdout.next_line(), if stdout_open => match line {
-                    Ok(Some(line)) => Some(line),
-                    _ => { stdout_open = false; None }
-                },
-                line = stderr.next_line(), if stderr_open => match line {
-                    Ok(Some(line)) => Some(line),
-                    _ => { stderr_open = false; None }
+                line = logs.next_line() => match line {
+                    Some(line) => Some(line),
+                    None => { log_open = false; None }
                 },
                 () = sleep_until(reload_at.unwrap_or(refresh_at)) => {
                     if reload_at.take().is_none() && !still_allowed(&state, &jar, id).await {

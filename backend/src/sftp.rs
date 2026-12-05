@@ -3,16 +3,15 @@
 //! Each server can get its own SFTP-only SSH container (see
 //! `Runtime::create_sftp`): it mounts nothing but the server's data volume,
 //! chrooted, with files owned by the same user as the file manager. It has its
-//! own host port (from `SFTP_PORT_BASE`, default 2022) and follows the server's
-//! public/private exposure.
+//! own host port (from the node's SFTP port base; `SFTP_PORT_BASE`, default
+//! 2022, on the panel's own machine) and follows the server's public/private
+//! exposure. The container runs on the server's node.
 //!
 //! The login is a panel account: its username is the SFTP username and its
 //! panel password is the SFTP password. Passwords are only ever stored as a
 //! hash, so the panel checks the account password when SFTP is turned on and
 //! passes it straight to the container. The password is never stored in the
 //! panel database or sent to the browser.
-
-use std::collections::HashSet;
 
 use axum::{
     Json,
@@ -26,7 +25,7 @@ use crate::{
     auth::{ApiError, bad_request, conflict, current_user, forbidden, internal, verify_password},
     containers::Runtime,
     permissions::Permission,
-    servers::{ServerAccess, host_port_is_free, ready_container_access},
+    servers::{ServerAccess, ready_container_access},
     services::Exposure,
 };
 
@@ -34,7 +33,7 @@ use crate::{
 const LEGACY_SFTP_USER: &str = "lodestone";
 const DEFAULT_SFTP_PORT_BASE: u16 = 2022;
 
-fn sftp_port_base() -> u16 {
+pub(crate) fn sftp_port_base() -> u16 {
     std::env::var("SFTP_PORT_BASE")
         .ok()
         .and_then(|value| value.trim().parse().ok())
@@ -58,6 +57,9 @@ pub struct SftpResponse {
     state: Option<String>,
     /// The folder SFTP clients open; the server's files are inside it.
     folder: &'static str,
+    /// Host to connect to: the node's public host; empty means the panel's
+    /// own host name.
+    host: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,6 +112,13 @@ async fn response(
     container: &str,
 ) -> Result<Json<SftpResponse>, ApiError> {
     let stored = stored(state, id).await?;
+    let host: String = sqlx::query_scalar(
+        "SELECT n.public_host FROM servers s JOIN nodes n ON n.id = s.node_id WHERE s.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| internal("Could not load the SFTP settings."))?;
     let enabled = stored.port > 0;
     let live = if enabled {
         state
@@ -127,6 +136,7 @@ async fn response(
         exposure: stored.exposure,
         state: live,
         folder: "/data",
+        host,
     }))
 }
 
@@ -149,20 +159,28 @@ async fn access(
     Ok((container, access))
 }
 
-/// The lowest free SFTP port: not a server's port, not another server's
-/// SFTP port, and free on this machine.
-async fn next_sftp_port(state: &AppState) -> Result<u16, ApiError> {
-    let rows: Vec<(i64, i64)> = sqlx::query_as("SELECT port, sftp_port FROM servers")
-        .fetch_all(&state.db)
+/// The lowest free SFTP port on the server's node: not a server's port, not
+/// another server's SFTP port, and free on that node's host.
+async fn next_sftp_port(state: &AppState, node_id: i64) -> Result<u16, ApiError> {
+    let node = state
+        .runtime
+        .node(node_id)
+        .ok_or_else(|| internal("The server's node no longer exists."))?;
+    let used = crate::nodes::used_ports(state, node_id)
         .await
         .map_err(|_| internal("Could not allocate an SFTP port."))?;
-    let used: HashSet<i64> = rows
-        .into_iter()
-        .flat_map(|(port, sftp)| [port, sftp])
-        .collect();
-    (sftp_port_base()..=u16::MAX)
-        .find(|port| !used.contains(&i64::from(*port)) && host_port_is_free(*port))
-        .ok_or_else(|| internal("No free port is available for SFTP."))
+    let node = &node;
+    crate::nodes::allocate_port(node.sftp_port_base, &used, |batch| async move {
+        node.free_ports(&batch).await
+    })
+    .await
+    .map_err(|error| {
+        conflict(format!(
+            "Could not check ports on \"{}\": {error}",
+            node.name
+        ))
+    })?
+    .ok_or_else(|| internal("No free port is available for SFTP."))
 }
 
 /// (Re)create the SFTP container with `password` on `port`.
@@ -232,7 +250,7 @@ pub async fn set(
     Path(id): Path<i64>,
     Json(input): Json<SftpInput>,
 ) -> Result<Json<SftpResponse>, ApiError> {
-    let (container, _) = access(&state, id, &jar, true).await?;
+    let (container, server) = access(&state, id, &jar, true).await?;
     let user = current_user(&state.db, &jar).await?;
     let current = stored(&state, id).await?;
 
@@ -242,7 +260,7 @@ pub async fn set(
             .filter(|value| !value.is_empty())
             .ok_or_else(|| bad_request("Enter your Lodestone account password to turn on SFTP."))?;
         check_account_password(&state, user.id, &password).await?;
-        let port = next_sftp_port(&state).await?;
+        let port = next_sftp_port(&state, server.row.node_id()).await?;
         // Reserve the port first; the UNIQUE-free check above can race, so a
         // failed start releases it again.
         sqlx::query(

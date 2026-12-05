@@ -19,13 +19,12 @@ use axum::{
 use axum_extra::extract::cookie::CookieJar;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::{process::Stdio, time::Duration};
-use tokio::{io::AsyncWriteExt, process::Command};
-use tokio_util::io::ReaderStream;
+use std::time::Duration;
 
 use crate::{
     AppState,
     auth::{ApiError, bad_request, conflict, current_user, forbidden, internal, not_found},
+    nodes::runtime::FileCommand,
     permissions::Permission,
     servers::{ready_container_access, require_permission},
 };
@@ -144,7 +143,7 @@ fn exec_error(stderr: &str) -> ApiError {
 }
 
 /// Run a program in the container and return its stdout.
-async fn run(command: &mut Command) -> Result<Vec<u8>, ApiError> {
+async fn run(command: &mut FileCommand) -> Result<Vec<u8>, ApiError> {
     let output = tokio::time::timeout(COMMAND_TIMEOUT, command.output())
         .await
         .map_err(|_| internal("The server took too long to respond."))?
@@ -399,18 +398,13 @@ pub async fn write(
         &path.name()[..prefix_end],
         rand::random::<u64>()
     );
-    let mut child = state
+    let mut stdin = state
         .runtime
         .file_command(&container, true)
         .args(["tee", "--", &temporary])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+        .spawn_writer()
+        .await
         .map_err(|_| internal("Could not reach the container runtime."))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| internal("Could not write the file."))?;
 
     let mut stream = body.into_data_stream();
     let mut received: u64 = 0;
@@ -433,10 +427,8 @@ pub async fn write(
             break;
         }
     }
-    drop(stdin);
-
-    let output = child
-        .wait_with_output()
+    let output = stdin
+        .finish()
         .await
         .map_err(|_| internal("Could not write the file."))?;
     // Finish in a task of its own: if the browser disconnects now, keeping
@@ -889,22 +881,13 @@ pub async fn download(
             _ => return Err(bad_request("This entry cannot be downloaded.")),
         };
 
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+    // The program runs as long as the browser reads; a disconnect ends it.
+    let stdout = command
+        .spawn_reader()
+        .await
         .map_err(|_| internal("Could not reach the container runtime."))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| internal("Could not read the file."))?;
-    // The child is killed on drop; keep it alive until it finishes streaming.
-    // If the client disconnects, the closed pipe ends it.
-    tokio::spawn(async move {
-        let _ = child.wait().await;
-    });
 
-    let mut response = Body::from_stream(ReaderStream::new(stdout)).into_response();
+    let mut response = Body::from_stream(stdout).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::CONTENT_DISPOSITION, content_disposition(&file_name));

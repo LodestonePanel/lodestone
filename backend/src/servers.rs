@@ -4,7 +4,7 @@
 use axum::{
     Json,
     extract::{
-        Path, State,
+        Path, Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header},
@@ -13,12 +13,8 @@ use axum::{
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
-use std::{collections::HashSet, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    sync::mpsc,
-    time::Instant,
-};
+use std::time::Duration;
+use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     AppState,
@@ -29,6 +25,7 @@ use crate::{
     containers::{
         Limits, PowerAction, PowerError, ServerKind, Software, TemplateSettings, strip_formatting,
     },
+    nodes::{self, NodeHandle},
     permissions::{self, Permission},
     roles,
     services::{ConnectionScheme, Exposure},
@@ -55,9 +52,11 @@ macro_rules! select_server {
                     s.status, s.error, s.icon, s.created_at, s.installing,
                     s.avatar_key, s.memory_mb, s.cpu_cores, s.pids_limit,
                     s.service_key, s.service_name, s.service_collection,
-                    s.version, s.build, s.exposure, s.network_alias, s.connection
+                    s.version, s.build, s.exposure, s.network_alias, s.connection,
+                    s.node_id, n.name AS node_name, n.public_host AS node_public_host
                FROM servers s
-               JOIN users o ON o.id = s.owner_id ",
+               JOIN users o ON o.id = s.owner_id
+               JOIN nodes n ON n.id = s.node_id ",
             $tail
         )
     };
@@ -93,6 +92,9 @@ pub(crate) struct ServerRow {
     exposure: String,
     network_alias: String,
     connection: String,
+    node_id: i64,
+    node_name: String,
+    node_public_host: String,
 }
 
 /// A server together with the caller's permissions on it.
@@ -184,6 +186,19 @@ pub struct Server {
     /// themselves are only served by `GET /v0/servers/{id}/connection`.
     #[serde(skip_serializing_if = "Option::is_none")]
     database: Option<ConnectionScheme>,
+    /// The machine the server runs on.
+    node: ServerNode,
+}
+
+/// The node a server runs on, as shown with the server.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerNode {
+    id: i64,
+    name: String,
+    /// Host name players and SFTP clients connect to; empty means the
+    /// panel's own host name (the browser's).
+    public_host: String,
 }
 
 /// Connection details stored with a database server (JSON in
@@ -250,6 +265,10 @@ impl ServerRow {
         &self.container_name
     }
 
+    pub(crate) fn node_id(&self) -> i64 {
+        self.node_id
+    }
+
     pub(crate) fn owner(&self) -> UserSummary {
         UserSummary {
             id: self.owner_id,
@@ -297,6 +316,11 @@ impl From<ServerRow> for Server {
             network_alias: row.network_alias,
             version: row.version,
             build: row.build,
+            node: ServerNode {
+                id: row.node_id,
+                name: row.node_name,
+                public_host: row.node_public_host,
+            },
         }
     }
 }
@@ -336,6 +360,10 @@ pub struct CreateServerInput {
     owner_id: Option<i64>,
     /// Host port for the game; the lowest free one when omitted.
     port: Option<u16>,
+    /// Node to run on; the enabled, online node with the most free memory
+    /// when omitted.
+    #[serde(default)]
+    node: Option<i64>,
     #[serde(default)]
     software: Software,
     /// Minecraft keeps the itzg image; Docker runs a user-supplied image;
@@ -559,59 +587,77 @@ fn normalize_command(input: &str) -> Result<String, &'static str> {
     Ok(command.to_string())
 }
 
-pub(crate) use lodestone_runtime::host_port_is_free;
-
-/// Lowest port at or above the configured base that no Lodestone server uses and
-/// nothing else on the host is currently listening on.
-async fn next_free_port(state: &AppState) -> Result<u16, ApiError> {
-    let used: HashSet<i64> = sqlx::query_as::<_, (i64, i64)>("SELECT port, sftp_port FROM servers")
-        .fetch_all(&state.db)
+/// Lowest port at or above the node's base that no Lodestone server on that
+/// node uses and nothing else on the node's host is listening on.
+async fn next_free_port(state: &AppState, node: &NodeHandle) -> Result<u16, ApiError> {
+    let used = nodes::used_ports(state, node.id)
         .await
-        .map_err(|_| internal("Could not allocate a port."))?
-        .into_iter()
-        .flat_map(|(port, sftp)| [port, sftp])
-        .collect();
-
-    (state.runtime.port_base..=u16::MAX)
-        .find(|port| !used.contains(&i64::from(*port)) && host_port_is_free(*port))
-        .ok_or_else(|| internal("No free port is available for a new server."))
+        .map_err(|_| internal("Could not allocate a port."))?;
+    nodes::allocate_port(node.port_base, &used, |batch| async move {
+        node.free_ports(&batch).await
+    })
+    .await
+    .map_err(|error| {
+        conflict(format!(
+            "Could not check ports on \"{}\": {error}",
+            node.name
+        ))
+    })?
+    .ok_or_else(|| internal("No free port is available for a new server."))
 }
 
 /// Check a port the user picked: in range, not taken by another Lodestone server
-/// and not in use by anything else on the host.
-async fn check_requested_port(state: &AppState, port: u16) -> Result<(), ApiError> {
+/// on the same node and not in use by anything else on that node's host.
+async fn check_requested_port(
+    state: &AppState,
+    node: &NodeHandle,
+    port: u16,
+) -> Result<(), ApiError> {
     if port < MIN_PORT {
         return Err(bad_request(format!(
             "Choose a port between {MIN_PORT} and 65535."
         )));
     }
-    let taken =
-        sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE port = $1 OR sftp_port = $1")
-            .bind(i64::from(port))
-            .fetch_optional(&state.db)
-            .await
-            .map_err(|_| internal("Could not check the port."))?
-            .is_some();
+    let taken = nodes::used_ports(state, node.id)
+        .await
+        .map_err(|_| internal("Could not check the port."))?
+        .contains(&i64::from(port));
     if taken {
         return Err(conflict(format!(
-            "Port {port} is already used by another server."
+            "Port {port} is already used by another server on \"{}\".",
+            node.name
         )));
     }
-    if !host_port_is_free(port) {
-        return Err(conflict(format!(
-            "Port {port} is already in use on this machine."
-        )));
+    let free = node
+        .free_ports(&[port])
+        .await
+        .map_err(|error| conflict(format!("Could not check the port: {error}")))?;
+    if free.is_empty() {
+        return Err(conflict(if node.is_local() {
+            format!("Port {port} is already in use on this machine.")
+        } else {
+            format!("Port {port} is already in use on \"{}\".", node.name)
+        }));
     }
     Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortQuery {
+    /// Node the server will run on; the default node when omitted.
+    #[serde(default)]
+    node: Option<i64>,
 }
 
 /// The port a new server gets when none is chosen.
 pub async fn suggest_port(
     State(state): State<AppState>,
     jar: CookieJar,
+    Query(query): Query<PortQuery>,
 ) -> Result<Json<PortSuggestion>, ApiError> {
     current_user(&state.db, &jar).await?;
-    let port = next_free_port(&state).await?;
+    let node = nodes::choose_node(&state, query.node).await?;
+    let port = next_free_port(&state, &node).await?;
     Ok(Json(PortSuggestion { port }))
 }
 
@@ -786,6 +832,9 @@ pub struct ConnectionResponse {
     network: &'static str,
     /// Port to use together with `network_alias`.
     container_port: u16,
+    /// Host the database is reached at from outside: the node's public
+    /// host; empty means the panel's own host name.
+    host: String,
 }
 
 /// `GET /v0/servers/{id}/connection` — credentials of a database server.
@@ -815,6 +864,7 @@ pub async fn connection(
         database: stored.database,
         port: row.port,
         exposure: Exposure::parse(&row.exposure),
+        host: row.node_public_host,
         network_alias: row.network_alias,
         network: crate::containers::SHARED_NETWORK,
     }))
@@ -965,7 +1015,11 @@ pub async fn update_server(
     if port_changed {
         // The current server still publishes its own port, so only an actually
         // changed port needs a uniqueness and availability check.
-        check_requested_port(&state, input.port).await?;
+        let node = state
+            .runtime
+            .node(access.row.node_id)
+            .ok_or_else(|| internal("The server's node no longer exists."))?;
+        check_requested_port(&state, &node, input.port).await?;
     }
 
     sqlx::query(
@@ -1485,8 +1539,9 @@ pub async fn create_server(
         return Err(bad_request("The selected owner does not exist."));
     }
 
+    let node = nodes::choose_node(&state, input.node).await?;
     if let Some(port) = input.port {
-        check_requested_port(&state, port).await?;
+        check_requested_port(&state, &node, port).await?;
     }
 
     // Two concurrent creations can pick the same port; the UNIQUE constraint
@@ -1495,7 +1550,7 @@ pub async fn create_server(
     for _ in 0..5 {
         let port = match input.port {
             Some(port) => port,
-            None => next_free_port(&state).await?,
+            None => next_free_port(&state, &node).await?,
         };
         // Servers created before the rename keep their `granite-mc-…` names.
         let container = format!("lodestone-{:016x}", rand::random::<u64>());
@@ -1505,9 +1560,9 @@ pub async fn create_server(
                  (name, description, owner_id, created_by, container_name, port, software,
                   kind, image, installing, memory_mb, cpu_cores, pids_limit,
                   service_key, service_name, service_collection, version, build,
-                  exposure, network_alias, connection)
+                  exposure, network_alias, connection, node_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                     $19, $20, $21)
+                     $19, $20, $21, $22)
              RETURNING id",
         )
         .bind(&name)
@@ -1536,10 +1591,12 @@ pub async fn create_server(
         // Filled in below once the id is known.
         .bind("")
         .bind(&connection)
+        .bind(node.id)
         .fetch_one(&state.db)
         .await
         {
             Ok(id) => {
+                state.runtime.remember(&container, node.id);
                 created = Some((id, container, port));
                 break;
             }
@@ -1903,8 +1960,8 @@ async fn run_console(
         return;
     }
 
-    let mut child = match state.runtime.follow_logs(&container, LOG_TAIL_LINES) {
-        Ok(child) => child,
+    let mut logs = match state.runtime.follow_logs(&container, LOG_TAIL_LINES).await {
+        Ok(logs) => logs,
         Err(error) => {
             send(
                 &mut socket,
@@ -1917,12 +1974,7 @@ async fn run_console(
         }
     };
 
-    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        return;
-    };
-    let mut stdout = BufReader::new(stdout).lines();
-    let mut stderr = BufReader::new(stderr).lines();
-    let (mut stdout_open, mut stderr_open) = (true, true);
+    let mut log_open = true;
 
     // Command responses arrive from spawned tasks so a slow command never
     // blocks the log stream.
@@ -1933,15 +1985,11 @@ async fn run_console(
     let mut recheck = tokio::time::interval(CONSOLE_RECHECK_INTERVAL);
     recheck.reset();
 
-    while stdout_open || stderr_open {
+    while log_open {
         let event = tokio::select! {
-            line = stdout.next_line(), if stdout_open => match line {
-                Ok(Some(line)) => Some(ConsoleEvent::Log { line: strip_formatting(&line) }),
-                _ => { stdout_open = false; None }
-            },
-            line = stderr.next_line(), if stderr_open => match line {
-                Ok(Some(line)) => Some(ConsoleEvent::Log { line: strip_formatting(&line) }),
-                _ => { stderr_open = false; None }
+            line = logs.next_line() => match line {
+                Some(line) => Some(ConsoleEvent::Log { line: strip_formatting(&line) }),
+                None => { log_open = false; None }
             },
             Some(response) = responses.recv() => Some(response),
             _ = recheck.tick() => match console_access(&state, &jar, id).await {

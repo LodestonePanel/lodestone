@@ -42,7 +42,7 @@ pub fn spawn_sampler(state: AppState) {
         let mut round: u32 = 0;
         loop {
             ticker.tick().await;
-            if let Err(error) = sample(&state).await {
+            if let Err(error) = sample(&state.db, &state.runtime).await {
                 eprintln!("Could not record server usage: {error}");
             }
             round = round.wrapping_add(1);
@@ -60,26 +60,28 @@ pub fn spawn_sampler(state: AppState) {
     });
 }
 
-async fn sample(state: &AppState) -> Result<(), sqlx::Error> {
+/// One sampling round across all nodes. Offline nodes are skipped by
+/// `Runtimes`, so their servers simply get no sample this round.
+async fn sample(db: &crate::db::Db, runtime: &crate::nodes::Runtimes) -> Result<(), sqlx::Error> {
     let rows: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, container_name FROM servers WHERE status = 'ready'")
-            .fetch_all(&state.db)
+            .fetch_all(db)
             .await?;
     if rows.is_empty() {
         return Ok(());
     }
-    let states = state.runtime.states().await;
+    let states = runtime.states().await;
     let running: Vec<String> = rows
         .iter()
         .filter(|(_, container)| states.get(container).is_some_and(|s| s == "running"))
         .map(|(_, container)| container.clone())
         .collect();
-    let stats = state.runtime.stats(&running).await;
+    let stats = runtime.stats(&running).await;
     if stats.is_empty() {
         return Ok(());
     }
     // One call for every volume, instead of one `du` per server.
-    let sizes = state.runtime.volume_sizes().await;
+    let sizes = runtime.volume_sizes().await;
     // Align samples to the interval so every server shares timestamps.
     let step = SAMPLE_INTERVAL.as_secs() as i64;
     let now = unix_now() / step * step;
@@ -105,7 +107,7 @@ async fn sample(state: &AppState) -> Result<(), sqlx::Error> {
         .bind(i64::try_from(usage.memory_bytes).unwrap_or(i64::MAX))
         .bind(i64::try_from(usage.memory_limit_bytes).unwrap_or(i64::MAX))
         .bind(i64::try_from(disk).unwrap_or(i64::MAX))
-        .execute(&state.db)
+        .execute(db)
         .await;
         if let Err(error) = inserted {
             eprintln!("Could not record usage of server {id}: {error}");
@@ -262,5 +264,87 @@ mod tests {
         assert_eq!(hour.range, Range::Hour);
         assert_eq!(day.range, Range::Day);
         assert_eq!(default.range, Range::Hour);
+    }
+
+    /// A sampling round records the servers of reachable nodes and skips a
+    /// node that does not answer, without failing.
+    #[tokio::test]
+    async fn sampler_skips_offline_nodes() {
+        use axum::{
+            Router,
+            routing::{get, post},
+        };
+        use serde_json::json;
+
+        let agent = Router::new()
+            .route(
+                "/v1/containers/states",
+                get(|| async { Json(json!({"states": {"remote-a": "running"}})) }),
+            )
+            .route(
+                "/v1/containers/stats",
+                post(|| async {
+                    Json(json!({"stats": {"remote-a": {
+                        "cpu_percent": 12.5, "memory_bytes": 100, "memory_limit_bytes": 1000
+                    }}}))
+                }),
+            )
+            .route(
+                "/v1/volumes/sizes",
+                get(|| async { Json(json!({"sizes": {"remote-a-data": 42}})) }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let alive = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, agent).await.unwrap() });
+        // A port nothing listens on.
+        let dead = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap()
+        };
+
+        let db = crate::db::memory().await;
+        let key = crate::nodes::secret::SecretKey::generate();
+        for (name, addr) in [("alive", alive), ("dead", dead)] {
+            sqlx::query("INSERT INTO nodes (name, url, token_encrypted) VALUES ($1, $2, $3)")
+                .bind(name)
+                .bind(format!("http://{addr}"))
+                .bind(key.encrypt("token"))
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        sqlx::query("INSERT INTO users (username, email, password_hash) VALUES ('a', 'a@x', 'x')")
+            .execute(&db)
+            .await
+            .unwrap();
+        for (container, port, node) in [("remote-a", 25565, 2), ("remote-b", 25565, 3)] {
+            sqlx::query(
+                "INSERT INTO servers (name, owner_id, created_by, container_name, port, node_id, status)
+                 VALUES ('s', 1, 1, $1, $2, $3, 'ready')",
+            )
+            .bind(container)
+            .bind(port)
+            .bind(node)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let runtime =
+            crate::nodes::Runtimes::new(db.clone(), crate::containers::Runtime::from_env(), key);
+        runtime.reload().await.unwrap();
+
+        let started = std::time::Instant::now();
+        sample(&db, &runtime).await.unwrap();
+        let rows: Vec<(i64, f64, i64)> =
+            sqlx::query_as("SELECT server_id, cpu_percent, disk_bytes FROM server_usage")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(rows, vec![(1, 12.5, 42)]);
+        assert!(runtime.node(2).unwrap().is_online());
+        assert!(!runtime.node(3).unwrap().is_online());
+        // Later rounds no longer wait for the dead node.
+        sample(&db, &runtime).await.unwrap();
+        assert!(started.elapsed() < Duration::from_secs(15));
     }
 }

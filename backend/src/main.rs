@@ -9,6 +9,7 @@ mod databases;
 mod db;
 mod files;
 mod invites;
+mod nodes;
 mod permissions;
 mod players;
 mod plugins;
@@ -44,7 +45,9 @@ use tracing_subscriber::EnvFilter;
 #[derive(Clone)]
 pub struct AppState {
     pub db: db::Db,
-    pub runtime: Arc<containers::Runtime>,
+    /// Container runtimes of all nodes; routes each call to the node the
+    /// server lives on.
+    pub runtime: Arc<nodes::Runtimes>,
     pub storage: Arc<s3::Storage>,
     pub login_limit: Arc<ratelimit::RateLimiter>,
     pub register_limit: Arc<ratelimit::RateLimiter>,
@@ -69,9 +72,14 @@ async fn main() {
         .init();
 
     let db = db::connect().await.expect("failed to initialize database");
+    let node_key = nodes::secret::load(&db)
+        .await
+        .expect("failed to load the node secret key");
+    let runtime = nodes::Runtimes::new(db.clone(), containers::Runtime::from_env(), node_key);
+    runtime.reload().await.expect("failed to load nodes");
     let state = AppState {
         db,
-        runtime: Arc::new(containers::Runtime::from_env()),
+        runtime: Arc::new(runtime),
         storage: Arc::new(s3::Storage::from_env().expect("failed to configure S3 credentials")),
         login_limit: Arc::new(ratelimit::RateLimiter::new(
             5,
@@ -82,6 +90,9 @@ async fn main() {
             std::time::Duration::from_secs(10 * 60),
         )),
     };
+    // Know which nodes are reachable before recovering their servers.
+    nodes::check_all(&state).await;
+    nodes::spawn_health_poll(state.clone());
     usage::spawn_sampler(state.clone());
     servers::recover_interrupted(&state)
         .await
@@ -114,6 +125,12 @@ async fn main() {
         .route("/v0/admin/roles", get(roles::list).post(roles::create))
         .route("/v0/admin/servers/usage", get(servers::usage))
         .route("/v0/admin/servers/power", post(servers::bulk_power))
+        .route("/v0/admin/nodes", get(nodes::list).post(nodes::create))
+        .route(
+            "/v0/admin/nodes/{id}",
+            patch(nodes::update).delete(nodes::delete),
+        )
+        .route("/v0/nodes", get(nodes::choices))
         .route(
             "/v0/admin/roles/{id}",
             patch(roles::update).delete(roles::delete),

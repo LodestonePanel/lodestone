@@ -17,12 +17,12 @@ use axum::{
 use axum_extra::extract::cookie::CookieJar;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::VecDeque, process::Stdio, time::Duration};
-use tokio::{io::AsyncWriteExt, process::Command};
+use std::{collections::VecDeque, time::Duration};
 
 use crate::{
     AppState,
     auth::{ApiError, User, bad_request, conflict, current_user, internal, not_found},
+    nodes::runtime::{CommandOutput, FileCommand},
     permissions::Permission,
     servers::{ready_container_access, require_permission},
 };
@@ -374,14 +374,14 @@ async fn authorize(
     Ok((container, user, software))
 }
 
-async fn command_output(command: &mut Command) -> Result<std::process::Output, ApiError> {
+async fn command_output(command: &mut FileCommand) -> Result<CommandOutput, ApiError> {
     tokio::time::timeout(COMMAND_TIMEOUT, command.output())
         .await
         .map_err(|_| internal("The server took too long to respond."))?
         .map_err(|_| internal("Could not reach the container runtime."))
 }
 
-async fn run(command: &mut Command) -> Result<Vec<u8>, ApiError> {
+async fn run(command: &mut FileCommand) -> Result<Vec<u8>, ApiError> {
     let output = command_output(command).await?;
     if output.status.success() {
         Ok(output.stdout)
@@ -432,23 +432,17 @@ async fn write_file(
         rand::random::<u64>()
     );
 
-    let mut child = state
+    let mut writer = state
         .runtime
         .file_command(container, true)
         .args(["tee", "--", &temporary])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+        .spawn_writer()
+        .await
         .map_err(|_| internal("Could not reach the container runtime."))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| internal("Could not write the plugin file."))?;
-    let write_result = stdin.write_all(bytes).await;
-    drop(stdin);
+    let write_result = writer.write_all(bytes).await;
 
-    let output = child
-        .wait_with_output()
+    let output = writer
+        .finish()
         .await
         .map_err(|_| internal("Could not write the plugin file."))?;
     let result = match write_result {
