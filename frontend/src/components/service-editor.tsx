@@ -390,29 +390,29 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
           <Tabs
             value={section}
             onValueChange={setSection}
-            className="mt-6 flex flex-col gap-4 lg:flex-row! lg:gap-8"
+            className="mt-6 flex flex-col gap-6 lg:flex-row! lg:gap-8"
           >
             <aside className="shrink-0">
-              <TabsList className="grid h-auto! w-full grid-cols-3 gap-2 p-2 md:flex md:w-64 md:flex-col md:items-stretch md:p-3">
+              <TabsList className="grid h-auto! w-full grid-cols-3 gap-1.5 p-1.5 lg:flex lg:w-56 lg:flex-col lg:items-stretch lg:gap-1 lg:p-2">
                 <TabsTrigger
                   value="general"
-                  className="h-auto! min-w-0 whitespace-normal! px-2! py-3! text-xs md:justify-start md:whitespace-nowrap md:px-4! md:text-sm"
+                  className="h-auto! min-w-0 px-2! py-2! text-[11px] sm:text-xs lg:justify-start lg:px-3! lg:text-sm"
                 >
-                  <ServerIcon className="size-4 mr-1.5 md:mr-2" />
+                  <ServerIcon className="hidden size-4 shrink-0 sm:block sm:mr-1.5 lg:mr-2" />
                   General
                 </TabsTrigger>
                 <TabsTrigger
                   value="process"
-                  className="h-auto! min-w-0 whitespace-normal! px-2! py-3! text-xs md:justify-start md:whitespace-nowrap md:px-4! md:text-sm"
+                  className="h-auto! min-w-0 px-2! py-2! text-[11px] sm:text-xs lg:justify-start lg:px-3! lg:text-sm"
                 >
-                  <Terminal className="size-4 mr-1.5 md:mr-2" />
+                  <Terminal className="hidden size-4 shrink-0 sm:block sm:mr-1.5 lg:mr-2" />
                   Process Management
                 </TabsTrigger>
                 <TabsTrigger
                   value="install"
-                  className="h-auto! min-w-0 whitespace-normal! px-2! py-3! text-xs md:justify-start md:whitespace-nowrap md:px-4! md:text-sm"
+                  className="h-auto! min-w-0 px-2! py-2! text-[11px] sm:text-xs lg:justify-start lg:px-3! lg:text-sm"
                 >
-                  <GitBranch className="size-4 mr-1.5 md:mr-2" />
+                  <GitBranch className="hidden size-4 shrink-0 sm:block sm:mr-1.5 lg:mr-2" />
                   Install Script
                 </TabsTrigger>
               </TabsList>

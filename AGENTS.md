@@ -99,8 +99,9 @@ backend on port 8080). CI runs on PRs to `main` via `.github/workflows/ci.yml`.
 - `frontend/src/app/admin/services/[key]/page.tsx` — edit service page.
 - `frontend/src/components/service-editor.tsx` — shared create/edit page
   component with Visual editor / TOML editor tabs at the top; the Visual editor
-  contains a spacious General / Process Management / Install Script sidebar that
-  becomes top tabs on small screens (client-only, uses `next/dynamic` for Monaco).
+  contains a General / Process Management / Install Script sidebar on large
+  screens and the same tabs laid out horizontally below the Visual/TOML tabs on
+  smaller screens (client-only, uses `next/dynamic` for Monaco).
 - `frontend/src/components/create-server-dialog.tsx` — picks a service, then
   names the server.
 - `frontend/src/components/toml-editor.tsx` — Monaco editor (TOML + shell), client-only.
