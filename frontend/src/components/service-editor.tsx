@@ -30,17 +30,28 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { createService, getServices, getShells, updateService } from "@/lib/api";
-import { draftToToml, INITIAL_DRAFT, missingRequiredFields, ServiceDraft, tomlToDraft, type NamedImage, type NamedCommand } from "@/lib/toml";
+import {
+  createService,
+  getServices,
+  getShells,
+  updateService,
+} from "@/lib/api";
+import {
+  draftToToml,
+  INITIAL_DRAFT,
+  missingRequiredFields,
+  ServiceDraft,
+  tomlToDraft,
+  type NamedImage,
+  type NamedCommand,
+} from "@/lib/toml";
 import type { Service } from "@/lib/types";
 
 const TomlEditor = dynamic(
@@ -53,9 +64,20 @@ const ShellEditor = dynamic(
   { ssr: false, loading: () => <div className="h-80" /> },
 );
 
-const SHELLS = ["/bin/sh", "/bin/bash", "/bin/ash", "/bin/zsh", "/bin/fish", "/usr/bin/env"] as const;
+const SHELLS = [
+  "/bin/sh",
+  "/bin/bash",
+  "/bin/ash",
+  "/bin/zsh",
+  "/bin/fish",
+  "/usr/bin/env",
+] as const;
 
-function SectionTitle({ children, icon, description }: {
+function SectionTitle({
+  children,
+  icon,
+  description,
+}: {
   children: React.ReactNode;
   icon: React.ReactNode;
   description?: string;
@@ -67,13 +89,20 @@ function SectionTitle({ children, icon, description }: {
       </div>
       <div>
         <h3 className="font-medium text-lg">{children}</h3>
-        {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
+        {description && (
+          <p className="text-sm text-muted-foreground mt-0.5">{description}</p>
+        )}
       </div>
     </div>
   );
 }
 
-function FormField({ label, children, required, helper }: {
+function FormField({
+  label,
+  children,
+  required,
+  helper,
+}: {
   label: string;
   children: React.ReactNode;
   required?: boolean;
@@ -83,7 +112,11 @@ function FormField({ label, children, required, helper }: {
     <div className="grid gap-1.5">
       <Label className="flex items-center gap-1.5">
         {label}
-        {required && <span className="text-destructive" aria-hidden="true">*</span>}
+        {required && (
+          <span className="text-destructive" aria-hidden="true">
+            *
+          </span>
+        )}
       </Label>
       {children}
       {helper && <p className="text-xs text-muted-foreground">{helper}</p>}
@@ -226,13 +259,16 @@ export function ServiceEditor({
 
   // Load available services for "Copy settings from" dropdowns
   useEffect(() => {
-    getServices().then(setServices).catch(() => {});
+    getServices()
+      .then(setServices)
+      .catch(() => {});
   }, []);
 
   // Initialize from initialService (for edit mode) or reset to defaults
   useEffect(() => {
     if (initialService) {
-      const nextSource = initialService.source ?? draftToToml(INITIAL_DRAFT, key);
+      const nextSource =
+        initialService.source ?? draftToToml(INITIAL_DRAFT, key);
       setSource(nextSource);
       setDraft(tomlToDraft(nextSource));
       setView("visual");
@@ -250,7 +286,9 @@ export function ServiceEditor({
       try {
         setDraft(tomlToDraft(source));
       } catch {
-        setError("Invalid TOML — fix errors before switching to Visual editor.");
+        setError(
+          "Invalid TOML — fix errors before switching to Visual editor.",
+        );
         return;
       }
     } else {
@@ -260,17 +298,16 @@ export function ServiceEditor({
     setView(next);
   }
 
-  function update<K extends keyof ServiceDraft>(field: K, value: ServiceDraft[K]) {
+  function update<K extends keyof ServiceDraft>(
+    field: K,
+    value: ServiceDraft[K],
+  ) {
     const next = { ...draft, [field]: value };
     setDraft(next);
     if (view === "visual") setSource(draftToToml(next, key));
   }
 
-  function updateNested<T>(
-    field: keyof ServiceDraft,
-    index: number,
-    value: T,
-  ) {
+  function updateNested<T>(field: keyof ServiceDraft, index: number, value: T) {
     const current = draft[field] as T[];
     const next = [...current];
     next[index] = value;
@@ -304,7 +341,9 @@ export function ServiceEditor({
       router.push("/admin");
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save the service.");
+      setError(
+        cause instanceof Error ? cause.message : "Could not save the service.",
+      );
     } finally {
       setPending(false);
     }
@@ -314,7 +353,9 @@ export function ServiceEditor({
     if (!key) return;
     setDeleting(true);
     try {
-      await fetch(`/api/services/${encodeURIComponent(key)}`, { method: "DELETE" });
+      await fetch(`/api/services/${encodeURIComponent(key)}`, {
+        method: "DELETE",
+      });
       router.push("/admin");
       router.refresh();
     } catch {
@@ -345,7 +386,9 @@ export function ServiceEditor({
             Delete
           </Button>
           <Button onClick={handleSave} disabled={pending}>
-            {pending && <Loader2 className="size-4 mr-1.5 animate-spin motion-reduce:animate-none" />}
+            {pending && (
+              <Loader2 className="size-4 mr-1.5 animate-spin motion-reduce:animate-none" />
+            )}
             <Save className="size-4 mr-1.5" />
             {isEdit ? "Save changes" : "Save service"}
           </Button>
@@ -429,12 +472,17 @@ export function ServiceEditor({
                     <Switch
                       id="service-force-ip"
                       checked={draft.forceOutgoingIp}
-                      onCheckedChange={(checked) => update("forceOutgoingIp", checked)}
+                      onCheckedChange={(checked) =>
+                        update("forceOutgoingIp", checked)
+                      }
                     />
                   </FormField>
                 </div>
 
-                <FormField label="File denylist" helper="Files the end user cannot edit (comma-separated)">
+                <FormField
+                  label="File denylist"
+                  helper="Files the end user cannot edit (comma-separated)"
+                >
                   <KeyValueList
                     entries={draft.fileDenylist}
                     onChange={(v) => update("fileDenylist", v)}
@@ -442,7 +490,10 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Features" helper="Features this service supports (comma-separated)">
+                <FormField
+                  label="Features"
+                  helper="Features this service supports (comma-separated)"
+                >
                   <KeyValueList
                     entries={draft.features}
                     onChange={(v) => update("features", v)}
@@ -450,7 +501,10 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Tags" helper="Tags for filtering and discovery (comma-separated)">
+                <FormField
+                  label="Tags"
+                  helper="Tags for filtering and discovery (comma-separated)"
+                >
                   <KeyValueList
                     entries={draft.tags}
                     onChange={(v) => update("tags", v)}
@@ -458,9 +512,14 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Docker images" helper="The first image is used as default">
+                <FormField
+                  label="Docker images"
+                  helper="The first image is used as default"
+                >
                   <NamedEntryList
-                    entries={draft.dockerImages as { name: string; image: string }[]}
+                    entries={
+                      draft.dockerImages as { name: string; image: string }[]
+                    }
                     onChange={(v) => update("dockerImages", v as NamedImage[])}
                     nameLabel="Image name"
                     valueLabel="Image URI"
@@ -470,10 +529,21 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Startup commands" required helper="The first command is the default">
+                <FormField
+                  label="Startup commands"
+                  required
+                  helper="The first command is the default"
+                >
                   <NamedEntryList
-                    entries={draft.startupCommands as { name: string; command: string }[]}
-                    onChange={(v) => update("startupCommands", v as NamedCommand[])}
+                    entries={
+                      draft.startupCommands as {
+                        name: string;
+                        command: string;
+                      }[]
+                    }
+                    onChange={(v) =>
+                      update("startupCommands", v as NamedCommand[])
+                    }
                     nameLabel="Display name"
                     valueLabel="Command"
                     valuePlaceholder="java -Xms128M -XX:MaxRAMPercentage=95.0 -jar {{SERVER_JARFILE}}"
@@ -509,7 +579,11 @@ export function ServiceEditor({
                   </NativeSelect>
                 </FormField>
 
-                <FormField label="Stop command" required helper="Command sent to stop the server gracefully (use ^C for SIGINT)">
+                <FormField
+                  label="Stop command"
+                  required
+                  helper="Command sent to stop the server gracefully (use ^C for SIGINT)"
+                >
                   <Input
                     id="service-stop-command"
                     value={draft.stopCommand}
@@ -519,7 +593,10 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Start configuration" helper="JSON: values the daemon watches to determine startup completion">
+                <FormField
+                  label="Start configuration"
+                  helper="JSON: values the daemon watches to determine startup completion"
+                >
                   <Textarea
                     id="service-start-config"
                     value={draft.startConfig}
@@ -530,7 +607,10 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Configuration files" helper="JSON: files to modify and what parts to change">
+                <FormField
+                  label="Configuration files"
+                  helper="JSON: files to modify and what parts to change"
+                >
                   <Textarea
                     id="service-config-files"
                     value={draft.configFiles}
@@ -541,7 +621,10 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Log configuration" helper="JSON: where logs are stored and custom log settings">
+                <FormField
+                  label="Log configuration"
+                  helper="JSON: where logs are stored and custom log settings"
+                >
                   <Textarea
                     id="service-log-config"
                     value={draft.logConfig}
@@ -579,7 +662,11 @@ export function ServiceEditor({
                   </NativeSelect>
                 </FormField>
 
-                <FormField label="Script Container" required helper="Docker image containing the install environment">
+                <FormField
+                  label="Script Container"
+                  required
+                  helper="Docker image containing the install environment"
+                >
                   <Input
                     id="service-script-container"
                     value={draft.scriptContainer}
@@ -589,7 +676,11 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField label="Script Entry" required helper="Shell/interpreter to run the install script">
+                <FormField
+                  label="Script Entry"
+                  required
+                  helper="Shell/interpreter to run the install script"
+                >
                   <NativeSelect
                     value={draft.scriptEntry}
                     onChange={(e) => update("scriptEntry", e.target.value)}
@@ -603,7 +694,10 @@ export function ServiceEditor({
                   </NativeSelect>
                 </FormField>
 
-                <FormField label="Install script" helper="Shell script to install server files into /mnt/server">
+                <FormField
+                  label="Install script"
+                  helper="Shell script to install server files into /mnt/server"
+                >
                   <ShellEditor
                     value={draft.installScript}
                     onChange={(v) => update("installScript", v)}
@@ -624,17 +718,26 @@ export function ServiceEditor({
       </div>
 
       {error && (
-        <div className="mt-6 rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
+        <div
+          className="mt-6 rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          role="alert"
+        >
           {error}
         </div>
       )}
 
-      <AlertDialog open={deleting} onOpenChange={(open) => { if (!open) setDeleting(false); }}>
+      <AlertDialog
+        open={deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(false);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this service?</AlertDialogTitle>
             <AlertDialogDescription>
-              The TOML file is removed. Servers already using this service keep running.
+              The TOML file is removed. Servers already using this service keep
+              running.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

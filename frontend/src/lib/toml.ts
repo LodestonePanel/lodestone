@@ -113,8 +113,10 @@ function tomlString(value: string): string {
     .replace(/\n/g, "\\n")
     .replace(/\r/g, "\\r")
     .replace(/\t/g, "\\t")
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, (character) =>
-      `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    .replace(
+      /[\x00-\x08\x0b\x0c\x0e-\x1f]/g,
+      (character) =>
+        `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
     )}"`;
 }
 
@@ -131,8 +133,12 @@ function tomlArray(values: string[]): string {
 }
 
 export function draftToToml(draft: ServiceDraft, key?: string): string {
-  const firstImage = draft.dockerImages.find((entry) => entry.image.trim())?.image.trim() ?? "";
-  const firstCommand = draft.startupCommands.find((entry) => entry.command.trim())?.command.trim() ?? "";
+  const firstImage =
+    draft.dockerImages.find((entry) => entry.image.trim())?.image.trim() ?? "";
+  const firstCommand =
+    draft.startupCommands
+      .find((entry) => entry.command.trim())
+      ?.command.trim() ?? "";
 
   const lines: string[] = [
     HEADER,
@@ -212,13 +218,20 @@ function unescapeTomlString(value: string): string {
     /\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[btnfr"\\])/g,
     (match, code: string) => {
       switch (code) {
-        case "b": return "\b";
-        case "t": return "\t";
-        case "n": return "\n";
-        case "f": return "\f";
-        case "r": return "\r";
-        case '"': return '"';
-        case "\\": return "\\";
+        case "b":
+          return "\b";
+        case "t":
+          return "\t";
+        case "n":
+          return "\n";
+        case "f":
+          return "\f";
+        case "r":
+          return "\r";
+        case '"':
+          return '"';
+        case "\\":
+          return "\\";
         default: {
           const point = Number.parseInt(code.slice(1), 16);
           return point <= 0x10ffff ? String.fromCodePoint(point) : match;
@@ -264,12 +277,16 @@ function parseValue(raw: string): string | number | boolean | string[] {
   return value;
 }
 
-function asText(value: string | number | boolean | string[] | undefined): string {
+function asText(
+  value: string | number | boolean | string[] | undefined,
+): string {
   if (value === undefined) return "";
   return typeof value === "string" ? value : String(value);
 }
 
-function asArray(value: string | number | boolean | string[] | undefined): string[] {
+function asArray(
+  value: string | number | boolean | string[] | undefined,
+): string[] {
   return Array.isArray(value) ? value : [];
 }
 
@@ -292,18 +309,41 @@ function parseNamedBlock(
   return entries.filter((entry) => entry.name || entry.value);
 }
 
-function assign(draft: ServiceDraft, section: string, key: string, value: string | number | boolean | string[]): void {
+function assign(
+  draft: ServiceDraft,
+  section: string,
+  key: string,
+  value: string | number | boolean | string[],
+): void {
   if (section === "") {
     switch (key) {
-      case "name": draft.name = asText(value); break;
-      case "author": draft.author = asText(value); break;
-      case "description": draft.description = asText(value); break;
-      case "update_url": draft.updateUrl = asText(value); break;
-      case "force_outgoing_ip": draft.forceOutgoingIp = value === true; break;
-      case "file_denylist": draft.fileDenylist = asArray(value); break;
-      case "features": draft.features = asArray(value); break;
-      case "tags": draft.tags = asArray(value); break;
-      case "software": draft.software = asText(value); break;
+      case "name":
+        draft.name = asText(value);
+        break;
+      case "author":
+        draft.author = asText(value);
+        break;
+      case "description":
+        draft.description = asText(value);
+        break;
+      case "update_url":
+        draft.updateUrl = asText(value);
+        break;
+      case "force_outgoing_ip":
+        draft.forceOutgoingIp = value === true;
+        break;
+      case "file_denylist":
+        draft.fileDenylist = asArray(value);
+        break;
+      case "features":
+        draft.features = asArray(value);
+        break;
+      case "tags":
+        draft.tags = asArray(value);
+        break;
+      case "software":
+        draft.software = asText(value);
+        break;
       case "image":
         if (draft.dockerImages.every((entry) => !entry.image))
           draft.dockerImages = [{ name: "Default", image: asText(value) }];
@@ -329,21 +369,39 @@ function assign(draft: ServiceDraft, section: string, key: string, value: string
 
   if (section === "process") {
     switch (key) {
-      case "copy_from": draft.copyProcessFrom = asText(value); break;
-      case "stop": draft.stopCommand = asText(value); break;
-      case "start_config": draft.startConfig = asText(value); break;
-      case "config_files": draft.configFiles = asText(value); break;
-      case "log_config": draft.logConfig = asText(value); break;
+      case "copy_from":
+        draft.copyProcessFrom = asText(value);
+        break;
+      case "stop":
+        draft.stopCommand = asText(value);
+        break;
+      case "start_config":
+        draft.startConfig = asText(value);
+        break;
+      case "config_files":
+        draft.configFiles = asText(value);
+        break;
+      case "log_config":
+        draft.logConfig = asText(value);
+        break;
     }
     return;
   }
 
   if (section === "install") {
     switch (key) {
-      case "copy_from": draft.copyInstallFrom = asText(value); break;
-      case "container": draft.scriptContainer = asText(value); break;
-      case "entry": draft.scriptEntry = asText(value); break;
-      case "script": draft.installScript = asText(value); break;
+      case "copy_from":
+        draft.copyInstallFrom = asText(value);
+        break;
+      case "container":
+        draft.scriptContainer = asText(value);
+        break;
+      case "entry":
+        draft.scriptEntry = asText(value);
+        break;
+      case "script":
+        draft.installScript = asText(value);
+        break;
     }
   }
 }
@@ -376,11 +434,20 @@ export function tomlToDraft(source: string): ServiceDraft {
         ) {
           block.push(lines[++index].trim());
         }
-        const entries = parseNamedBlock(block, section === "docker_images" ? "image" : "command");
+        const entries = parseNamedBlock(
+          block,
+          section === "docker_images" ? "image" : "command",
+        );
         if (section === "docker_images") {
-          draft.dockerImages = entries.map((entry) => ({ name: entry.name, image: entry.value }));
+          draft.dockerImages = entries.map((entry) => ({
+            name: entry.name,
+            image: entry.value,
+          }));
         } else if (section === "startup_commands") {
-          draft.startupCommands = entries.map((entry) => ({ name: entry.name, command: entry.value }));
+          draft.startupCommands = entries.map((entry) => ({
+            name: entry.name,
+            command: entry.value,
+          }));
         }
       }
       continue;
@@ -415,7 +482,12 @@ export function tomlToDraft(source: string): ServiceDraft {
           value += `\n${next}`;
         }
       }
-      assign(draft, section, key, delimiter === "'''" ? value : unescapeTomlString(value));
+      assign(
+        draft,
+        section,
+        key,
+        delimiter === "'''" ? value : unescapeTomlString(value),
+      );
       continue;
     }
 

@@ -2,14 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import {
-  ArrowLeft,
-  Boxes,
-  Loader2,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ArrowLeft, Boxes, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -65,7 +58,11 @@ export default function AdminPage() {
       setDeleting(null);
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not delete the service.");
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not delete the service.",
+      );
     } finally {
       setBusy(false);
     }
@@ -74,11 +71,18 @@ export default function AdminPage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="ghost" nativeButton={false} render={<Link href="/dashboard" />}>
+        <Button
+          variant="ghost"
+          nativeButton={false}
+          render={<Link href="/dashboard" />}
+        >
           <ArrowLeft data-icon="inline-start" />
           Dashboard
         </Button>
-        <Button nativeButton={false} render={<Link href="/admin/services/new" />}>
+        <Button
+          nativeButton={false}
+          render={<Link href="/admin/services/new" />}
+        >
           <Plus data-icon="inline-start" />
           New service
         </Button>
@@ -93,13 +97,17 @@ export default function AdminPage() {
         </p>
         {offline && (
           <p className="mt-1 text-xs text-muted-foreground">
-            Panel API is offline — start the backend with <code>cargo run</code>.
+            Panel API is offline — start the backend with <code>cargo run</code>
+            .
           </p>
         )}
       </header>
 
       {error && (
-        <p className="mt-6 rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
+        <p
+          className="mt-6 rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          role="alert"
+        >
           {error}
         </p>
       )}
@@ -118,7 +126,10 @@ export default function AdminPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="truncate font-medium">{service.name}</h2>
-                    <Badge variant="secondary" className="font-mono text-[11px]">
+                    <Badge
+                      variant="secondary"
+                      className="font-mono text-[11px]"
+                    >
                       {service.software ? service.software : "docker"}
                     </Badge>
                   </div>
@@ -126,7 +137,8 @@ export default function AdminPage() {
                     {service.description || "No description"}
                   </p>
                   <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                    {service.image} · {service.containerPort} · {service.memoryMb} MB · {service.cpuCores} CPU
+                    {service.image} · {service.containerPort} ·{" "}
+                    {service.memoryMb} MB · {service.cpuCores} CPU
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -162,11 +174,15 @@ export default function AdminPage() {
               </EmptyMedia>
               <EmptyTitle>No services yet</EmptyTitle>
               <EmptyDescription>
-                Add a Minecraft platform or a Docker image to offer it when creating servers.
+                Add a Minecraft platform or a Docker image to offer it when
+                creating servers.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button nativeButton={false} render={<Link href="/admin/services/new" />}>
+              <Button
+                nativeButton={false}
+                render={<Link href="/admin/services/new" />}
+              >
                 <Plus data-icon="inline-start" />
                 New service
               </Button>
@@ -185,13 +201,20 @@ export default function AdminPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              The TOML file is removed. Servers already using this service keep running.
+              The TOML file is removed. Servers already using this service keep
+              running.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={confirmDelete} disabled={busy}>
-              {busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+            <AlertDialogAction
+              variant="destructive"
+              onClick={confirmDelete}
+              disabled={busy}
+            >
+              {busy && (
+                <Loader2 className="animate-spin motion-reduce:animate-none" />
+              )}
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

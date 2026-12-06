@@ -1,0 +1,113 @@
+# Moonrepo project configuration for Lodestone Frontend
+# See: https://moonrepo.dev/docs/config/project
+
+project:
+  name: "lodestone-frontend"
+  description: "Next.js 16 Minecraft panel frontend with Tailwind CSS 4 and shadcn/ui"
+  language: "typescript"
+  toolchain: "node"
+  source: "src"
+  ignore:
+    - "node_modules"
+    - ".next"
+    - "out"
+    - "build"
+    - "*.tsbuildinfo"
+    - "next-env.d.ts"
+    - ".vercel"
+    - "*.log"
+
+tasks:
+  install:
+    command: "pnpm install --frozen-lockfile"
+    description: "Install frontend dependencies"
+    options:
+      runInCI: true
+    inputs:
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+
+  dev:
+    command: "pnpm dev"
+    description: "Start development server with Turbopack"
+    options:
+      persistent: true
+      mutex: "dev-server"
+    deps:
+      - "install"
+    env:
+      NEXT_PUBLIC_API_URL: "http://localhost:8080"
+
+  typecheck:
+    command: "pnpm exec tsc --noEmit"
+    description: "Run TypeScript type checking"
+    deps:
+      - "install"
+
+  lint:
+    command: "pnpm exec oxlint"
+    description: "Run Oxlint"
+    deps:
+      - "install"
+
+  build:
+    command: "pnpm build"
+    description: "Build for production"
+    deps:
+      - "install"
+      - "typecheck"
+    inputs:
+      - "src/**"
+      - "public/**"
+      - "next.config.ts"
+      - "tsconfig.json"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "components.json"
+      - ".env*"
+    outputs:
+      - ".next/**"
+      - "next-env.d.ts"
+
+  start:
+    command: "pnpm start"
+    description: "Start production server"
+    options:
+      persistent: true
+      mutex: "dev-server"
+    deps:
+      - "build"
+    env:
+      NEXT_PUBLIC_API_URL: "http://localhost:8080"
+
+  clean:
+    command: "rm -rf .next out build *.tsbuildinfo next-env.d.ts"
+    description: "Clean build artifacts"
+
+  format:
+    command: "pnpm exec prettier --write ."
+    description: "Format code with Prettier"
+    deps:
+      - "install"
+    inputs:
+      - "**/*.{ts,tsx,json,css,md}"
+
+  format-check:
+    command: "pnpm exec prettier --check ."
+    description: "Check code formatting"
+    deps:
+      - "install"
+    inputs:
+      - "**/*.{ts,tsx,json,css,md}"
+
+  check:
+    command: "echo 'Running all checks...'"
+    description: "Run all quality checks"
+    deps:
+      - "typecheck"
+      - "lint"
+      - "format-check"
+
+dependsOn:
+  - "backend"

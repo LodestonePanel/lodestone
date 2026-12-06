@@ -1,0 +1,83 @@
+# Root-level tasks for orchestrating the entire Lodestone project
+# These tasks run from the workspace root and coordinate frontend/backend
+
+tasks:
+  # Install all dependencies
+  install:
+    command: "moon run :install"
+    description: "Install all project dependencies"
+    options:
+      persistent: true
+
+  # Run both dev servers
+  dev:
+    command: "moon run frontend:dev backend:run"
+    description: "Start both frontend and backend dev servers"
+    options:
+      persistent: true
+      parallel: true
+
+  # Build both projects
+  build:
+    command: "moon run :build"
+    description: "Build both frontend and backend for production"
+    options:
+      parallel: true
+
+  # Run all quality checks
+  check:
+    command: "moon run :check"
+    description: "Run all quality checks (typecheck, lint, format, test)"
+    options:
+      parallel: true
+
+  # Format all code
+  format:
+    command: "moon run :format"
+    description: "Format all code"
+    options:
+      parallel: true
+
+  # Clean all build artifacts
+  clean:
+    command: "moon run :clean"
+    description: "Clean all build artifacts"
+    options:
+      local: true
+
+  # Generate docs
+  doc:
+    command: "moon run backend:doc"
+    description: "Generate backend documentation"
+
+  # Full CI pipeline
+  ci:
+    command: "moon run :check :build"
+    description: "Full CI pipeline: check + build"
+    options:
+      parallel: false
+
+  # Smoke test - build, start backend, run basic API calls
+  smoke:
+    command: |
+      moon run backend:build:release &&
+      moon run backend:run:release &
+      sleep 5 &&
+      curl -sf http://localhost:8080/api/health &&
+      curl -sf http://localhost:8080/api/services | jq 'length' &&
+      kill %1
+    description: "Smoke test the full stack"
+    deps:
+      - "build:release"
+    options:
+      local: true
+
+  # Docker build (future)
+  docker:build:
+    command: "echo 'Docker build not yet implemented'"
+    description: "Build Docker images"
+
+  # Release preparation
+  release:
+    command: "echo 'Release preparation not yet implemented'"
+    description: "Prepare release artifacts"

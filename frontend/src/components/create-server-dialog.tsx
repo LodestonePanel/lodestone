@@ -49,7 +49,9 @@ export function CreateServerDialog({
       })
       .catch((cause: unknown) => {
         if (active)
-          setError(cause instanceof Error ? cause.message : "Could not load services.");
+          setError(
+            cause instanceof Error ? cause.message : "Could not load services.",
+          );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -72,7 +74,9 @@ export function CreateServerDialog({
       setName("");
       onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create the server.");
+      setError(
+        cause instanceof Error ? cause.message : "Could not create the server.",
+      );
     } finally {
       setPending(false);
     }
@@ -84,7 +88,8 @@ export function CreateServerDialog({
         <DialogHeader className="pr-8">
           <DialogTitle>Create a server</DialogTitle>
           <DialogDescription>
-            Pick a service, then name your Minecraft server. The panel starts a Podman container for it.
+            Pick a service, then name your Minecraft server. The panel starts a
+            Podman container for it.
           </DialogDescription>
         </DialogHeader>
 
@@ -158,7 +163,9 @@ export function CreateServerDialog({
             Cancel
           </Button>
           <Button onClick={handleSubmit} disabled={pending || loading}>
-            {pending && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+            {pending && (
+              <Loader2 className="animate-spin motion-reduce:animate-none" />
+            )}
             Create server
           </Button>
         </DialogFooter>

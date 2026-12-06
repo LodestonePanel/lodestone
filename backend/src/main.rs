@@ -16,8 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    env,
-    fs,
+    env, fs,
     path::{Path as FsPath, PathBuf},
     process::Command,
     sync::{Arc, Mutex},
@@ -136,25 +135,16 @@ fn internal(message: impl Into<String>) -> ApiError {
 
 fn ensure_default_services(dir: &FsPath) {
     let defaults = [
-        (
-            "paper",
-            include_str!("../services/paper.toml"),
-        ),
-        (
-            "vanilla",
-            include_str!("../services/vanilla.toml"),
-        ),
-        (
-            "velocity",
-            include_str!("../services/velocity.toml"),
-        ),
+        ("paper", include_str!("../services/paper.toml")),
+        ("vanilla", include_str!("../services/vanilla.toml")),
+        ("velocity", include_str!("../services/velocity.toml")),
     ];
     for (key, source) in defaults {
         let path = dir.join(format!("{key}.toml"));
-        if !path.exists() {
-            if let Err(error) = fs::write(path, source) {
-                eprintln!("could not write default service {key}: {error}");
-            }
+        if !path.exists()
+            && let Err(error) = fs::write(path, source)
+        {
+            eprintln!("could not write default service {key}: {error}");
         }
     }
 }
@@ -199,16 +189,12 @@ fn load_services(dir: &FsPath) -> BTreeMap<String, Service> {
 fn valid_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 64
-        && key
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_')
+        && key.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
+        })
 }
 
-fn service_from_file(
-    key: &str,
-    source: &str,
-    file: ServiceFile,
-) -> Result<Service, ApiError> {
+fn service_from_file(key: &str, source: &str, file: ServiceFile) -> Result<Service, ApiError> {
     let name = file.name.trim();
     if name.is_empty() {
         return Err(bad_request("A service needs a name."));
@@ -255,8 +241,8 @@ fn save_servers(state: &AppState) -> Result<(), ApiError> {
     if let Some(parent) = state.servers_file.parent() {
         fs::create_dir_all(parent).map_err(|error| internal(error.to_string()))?;
     }
-    let source = serde_json::to_string_pretty(&*servers)
-        .map_err(|error| internal(error.to_string()))?;
+    let source =
+        serde_json::to_string_pretty(&*servers).map_err(|error| internal(error.to_string()))?;
     fs::write(&state.servers_file, source).map_err(|error| internal(error.to_string()))
 }
 
@@ -282,7 +268,12 @@ fn podman(args: &[&str]) -> Result<String, String> {
 }
 
 fn container_status(id: &str) -> String {
-    match podman(&["inspect", "--format", "{{.State.Status}}", &container_name(id)]) {
+    match podman(&[
+        "inspect",
+        "--format",
+        "{{.State.Status}}",
+        &container_name(id),
+    ]) {
         Ok(status) if !status.is_empty() => status,
         _ => "unknown".to_string(),
     }
@@ -308,7 +299,11 @@ async fn list_shells() -> Json<Vec<String>> {
     }
     #[cfg(windows)]
     {
-        Json(vec!["powershell.exe".into(), "cmd.exe".into(), "bash.exe".into()])
+        Json(vec![
+            "powershell.exe".into(),
+            "cmd.exe".into(),
+            "bash.exe".into(),
+        ])
     }
 }
 
@@ -339,7 +334,11 @@ async fn create_service(
         ));
     }
     fs::write(&path, &payload.source).map_err(|error| internal(error.to_string()))?;
-    state.services.lock().unwrap().insert(key.to_string(), service.clone());
+    state
+        .services
+        .lock()
+        .unwrap()
+        .insert(key.to_string(), service.clone());
     Ok(Json(service))
 }
 
@@ -551,7 +550,10 @@ async fn main() {
             put(update_service).delete(delete_service),
         )
         .route("/api/servers", get(list_servers).post(create_server))
-        .route("/api/servers/{id}/{action}", axum::routing::post(server_action))
+        .route(
+            "/api/servers/{id}/{action}",
+            axum::routing::post(server_action),
+        )
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)

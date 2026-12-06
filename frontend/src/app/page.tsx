@@ -41,7 +41,8 @@ export default function Home() {
             Redirecting you...
           </CardTitle>
           <CardDescription>
-            Taking you to your <span className="font-medium text-foreground">{label}</span> page.
+            Taking you to your{" "}
+            <span className="font-medium text-foreground">{label}</span> page.
           </CardDescription>
         </CardHeader>
 

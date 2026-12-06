@@ -66,7 +66,8 @@ export default function Dashboard() {
         </p>
         {offline && (
           <p className="mt-1 text-xs text-muted-foreground">
-            Panel API is offline — start the backend with <code>cargo run</code>.
+            Panel API is offline — start the backend with <code>cargo run</code>
+            .
           </p>
         )}
       </header>

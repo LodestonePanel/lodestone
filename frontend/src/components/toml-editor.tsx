@@ -60,7 +60,14 @@ export function TomlEditor({
   value: string;
   onChange: (value: string) => void;
 }) {
-  return <CodeEditor value={value} onChange={onChange} language="toml" height="520px" />;
+  return (
+    <CodeEditor
+      value={value}
+      onChange={onChange}
+      language="toml"
+      height="520px"
+    />
+  );
 }
 
 export function ShellEditor({
@@ -70,5 +77,12 @@ export function ShellEditor({
   value: string;
   onChange: (value: string) => void;
 }) {
-  return <CodeEditor value={value} onChange={onChange} language="shell" height="360px" />;
+  return (
+    <CodeEditor
+      value={value}
+      onChange={onChange}
+      language="shell"
+      height="360px"
+    />
+  );
 }

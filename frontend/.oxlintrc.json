@@ -1,0 +1,113 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "style": "warn",
+    "perf": "warn"
+  },
+  "rules": {
+    "react/jsx-no-useless-fragment": "warn",
+    "react/react-in-jsx-scope": "off",
+    "typescript/no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
+    "unicorn/prefer-node-protocol": "off",
+    "import/no-named-export": "off",
+    "import/no-namespace": "off",
+    "eslint/func-style": "off",
+    "react/jsx-props-no-spreading": "off",
+    "eslint/sort-imports": "off",
+    "eslint/max-statements": "off",
+    "eslint/one-var": "off",
+    "eslint/id-length": "off",
+    "unicorn/no-null": "off",
+    "react/jsx-max-depth": "off",
+    "eslint/sort-keys": "off",
+    "import/consistent-type-specifier-style": "off",
+    "import/prefer-default-export": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/click-events-have-key-events": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/label-has-associated-control": "off",
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jsx-a11y/control-has-associated-label": "off",
+    "eslint/no-ternary": "off",
+    "eslint/no-magic-numbers": "off",
+    "eslint/no-underscore-dangle": "off",
+    "eslint/no-nested-ternary": "off",
+    "eslint/no-shadow": "off",
+    "eslint/curly": "off",
+    "eslint/arrow-body-style": "off",
+    "eslint/init-declarations": "off",
+    "eslint/prefer-destructuring": "off",
+    "eslint/object-shorthand": "off",
+    "eslint/no-continue": "off",
+    "eslint/prefer-named-capture-group": "off",
+    "eslint/max-params": "off",
+    "eslint/prefer-const": "off",
+    "eslint/no-control-regex": "off",
+    "unicorn/no-nested-ternary": "off",
+    "unicorn/prefer-export-from": "off",
+    "unicorn/prefer-global-this": "off",
+    "unicorn/catch-error-name": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "unicorn/max-nested-calls": "off",
+    "unicorn/prefer-string-raw": "off",
+    "unicorn/numeric-separators-style": "off",
+    "unicorn/switch-case-braces": "off",
+    "unicorn/number-literal-case": "off",
+    "unicorn/consistent-existence-index-check": "off",
+    "react/jsx-no-constructed-context-values": "off",
+    "react/no-unstable-nested-components": "off",
+    "react/no-array-index-key": "off",
+    "react/no-object-type-as-default-prop": "off",
+    "react/set-state-in-effect": "off",
+    "react/hook-use-state": "off",
+    "react/function-component-definition": "off",
+    "import/group-exports": "off",
+    "import/no-named-as-default": "off",
+    "import/no-unassigned-import": "off",
+    "import/exports-last": "off",
+    "typescript/consistent-type-definitions": "off",
+    "typescript/consistent-type-imports": "off",
+    "typescript/array-type": "off",
+    "eslint/capitalized-comments": "off",
+    "eslint/no-implicit-coercion": "off"
+  },
+  "env": {
+    "browser": true,
+    "es2022": true,
+    "node": true,
+    "builtin": true
+  },
+  "settings": {
+    "react": {
+      "version": "19"
+    },
+    "typescript": {
+      "tsconfigPath": "./tsconfig.json"
+    }
+  },
+  "ignorePatterns": [
+    "node_modules/**",
+    ".next/**",
+    "out/**",
+    "build/**",
+    "*.config.*",
+    "*.lock",
+    "**/*.d.ts"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx"
+      ],
+      "rules": {
+        "typescript/no-unused-vars": "off"
+      }
+    }
+  ]
+}

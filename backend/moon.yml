@@ -1,0 +1,144 @@
+# Moonrepo project configuration for Lodestone Backend
+# See: https://moonrepo.dev/docs/config/project
+
+project:
+  name: "lodestone-backend"
+  description: "Rust/Axum Podman-only API for Minecraft panel"
+  language: "rust"
+  toolchain: "rust"
+  source: "src"
+  ignore:
+    - "target"
+    - "data"
+    - "services/*.toml.bak"
+    - "*.log"
+
+tasks:
+  setup:
+    script: "rustup component add rustfmt clippy 2>/dev/null || true"
+    description: "Install Rust components"
+    options:
+      runInCI: true
+
+  build:
+    command: "cargo build"
+    description: "Build debug binary"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "services/**"
+    outputs:
+      - "target/debug/lodestone-backend"
+
+  build-release:
+    command: "cargo build --release"
+    description: "Build release binary"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "services/**"
+    outputs:
+      - "target/release/lodestone-backend"
+
+  run:
+    command: "cargo run"
+    description: "Run API server (debug)"
+    options:
+      persistent: true
+      mutex: "backend-server"
+    deps:
+      - "build"
+    env:
+      LODESTONE_SERVICES_DIR: "./services"
+      RUST_LOG: "info"
+
+  run-release:
+    command: "cargo run --release"
+    description: "Run API server (release)"
+    options:
+      persistent: true
+      mutex: "backend-server"
+    deps:
+      - "build-release"
+    env:
+      LODESTONE_SERVICES_DIR: "./services"
+      RUST_LOG: "info"
+
+  check:
+    command: "cargo check"
+    description: "Type-check without building"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+  lint:
+    command: "cargo clippy -- -D warnings"
+    description: "Run Clippy lints"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+  fmt-check:
+    command: "cargo fmt -- --check"
+    description: "Check code formatting"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+
+  fmt:
+    command: "cargo fmt"
+    description: "Format code with rustfmt"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+
+  test:
+    command: "cargo test"
+    description: "Run unit tests"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+  clean:
+    command: "cargo clean"
+    description: "Clean build artifacts"
+
+  doc:
+    command: "cargo doc --no-deps"
+    description: "Generate documentation"
+    deps:
+      - "setup"
+    inputs:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+    outputs:
+      - "target/doc/**"
+
+  verify:
+    command: "echo 'Running all checks...'"
+    description: "Run all quality checks"
+    deps:
+      - "check"
+      - "lint"
+      - "fmt-check"
+      - "test"

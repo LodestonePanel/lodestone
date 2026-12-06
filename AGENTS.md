@@ -26,6 +26,10 @@ A Minecraft-only server panel. `frontend/` is a Next.js 16 app; `backend/` is a
 small Rust/Axum API that drives Podman directly. There is no auth, no database,
 and no websocket layer — keep it that way unless asked.
 
+Moonrepo v2 manages tasks across both projects. Run `moon projects` to list
+projects, `moon run :check` for all checks, and `moon run :build` for production
+builds. CI runs on PRs to `main` via `.github/workflows/ci.yml`.
+
 <!-- END:project-overview -->
 
 <!-- BEGIN:do -->
@@ -36,8 +40,8 @@ and no websocket layer — keep it that way unless asked.
   sample data.
 - Keep the **Create server** button in the top-right of `/dashboard` and the
   **New service** button and service list on `/admin`.
-- Use one service dialog for both create and edit, prefilled from the TOML
-  `source` returned by the API.
+- Use dedicated pages for creating/editing services: `/admin/services/new` and
+  `/admin/services/<key>`, backed by `components/service-editor.tsx`.
 - Load Monaco through `next/dynamic` with `ssr: false`, from a client-only
   component (`frontend/src/components/toml-editor.tsx`).
 - Keep the Visual and TOML editors in sync whenever a service field is added or
@@ -49,8 +53,10 @@ and no websocket layer — keep it that way unless asked.
 - Keep dark mode forced via `<html class="dark">` and `color-scheme: dark`.
 - Read API configuration from `NEXT_PUBLIC_API_URL` (default
   `http://localhost:8080`).
-- Validate both projects before finishing: `pnpm exec tsc --noEmit`,
-  `pnpm build`, and `cargo build`.
+- Use moon tasks for all routine commands (`moon run frontend:check`,
+  `moon run backend:verify`, etc.).
+- Use Oxlint for frontend linting (`.oxlintrc.json`) and Prettier for formatting.
+- Use Clippy (`-D warnings`) and rustfmt for Rust code quality.
 - Clean up smoke-test containers and temporary services so the panel returns to
   the three stock services (paper, vanilla, velocity) and an empty server list.
 
@@ -73,6 +79,7 @@ and no websocket layer — keep it that way unless asked.
   use semantic tokens that are not defined in `globals.css`.
 - Do not hardcode the backend URL in components or fetch from a page's server
   render path; the API is called from client components.
+- Do not use ESLint — Oxlint is the linter.
 - Do not commit `node_modules/`, `.next/`, `backend/target/`, or
   `backend/data/servers.json`.
 - Do not expose the backend publicly — it has no authentication.
@@ -98,6 +105,9 @@ and no websocket layer — keep it that way unless asked.
 - `frontend/src/lib/api.ts` — typed API client.
 - `backend/src/main.rs` — API handlers, service parsing, and `podman` calls.
 - `backend/services/*.toml` — stock services; the file stem is the service key.
+- `.moon/workspace.yml` — moonrepo workspace config (projects, VCS, pipeline).
+- `frontend/moon.yml` / `backend/moon.yml` — per-project moon tasks.
+- `.github/workflows/ci.yml` — GitHub Actions Code Quality CI on PRs.
 
 <!-- END:layout -->
 
@@ -108,6 +118,7 @@ and no websocket layer — keep it that way unless asked.
 Versions are pinned in `frontend/package.json`: Next.js 16.5.0, React 19.3.1,
 Tailwind CSS 4.3.3 (`@tailwindcss/turbopack`), shadcn/ui 4.24.1 on Base UI
 (`@base-ui/react` 1.9.0), Monaco 0.58.0 / `@monaco-editor/react` 4.7.0.
+Linting uses Oxlint 1.96.0, formatting uses Prettier 3.10.2.
 
 - Tailwind 4 is CSS-first: tokens and variants live in
   `frontend/src/app/globals.css` (`@theme inline`, `@custom-variant`).
@@ -120,7 +131,8 @@ Tailwind CSS 4.3.3 (`@tailwindcss/turbopack`), shadcn/ui 4.24.1 on Base UI
 
 ## Backend contract
 
-Run with `cd backend && cargo run`; it listens on `http://localhost:8080`.
+Run with `cd backend && cargo run` (or `moon run backend:run`); it listens on
+`http://localhost:8080`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -149,8 +161,14 @@ Server records are persisted in `backend/data/servers.json` (gitignored).
 ## Validation
 
 ```bash
-cd frontend && pnpm exec tsc --noEmit && pnpm build
-cd ../backend && cargo build
+moon run :check    # all checks: tsc, Oxlint, Prettier, Clippy, rustfmt, cargo check
+moon run :build    # production builds for both projects
+```
+
+Or run directly:
+```bash
+cd frontend && pnpm exec tsc --noEmit && pnpm exec oxlint && pnpm exec prettier --check . && pnpm build
+cd ../backend && cargo fmt -- --check && cargo clippy -- -D warnings && cargo build
 ```
 
 Podman must be available to the backend user. Remove any smoke-test containers

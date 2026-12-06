@@ -1,0 +1,148 @@
+name: Code Quality CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+env:
+  RUST_BACKTRACE: 1
+  NEXT_PUBLIC_API_URL: "http://localhost:8080"
+
+jobs:
+  frontend:
+    name: Frontend (TypeScript + Oxlint + Prettier)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm exec tsc --noEmit
+
+      - name: Lint (Oxlint)
+        run: pnpm exec oxlint
+
+      - name: Format check (Prettier)
+        run: pnpm exec prettier --check .
+
+      - name: Build
+        run: pnpm build
+
+  backend:
+    name: Backend (Rust + Clippy + rustfmt)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Check formatting (rustfmt)
+        run: cargo fmt -- --check
+
+      - name: Lint (Clippy)
+        run: cargo clippy -- -D warnings
+
+      - name: Type check
+        run: cargo check
+
+      - name: Build
+        run: cargo build --release
+
+  # Optional: Full integration test
+  integration:
+    name: Integration Test
+    runs-on: ubuntu-latest
+    needs: [frontend, backend]
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: ./frontend
+
+      - name: Build frontend
+        run: pnpm build
+        working-directory: ./frontend
+
+      - name: Build backend
+        run: cargo build --release
+        working-directory: ./backend
+
+      - name: Install Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+
+      - name: Start backend API
+        run: |
+          cd backend
+          cargo run --release &
+          sleep 5
+          curl -sf http://localhost:8080/api/health
+
+      - name: Test API endpoints
+        run: |
+          curl -sf http://localhost:8080/api/services | jq 'length > 0'
+          curl -sf http://localhost:8080/api/shells | jq 'length > 0'
+
+      - name: Cleanup
+        run: pkill -f "cargo run" || true

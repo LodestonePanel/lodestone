@@ -10,16 +10,14 @@ export const metadata: Metadata = {
   description: "The next-generation Minecraft panel!",
   authors: {
     name: "VOMLabs",
-    "url": "https://www.vomlabs.com"
-  }
+    url: "https://www.vomlabs.com",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={cn("h-full", "antialiased", "dark")}>
-      <body className="min-h-full flex flex-col font-sans">
-        {children}
-      </body>
+      <body className="min-h-full flex flex-col font-sans">{children}</body>
     </html>
   );
 }
