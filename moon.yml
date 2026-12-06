@@ -1,5 +1,5 @@
 # Root-level project for workspace-wide orchestration tasks.
-# Run with `moon run root:all`.
+# Run with `moon run root:all` to start both dev servers.
 
 project:
   name: "Lodestone workspace"
@@ -8,15 +8,15 @@ project:
   layer: "automation"
 
 tasks:
-  # Run every check and build for both projects.
+  # Start the Next.js dev server and the Rust API together.
   all:
-    command: "echo 'Backend + frontend checks and builds complete'"
-    description: "Run all backend and frontend checks and builds"
+    command: "echo 'Frontend and backend dev servers started'"
+    description: "Start the frontend and backend dev servers"
     deps:
-      - "backend:verify"
-      - "frontend:check"
-      - "backend:build"
-      - "frontend:build"
+      - "frontend:dev"
+      - "backend:run"
     inputs: []
     options:
+      persistent: true
       cache: false
+      runInCI: false
