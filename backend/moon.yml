@@ -56,6 +56,9 @@ tasks:
       - "build"
     env:
       LODESTONE_SERVICES_DIR: "./services"
+      LODESTONE_DEV: "1"
+      LODESTONE_STATE_DIR: "./data/dev"
+      LODESTONE_PORT: "8080"
       RUST_LOG: "info"
 
   run-release:

@@ -1,14 +1,17 @@
-//! Very basic, Podman-only Minecraft panel API.
+//! Podman-only Minecraft panel API with local daemon identity and node support.
 //!
 //! Services ("eggs") are TOML files in `services/`. Servers are Podman
-//! containers created from the `itzg/minecraft-server` image and tracked in a
-//! small JSON file. No auth, no database, no websockets — just enough to make
-//! the dashboard functional.
+//! containers tracked in a JSON file. Nodes are registered in a private file in
+//! the state directory; the panel only ever receives public node data.
+
+mod allocation;
+mod identity;
+mod nodes;
 
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, put},
 };
@@ -17,24 +20,31 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     env, fs,
+    net::Ipv4Addr,
     path::{Path as FsPath, PathBuf},
     process::Command,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tower_http::cors::{Any, CorsLayer};
 
+use identity::Identity;
+use nodes::{NodeConnection, NodeInfo, NodePayload, NodeStore, PublicNode};
+
 const CONTAINER_PREFIX: &str = "lodestone-";
 const DEFAULT_IMAGE: &str = "docker.io/itzg/minecraft-server:latest";
 const DEFAULT_CONTAINER_PORT: u16 = 25_565;
-const FIRST_PORT: u16 = 25_565;
+const MAX_LIMIT_MIB: u32 = 1_048_576;
 
 #[derive(Clone)]
 struct AppState {
-    services: Arc<Mutex<BTreeMap<String, Service>>>,
-    servers: Arc<Mutex<Vec<Server>>>,
+    services: Arc<std::sync::Mutex<BTreeMap<String, Service>>>,
+    servers: Arc<std::sync::Mutex<Vec<Server>>>,
+    nodes: NodeStore,
+    identity: Arc<Identity>,
     services_dir: PathBuf,
     servers_file: PathBuf,
+    local_port: u16,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,20 +52,24 @@ struct AppState {
 struct Service {
     key: String,
     name: String,
-    /// Author of this version of the service definition.
     author: String,
     description: String,
-    /// Container image. Defaults to the itzg image when `software` is set.
     image: String,
-    /// Minecraft platform, e.g. `paper`. Empty means run the image as-is.
     software: String,
-    /// Command passed to `sh -c` inside the container, if any.
     startup_command: String,
     container_port: u16,
     memory_mb: u32,
     cpu_cores: u32,
-    /// Original TOML text, so the panel can edit the service.
+    /// Named Docker images offered when creating a server.
+    docker_images: Vec<DockerImage>,
     source: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DockerImage {
+    name: String,
+    image: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,6 +89,8 @@ struct ServiceFile {
     container_port: u16,
     #[serde(default)]
     resources: ServiceResources,
+    #[serde(default)]
+    docker_images: Vec<DockerImage>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -85,17 +101,86 @@ struct ServiceResources {
     cpu_cores: u32,
 }
 
+#[derive(Debug, Clone, Copy, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum LimitMode {
+    #[default]
+    Unlimited,
+    Limited,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SwapMode {
+    #[default]
+    Unlimited,
+    Limited,
+    Disabled,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResourceLimit {
+    #[serde(default)]
+    mode: LimitMode,
+    #[serde(default)]
+    value: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SwapLimit {
+    #[serde(default)]
+    mode: SwapMode,
+    #[serde(default)]
+    value: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerResources {
+    #[serde(default)]
+    cpu: ResourceLimit,
+    #[serde(default)]
+    memory: ResourceLimit,
+    #[serde(default)]
+    disk: ResourceLimit,
+    #[serde(default)]
+    swap: SwapLimit,
+    #[serde(default)]
+    oom_killer: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AllocationInput {
+    address: String,
+    port: u16,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Server {
     id: String,
     name: String,
+    #[serde(default)]
+    description: String,
     service_key: String,
     software: String,
     #[serde(default)]
     image: String,
+    #[serde(default)]
+    image_name: String,
+    #[serde(default)]
+    node_id: String,
+    #[serde(default)]
+    node_name: String,
+    #[serde(default)]
+    address: String,
     port: u16,
     status: String,
+    #[serde(default)]
+    resources: ServerResources,
 }
 
 #[derive(Debug, Deserialize)]
@@ -108,10 +193,36 @@ struct CreateServicePayload {
 #[serde(rename_all = "camelCase")]
 struct CreateServerPayload {
     name: String,
+    #[serde(default)]
+    description: String,
+    node_id: String,
     service_key: String,
+    image_name: String,
+    image: String,
+    allocation: AllocationInput,
+    resources: ServerResources,
 }
 
+/// Full creation request sent to the node for validation. The daemon does not
+/// create containers remotely.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DaemonValidationPayload {
+    name: String,
+    image_name: String,
+    image: String,
+    allocation: AllocationInput,
+    resources: ServerResources,
+}
+
+#[derive(Debug)]
 struct ApiError(StatusCode, String);
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.1)
+    }
+}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
@@ -131,7 +242,33 @@ fn internal(message: impl Into<String>) -> ApiError {
     ApiError(StatusCode::INTERNAL_SERVER_ERROR, message.into())
 }
 
-// --- Services -------------------------------------------------------------
+fn millis_id(prefix: &str) -> String {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    format!("{prefix}-{millis}")
+}
+
+// --- Authentication --------------------------------------------------------
+
+fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    let provided = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default();
+    if identity::constant_time_eq(provided, state.identity.key()) {
+        Ok(())
+    } else {
+        Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Invalid daemon credentials.".to_string(),
+        ))
+    }
+}
+
+// --- Services --------------------------------------------------------------
 
 fn ensure_default_services(dir: &FsPath) {
     let defaults = [
@@ -208,6 +345,22 @@ fn service_from_file(key: &str, source: &str, file: ServiceFile) -> Result<Servi
     } else {
         file.image.trim().to_string()
     };
+    let mut docker_images: Vec<DockerImage> = file
+        .docker_images
+        .into_iter()
+        .map(|mut entry| {
+            entry.name = entry.name.trim().to_string();
+            entry.image = entry.image.trim().to_string();
+            entry
+        })
+        .filter(|entry| !entry.name.is_empty() && !entry.image.is_empty())
+        .collect();
+    if docker_images.is_empty() {
+        docker_images.push(DockerImage {
+            name: "Default".to_string(),
+            image: image.clone(),
+        });
+    }
     Ok(Service {
         key: key.to_string(),
         name: name.to_string(),
@@ -223,11 +376,12 @@ fn service_from_file(key: &str, source: &str, file: ServiceFile) -> Result<Servi
         },
         memory_mb: file.resources.memory_mb,
         cpu_cores: file.resources.cpu_cores,
+        docker_images,
         source: source.to_string(),
     })
 }
 
-// --- Servers --------------------------------------------------------------
+// --- Servers ---------------------------------------------------------------
 
 fn load_servers(path: &FsPath) -> Vec<Server> {
     fs::read_to_string(path)
@@ -279,7 +433,99 @@ fn container_status(id: &str) -> String {
     }
 }
 
-// --- Handlers -------------------------------------------------------------
+fn validate_allocation_input(allocation: &AllocationInput) -> Result<(), ApiError> {
+    let address = allocation.address.trim();
+    if address.parse::<Ipv4Addr>().is_err() {
+        return Err(bad_request(
+            "Primary allocation address must be a valid IPv4 address.",
+        ));
+    }
+    if !(1024..=65_535).contains(&allocation.port) {
+        return Err(bad_request(
+            "Primary allocation port must be between 1024 and 65535.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_resources(resources: &ServerResources) -> Result<(), ApiError> {
+    if resources.cpu.mode == LimitMode::Limited
+        && !resources
+            .cpu
+            .value
+            .is_some_and(|value| (1..=100).contains(&value))
+    {
+        return Err(bad_request("CPU percentage must be between 1 and 100."));
+    }
+    for (label, limit) in [("Memory", &resources.memory), ("Disk", &resources.disk)] {
+        if limit.mode == LimitMode::Limited
+            && !limit
+                .value
+                .is_some_and(|value| (1..=MAX_LIMIT_MIB).contains(&value))
+        {
+            return Err(bad_request(format!(
+                "{label} limit must be between 1 and {MAX_LIMIT_MIB} MiB."
+            )));
+        }
+    }
+    if resources.swap.mode == SwapMode::Limited
+        && !resources
+            .swap
+            .value
+            .is_some_and(|value| (1..=MAX_LIMIT_MIB).contains(&value))
+    {
+        return Err(bad_request(format!(
+            "Swap limit must be between 1 and {MAX_LIMIT_MIB} MiB."
+        )));
+    }
+    Ok(())
+}
+
+/// Podman flags for the supported resource settings.
+fn resource_args(resources: &ServerResources) -> Vec<String> {
+    let mut args = Vec::new();
+    let memory_limit = match resources.memory.mode {
+        LimitMode::Limited => resources.memory.value,
+        LimitMode::Unlimited => None,
+    };
+    if let Some(mib) = memory_limit {
+        args.extend(["--memory".to_string(), format!("{mib}m")]);
+    }
+    if resources.cpu.mode == LimitMode::Limited
+        && let Some(percent) = resources.cpu.value
+    {
+        args.extend([
+            "--cpus".to_string(),
+            format!("{}", f64::from(percent) / 100.0),
+        ]);
+    }
+    if resources.disk.mode == LimitMode::Limited
+        && let Some(mib) = resources.disk.value
+    {
+        args.extend(["--storage-opt".to_string(), format!("size={mib}m")]);
+    }
+    match resources.swap.mode {
+        SwapMode::Unlimited => {
+            if memory_limit.is_some() {
+                args.extend(["--memory-swap".to_string(), "-1".to_string()]);
+            }
+        }
+        SwapMode::Limited => {
+            let total = memory_limit.unwrap_or_default() + resources.swap.value.unwrap_or_default();
+            args.extend(["--memory-swap".to_string(), format!("{total}m")]);
+        }
+        SwapMode::Disabled => {
+            let value = memory_limit.unwrap_or_default();
+            args.extend(["--memory-swap".to_string(), format!("{value}m")]);
+        }
+    }
+    if !resources.oom_killer {
+        args.push("--oom-kill-disable".to_string());
+    }
+    args
+}
+
+// --- Handlers --------------------------------------------------------------
 
 async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
@@ -305,6 +551,44 @@ async fn list_shells() -> Json<Vec<String>> {
             "bash.exe".into(),
         ])
     }
+}
+
+/// Authenticated daemon identity/status endpoint.
+async fn daemon_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let info = NodeInfo {
+        name: env::var("LODESTONE_NODE_NAME").unwrap_or_else(|_| "Lodestone node".to_string()),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        platform: env::consts::OS.to_string(),
+        arch: env::consts::ARCH.to_string(),
+        podman_available: podman(&["version"]).is_ok(),
+    };
+    Ok(Json(json!({ "ok": true, "info": info })))
+}
+
+/// The node validates the requested allocation and settings without creating a
+/// container. Remote container management is deliberately not implemented.
+async fn daemon_validate_server(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<DaemonValidationPayload>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let name = payload.name.trim();
+    if name.is_empty() || name.len() > 100 {
+        return Err(bad_request("Name must be between 1 and 100 characters."));
+    }
+    if payload.image_name.trim().is_empty() || payload.image.trim().is_empty() {
+        return Err(bad_request("A Docker image name and image are required."));
+    }
+    validate_allocation_input(&payload.allocation)?;
+    validate_resources(&payload.resources)?;
+    allocation::validate(payload.allocation.address.trim(), payload.allocation.port)
+        .map_err(bad_request)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn list_services(State(state): State<AppState>) -> Json<Vec<Service>> {
@@ -382,6 +666,61 @@ async fn delete_service(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// --- Nodes -----------------------------------------------------------------
+
+async fn list_nodes(State(state): State<AppState>) -> Json<Vec<PublicNode>> {
+    Json(state.nodes.list())
+}
+
+async fn create_node(
+    State(state): State<AppState>,
+    Json(payload): Json<NodePayload>,
+) -> Result<Json<PublicNode>, ApiError> {
+    let node = state.nodes.add(millis_id("node"), &payload)?;
+    Ok(Json(node))
+}
+
+async fn update_node(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<NodePayload>,
+) -> Result<Json<PublicNode>, ApiError> {
+    let node = state.nodes.update(&id, &payload)?;
+    Ok(Json(node))
+}
+
+async fn delete_node(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let in_use = state
+        .servers
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|server| server.node_id == id);
+    if in_use {
+        return Err(bad_request("This node is used by a server."));
+    }
+    state.nodes.remove(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn test_node(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<NodeConnection>, ApiError> {
+    let node = state
+        .nodes
+        .get(&id)
+        .ok_or_else(|| not_found("No such node."))?;
+    let connection = nodes::test_connection(&node).await;
+    state.nodes.record_state(&id, connection.clone());
+    Ok(Json(connection))
+}
+
+// --- Server creation -------------------------------------------------------
+
 async fn list_servers(State(state): State<AppState>) -> Json<Vec<Server>> {
     let mut servers = state.servers.lock().unwrap();
     for server in servers.iter_mut() {
@@ -398,35 +737,70 @@ async fn create_server(
     if name.is_empty() || name.len() > 100 {
         return Err(bad_request("Name must be between 1 and 100 characters."));
     }
-    let (software, image, startup_command, container_port, memory_mb, cpu_cores) = {
-        let services = state.services.lock().unwrap();
-        let service = services
-            .get(&payload.service_key)
-            .ok_or_else(|| bad_request("Unknown service."))?;
-        (
-            service.software.clone(),
-            service.image.clone(),
-            service.startup_command.clone(),
-            service.container_port,
-            service.memory_mb,
-            service.cpu_cores,
-        )
-    };
+    if payload.description.len() > 500 {
+        return Err(bad_request("Description must be 500 characters or fewer."));
+    }
+    validate_allocation_input(&payload.allocation)?;
+    validate_resources(&payload.resources)?;
+    let image_name = payload.image_name.trim();
+    let image = payload.image.trim();
+    if image_name.is_empty() || image.is_empty() {
+        return Err(bad_request("Select a Docker image from the service."));
+    }
 
-    let id = format!(
-        "srv-{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-    );
-    let port = {
-        let servers = state.servers.lock().unwrap();
-        FIRST_PORT + servers.len() as u16
+    let service = {
+        let services = state.services.lock().unwrap();
+        services
+            .get(&payload.service_key)
+            .ok_or_else(|| bad_request("Unknown service."))?
+            .clone()
     };
+    if !service
+        .docker_images
+        .iter()
+        .any(|entry| entry.name == image_name && entry.image == image)
+    {
+        return Err(bad_request(
+            "Selected Docker image is not defined by this service.",
+        ));
+    }
+    let software = service.software.clone();
+    let startup_command = service.startup_command.clone();
+    let container_port = service.container_port;
+    let service_memory_mb = service.memory_mb;
+    let node = state
+        .nodes
+        .get(&payload.node_id)
+        .ok_or_else(|| bad_request("Unknown node."))?;
+
+    // Ask the selected node (through the authenticated daemon API) to validate
+    // the primary allocation and the requested settings.
+    let validation = json!({
+        "name": name,
+        "imageName": image_name,
+        "image": image,
+        "allocation": {
+            "address": payload.allocation.address.trim(),
+            "port": payload.allocation.port,
+        },
+        "resources": payload.resources,
+    });
+    nodes::validate_server_request(&node, &validation).await?;
+
+    if !nodes::is_local_node(&node.url, state.local_port) {
+        return Err(bad_request(
+            "Remote container management is not implemented yet. Select the local node.",
+        ));
+    }
+
+    let id = millis_id("srv");
     let container = container_name(&id);
-    let memory = memory_mb.to_string();
-    let port_mapping = format!("{port}:{container_port}");
+    let address = payload.allocation.address.trim();
+    let port_mapping = if address == "0.0.0.0" {
+        format!("{}:{}", payload.allocation.port, container_port)
+    } else {
+        format!("{}:{}:{}", address, payload.allocation.port, container_port)
+    };
 
     let mut args: Vec<String> = vec![
         "run".into(),
@@ -437,23 +811,23 @@ async fn create_server(
         port_mapping,
     ];
     if !software.is_empty() {
+        let memory = match payload.resources.memory.mode {
+            LimitMode::Limited => payload.resources.memory.value.unwrap_or(service_memory_mb),
+            LimitMode::Unlimited => service_memory_mb,
+        };
         // Minecraft mode: configure the itzg image for the chosen platform.
         args.extend([
             "-e".into(),
             "EULA=TRUE".into(),
             "-e".into(),
             format!("TYPE={}", software.to_uppercase()),
-            "-e".into(),
-            format!("MEMORY={memory}M"),
         ]);
+        if memory > 0 {
+            args.extend(["-e".into(), format!("MEMORY={memory}M")]);
+        }
     }
-    if memory_mb > 0 {
-        args.extend(["--memory".into(), format!("{memory}m")]);
-    }
-    if cpu_cores > 0 {
-        args.extend(["--cpus".into(), cpu_cores.to_string()]);
-    }
-    args.push(image.clone());
+    args.extend(resource_args(&payload.resources));
+    args.push(image.to_string());
     if !startup_command.is_empty() {
         args.extend(["sh".into(), "-c".into(), startup_command]);
     }
@@ -463,14 +837,23 @@ async fn create_server(
     let server = Server {
         id,
         name: name.to_string(),
+        description: payload.description,
         service_key: payload.service_key,
         software,
-        image,
-        port,
+        image: image.to_string(),
+        image_name: image_name.to_string(),
+        node_id: node.id,
+        node_name: node.name,
+        address: address.to_string(),
+        port: payload.allocation.port,
         status: "running".to_string(),
+        resources: payload.resources,
     };
     state.servers.lock().unwrap().push(server.clone());
-    save_servers(&state)?;
+    if let Err(error) = save_servers(&state) {
+        state.servers.lock().unwrap().pop();
+        return Err(error);
+    }
     Ok(Json(server))
 }
 
@@ -526,6 +909,25 @@ async fn server_action(
     Ok(Json(server))
 }
 
+// --- Setup -----------------------------------------------------------------
+
+fn state_dir(dev: bool) -> PathBuf {
+    if let Ok(directory) = env::var("LODESTONE_STATE_DIR") {
+        return PathBuf::from(directory);
+    }
+    if dev {
+        return PathBuf::from("data/dev");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from("/var/lib/lodestone")
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        PathBuf::from("data/state")
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let services_dir = env::var("LODESTONE_SERVICES_DIR")
@@ -534,16 +936,52 @@ async fn main() {
     fs::create_dir_all(&services_dir).expect("could not create services directory");
     ensure_default_services(&services_dir);
 
+    let dev = env::var("LODESTONE_DEV")
+        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+    let local_port = env::var("LODESTONE_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(8080);
+    let state_dir = state_dir(dev);
+    let identity = Arc::new(
+        Identity::load_or_create(&state_dir).unwrap_or_else(|error| {
+            eprintln!("daemon identity error: {error}");
+            std::process::exit(1);
+        }),
+    );
+    let nodes = NodeStore::load(state_dir.join("nodes.json"));
+    if dev {
+        nodes.ensure_local(
+            "node-local",
+            "Local development node",
+            &format!("http://127.0.0.1:{local_port}"),
+            identity.key(),
+        );
+    }
+
     let state = AppState {
-        services: Arc::new(Mutex::new(load_services(&services_dir))),
-        servers: Arc::new(Mutex::new(load_servers(FsPath::new("data/servers.json")))),
+        services: Arc::new(std::sync::Mutex::new(load_services(&services_dir))),
+        servers: Arc::new(std::sync::Mutex::new(load_servers(FsPath::new(
+            "data/servers.json",
+        )))),
+        nodes,
+        identity,
         services_dir,
         servers_file: PathBuf::from("data/servers.json"),
+        local_port,
     };
 
     let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/shells", get(list_shells))
+        .route("/api/daemon/status", get(daemon_status))
+        .route(
+            "/api/daemon/servers/validate",
+            axum::routing::post(daemon_validate_server),
+        )
+        .route("/api/nodes", get(list_nodes).post(create_node))
+        .route("/api/nodes/{id}", put(update_node).delete(delete_node))
+        .route("/api/nodes/{id}/test", axum::routing::post(test_node))
         .route("/api/services", get(list_services).post(create_service))
         .route(
             "/api/services/{key}",
@@ -562,9 +1000,106 @@ async fn main() {
         )
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080")
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", local_port))
         .await
-        .expect("could not bind port 8080");
-    println!("Lodestone API listening on http://localhost:8080");
+        .expect("could not bind API port");
+    println!("Lodestone API listening on http://localhost:{local_port}");
     axum::serve(listener, app).await.expect("server failed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_named_images_are_exposed_with_a_default_fallback() {
+        let source = r#"
+name = "Paper"
+software = "paper"
+
+[[docker_images]]
+name = "Java 21"
+image = "docker.io/itzg/minecraft-server:java21"
+"#;
+        let file: ServiceFile = toml::from_str(source).unwrap();
+        let service = service_from_file("paper", source, file).unwrap();
+        assert_eq!(service.docker_images.len(), 1);
+        assert_eq!(service.docker_images[0].name, "Java 21");
+
+        let fallback = service_from_file(
+            "paper",
+            "name = \"Paper\"\nsoftware = \"paper\"\n",
+            toml::from_str("name = \"Paper\"\nsoftware = \"paper\"\n").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(fallback.docker_images[0].name, "Default");
+    }
+
+    #[test]
+    fn creation_inputs_are_validated() {
+        assert!(
+            validate_allocation_input(&AllocationInput {
+                address: "127.0.0.1".into(),
+                port: 25565,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_allocation_input(&AllocationInput {
+                address: "example.com".into(),
+                port: 25565,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_allocation_input(&AllocationInput {
+                address: "127.0.0.1".into(),
+                port: 80,
+            })
+            .is_err()
+        );
+
+        let mut resources = ServerResources::default();
+        assert!(validate_resources(&resources).is_ok());
+        resources.cpu = ResourceLimit {
+            mode: LimitMode::Limited,
+            value: Some(150),
+        };
+        assert!(validate_resources(&resources).is_err());
+        resources.cpu.value = Some(50);
+        resources.swap = SwapLimit {
+            mode: SwapMode::Limited,
+            value: Some(128),
+        };
+        assert!(validate_resources(&resources).is_ok());
+    }
+
+    #[test]
+    fn resource_args_translate_limits_into_podman_flags() {
+        let resources = ServerResources {
+            cpu: ResourceLimit {
+                mode: LimitMode::Limited,
+                value: Some(50),
+            },
+            memory: ResourceLimit {
+                mode: LimitMode::Limited,
+                value: Some(2048),
+            },
+            disk: ResourceLimit {
+                mode: LimitMode::Limited,
+                value: Some(4096),
+            },
+            swap: SwapLimit {
+                mode: SwapMode::Limited,
+                value: Some(128),
+            },
+            oom_killer: false,
+        };
+        let args = resource_args(&resources);
+        assert!(args.iter().any(|arg| arg == "0.5"));
+        assert!(args.iter().any(|arg| arg == "2048m"));
+        assert!(args.iter().any(|arg| arg == "size=4096m"));
+        assert!(args.iter().any(|arg| arg == "2176m"));
+        assert!(args.iter().any(|arg| arg == "--oom-kill-disable"));
+    }
 }

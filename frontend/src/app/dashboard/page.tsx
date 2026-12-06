@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Server as ServerIcon, SlidersHorizontal } from "lucide-react";
 
-import { CreateServerDialog } from "@/components/create-server-dialog";
 import { ServerCard } from "@/components/server-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,7 +21,6 @@ import type { Server } from "@/lib/types";
 export default function Dashboard() {
   const [servers, setServers] = useState<Server[]>([]);
   const [offline, setOffline] = useState(false);
-  const [serverDialogOpen, setServerDialogOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -45,7 +43,7 @@ export default function Dashboard() {
           <SlidersHorizontal data-icon="inline-start" />
           Admin
         </Button>
-        <Button onClick={() => setServerDialogOpen(true)}>
+        <Button nativeButton={false} render={<Link href="/dashboard/servers/new" />}>
           <Plus data-icon="inline-start" />
           Create server
         </Button>
@@ -90,7 +88,7 @@ export default function Dashboard() {
           </EmptyHeader>
           {!offline && (
             <EmptyContent>
-              <Button onClick={() => setServerDialogOpen(true)}>
+              <Button nativeButton={false} render={<Link href="/dashboard/servers/new" />}>
                 <Plus data-icon="inline-start" />
                 Create server
               </Button>
@@ -98,12 +96,6 @@ export default function Dashboard() {
           )}
         </Empty>
       )}
-
-      <CreateServerDialog
-        open={serverDialogOpen}
-        onOpenChange={setServerDialogOpen}
-        onCreated={() => void refresh()}
-      />
     </div>
   );
 }

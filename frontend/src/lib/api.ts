@@ -1,4 +1,11 @@
-import type { Server, Service } from "@/lib/types";
+import type {
+  CreateServerInput,
+  Node,
+  NodeConnection,
+  NodePayload,
+  Server,
+  Service,
+} from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
@@ -40,8 +47,32 @@ export const deleteService = (key: string) =>
 /** Shells installed on the backend host, for the install script entrypoint. */
 export const getShells = () => request<string[]>("/api/shells");
 
-export const createServer = (name: string, serviceKey: string) =>
+export const getNodes = () => request<Node[]>("/api/nodes");
+
+export const createNode = (payload: NodePayload) =>
+  request<Node>("/api/nodes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateNode = (id: string, payload: NodePayload) =>
+  request<Node>(`/api/nodes/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+
+export const deleteNode = (id: string) =>
+  request<void>(`/api/nodes/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+
+export const testNodeConnection = (id: string) =>
+  request<NodeConnection>(`/api/nodes/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+  });
+
+export const createServer = (input: CreateServerInput) =>
   request<Server>("/api/servers", {
     method: "POST",
-    body: JSON.stringify({ name, serviceKey }),
+    body: JSON.stringify(input),
   });

@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Boxes, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Boxes,
+  Loader2,
+  Pencil,
+  Plus,
+  Server as ServerIcon,
+  Trash2,
+} from "lucide-react";
 
 import {
   AlertDialog,
@@ -71,10 +79,16 @@ export default function AdminPage() {
           <ArrowLeft data-icon="inline-start" />
           Dashboard
         </Button>
-        <Button nativeButton={false} render={<Link href="/admin/services/new" />}>
-          <Plus data-icon="inline-start" />
-          New service
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button nativeButton={false} render={<Link href="/admin/nodes" />}>
+            <ServerIcon data-icon="inline-start" />
+            Nodes
+          </Button>
+          <Button nativeButton={false} render={<Link href="/admin/services/new" />}>
+            <Plus data-icon="inline-start" />
+            New service
+          </Button>
+        </div>
       </div>
 
       <header className="mt-8">

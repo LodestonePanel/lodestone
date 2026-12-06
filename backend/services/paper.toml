@@ -10,3 +10,7 @@ cpu_cores = 2
 
 [env]
 USE_AIKAR_FLAGS = "true"
+
+[[docker_images]]
+name = "Default"
+image = "docker.io/itzg/minecraft-server:latest"

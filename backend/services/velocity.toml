@@ -9,3 +9,7 @@ memory_mb = 1024
 cpu_cores = 2
 
 [env]
+
+[[docker_images]]
+name = "Default"
+image = "docker.io/itzg/minecraft-server:latest"

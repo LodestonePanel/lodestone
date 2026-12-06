@@ -100,11 +100,17 @@ containers are named `lodestone-<id>`.
 | `frontend/src/app/admin/services/[key]/page.tsx` | Edit service page |
 | `frontend/src/components/service-editor.tsx` | Shared create/edit editor |
 | `frontend/src/components/toml-editor.tsx` | Monaco TOML/shell editors (client-only) |
-| `frontend/src/components/create-server-dialog.tsx` | Service + name picker |
+| `frontend/src/app/dashboard/servers/new/page.tsx` | Three-tab server creation page |
+| `frontend/src/app/admin/nodes/page.tsx` | Node management page |
+| `frontend/src/components/create-server-form.tsx` | Server creation form component |
 | `frontend/src/components/server-card.tsx` | Status/metadata row |
 | `frontend/src/lib/toml.ts` | Draft ⇄ TOML conversion + required-field validation |
 | `frontend/src/lib/api.ts` | Typed API client |
+| `frontend/src/lib/node-status.ts` | Node connection state helpers |
 | `backend/src/main.rs` | Axum API, service parsing, all `podman` calls |
+| `backend/src/identity.rs` | Daemon identity generation & persistence |
+| `backend/src/nodes.rs` | Node store, authenticated panel↔daemon calls |
+| `backend/src/allocation.rs` | Primary allocation validation |
 | `backend/services/*.toml` | Stock services (paper, vanilla, velocity) |
 | `.moon/workspace.yml`, `moon.yml`, `frontend/moon.yml`, `backend/moon.yml` | moonrepo v2 config |
 | `.github/workflows/ci.yml` | Code Quality CI |
@@ -125,12 +131,19 @@ containers are named `lodestone-<id>`.
 
 ### Create server
 
-- Dialog opened from the dashboard (top-right button and empty state).
-- Service picker as a radio-style list loaded from `GET /api/services`, with
-  name, description/software and a checkmark on the selected service.
-- Server name input (1–100 characters enforced by the backend), Enter submits.
-- Loading state while services load, pending state while creating, inline errors.
-- On success the dashboard refreshes and the dialog closes.
+- **Page** at `/dashboard/servers/new` (replaced the dashboard dialog).
+- **Tab 1 — General:** required server name, optional description, node selector
+  populated from registered nodes, primary allocation (IPv4 address and port).
+  Shows the selected node's name, connection status, and available information.
+  The requested allocation is validated by the node when creating the server.
+- **Tab 2 — Service & Installation:** select an existing service (egg), then pick
+  one of its named Docker images and view the corresponding image.
+- **Tab 3 — Resource Limits & Docker:** CPU (Unlimited/Limited with percentage),
+  Memory (Unlimited/Limited with MiB), Disk (Unlimited/Limited with MiB),
+  Swap (Unlimited/Limited/Disabled, default 128 MiB when limited),
+  OOM Killer (Enabled/Disabled), Docker Image Name and Image (from service).
+- All supported settings are passed to the node for validation and used in the
+  local container creation flow.
 
 ### Server list cards
 
@@ -151,6 +164,19 @@ containers are named `lodestone-<id>`.
 - Delete confirmation dialog; backend refuses deletion while a server uses the
   service and surfaces the error inline.
 - Empty state and offline hint, same as the dashboard.
+
+### Admin / nodes
+
+- Page at `/admin/nodes` linked from the Admin header.
+- Add, edit, and remove nodes with name, optional description, daemon URL, and
+  authentication key.
+- **Test Connection** action performs an authenticated `GET /api/daemon/status`
+  call to the daemon.
+- Connection states: Online, Offline, Authentication Failed, Unreachable, Error.
+- Online nodes show daemon name, version, platform, architecture, and Podman
+  availability.
+- Authentication keys are never returned by the API or shown in the UI.
+- Node list feeds the node selector on the server creation page.
 
 ### Service editor
 
@@ -196,9 +222,25 @@ edit route is `force-dynamic`). A single shared client component provides:
 | `POST` | `/api/services` | Create `{ key, source }`, validates key and TOML |
 | `PUT` | `/api/services/{key}` | Update service TOML |
 | `DELETE` | `/api/services/{key}` | Delete service (blocked if in use) |
+| `GET` | `/api/nodes` | Registered nodes (public data only) |
+| `POST` | `/api/nodes` | Create `{ name, description, url, key }` |
+| `PUT` | `/api/nodes/{id}` | Update a node |
+| `DELETE` | `/api/nodes/{id}` | Delete a node (blocked if in use) |
+| `POST` | `/api/nodes/{id}/test` | Test daemon connection |
 | `GET` | `/api/servers` | Servers with live Podman status |
-| `POST` | `/api/servers` | Create `{ name, serviceKey }` |
+| `POST` | `/api/servers` | Create server with full settings |
 | `POST` | `/api/servers/{id}/{start,stop,restart,delete}` | Control a server |
+
+### Daemon API (authenticated, used by panel)
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/api/daemon/status` | Returns node info (`name`, `version`, `platform`, `arch`, `podmanAvailable`) |
+| `POST` | `/api/daemon/servers/validate` | Validates allocation + resource settings; no container is created |
+
+Daemon endpoints require `Authorization: Bearer <key>`. The key is generated on
+first startup and stored at `/var/lib/lodestone/identity.key` (production) or
+`data/dev/identity.key` (development, via `LODESTONE_DEV=1`).
 
 Additional backend behavior:
 
@@ -288,6 +330,20 @@ script = """..."""
   frontend typecheck/lint/format/build, backend fmt/clippy/check/release build,
   and a PR-only integration job that builds both, installs Podman and smoke
   tests the API.
+
+### Daemon identity & authentication
+
+- On first production startup the daemon generates a cryptographically secure
+  key (≥ 256 bits from `/dev/urandom`) and stores it at
+  `/var/lib/lodestone/identity.key` with mode `0o600`.
+- The key is reused across restarts; if the file is missing, unreadable or
+  invalid, startup fails with an explicit error — the key is **never silently
+  regenerated**.
+- In development (`LODESTONE_DEV=1`) the state directory is `data/dev/` instead
+  of `/var/lib/lodestone/`. `moon run root:all` sets this automatically and
+  registers a local node using the development identity.
+- The panel authenticates to the daemon with `Authorization: Bearer <key>`.
+  Requests time out after 5 seconds. Keys are never logged.
 
 ---
 
