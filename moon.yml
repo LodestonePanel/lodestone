@@ -1,0 +1,22 @@
+# Root-level project for workspace-wide orchestration tasks.
+# Run with `moon run root:all`.
+
+project:
+  name: "Lodestone workspace"
+  description: "Workspace-level tasks that coordinate the frontend and backend projects"
+  language: "unknown"
+  layer: "automation"
+
+tasks:
+  # Run every check and build for both projects.
+  all:
+    command: "echo 'Backend + frontend checks and builds complete'"
+    description: "Run all backend and frontend checks and builds"
+    deps:
+      - "backend:verify"
+      - "frontend:check"
+      - "backend:build"
+      - "frontend:build"
+    inputs: []
+    options:
+      cache: false

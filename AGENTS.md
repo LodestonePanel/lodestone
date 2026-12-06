@@ -28,7 +28,8 @@ and no websocket layer — keep it that way unless asked.
 
 Moonrepo v2 manages tasks across both projects. Run `moon projects` to list
 projects, `moon run :check` for all checks, and `moon run :build` for production
-builds. CI runs on PRs to `main` via `.github/workflows/ci.yml`.
+builds. `moon run root:all` runs every check and build for the backend and
+frontend. CI runs on PRs to `main` via `.github/workflows/ci.yml`.
 
 <!-- END:project-overview -->
 
@@ -106,6 +107,7 @@ builds. CI runs on PRs to `main` via `.github/workflows/ci.yml`.
 - `backend/src/main.rs` — API handlers, service parsing, and `podman` calls.
 - `backend/services/*.toml` — stock services; the file stem is the service key.
 - `.moon/workspace.yml` — moonrepo workspace config (projects, VCS, pipeline).
+- `moon.yml` — root-level project config (`moon run root:all`).
 - `frontend/moon.yml` / `backend/moon.yml` — per-project moon tasks.
 - `.github/workflows/ci.yml` — GitHub Actions Code Quality CI on PRs.
 
@@ -163,6 +165,7 @@ Server records are persisted in `backend/data/servers.json` (gitignored).
 ```bash
 moon run :check    # all checks: tsc, Oxlint, Oxfmt, Clippy, rustfmt, cargo check
 moon run :build    # production builds for both projects
+moon run root:all  # all checks + builds for backend and frontend
 ```
 
 Or run directly:

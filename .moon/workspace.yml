@@ -2,8 +2,9 @@
 # Accepts a list of globs, a mapping of projects to relative file paths,
 # or both values.
 projects:
-  - "frontend"
-  - "backend"
+  root: "."
+  frontend: "frontend"
+  backend: "backend"
 
 # Configures the version control system (VCS). Also known as
 # source code management (SCM).
