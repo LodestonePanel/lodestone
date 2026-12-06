@@ -1,0 +1,444 @@
+# Lodestone Panel
+
+A **Minecraft-only** server panel in two parts: a Next.js 16 frontend and a small
+Rust/Axum API that talks to **Podman**. Services are TOML files ("eggs") in the
+Pelican/Pterodactyl style; servers are Podman containers tracked in a JSON file.
+
+> Status: **early prototype / demo**. It works end to end on a single machine,
+> but there is no authentication, no database, no realtime layer, and a lot of
+> the Pelican-style data is stored without being applied. See
+> [What still needs to be done](#what-still-needs-to-be-done) — there is much,
+> very much left.
+
+---
+
+## Contents
+
+- [Design rules](#design-rules)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Project layout](#project-layout)
+- [Features — what works today](#features--what-works-today)
+  - [Dashboard](#dashboard)
+  - [Create server](#create-server)
+  - [Server list cards](#server-list-cards)
+  - [Admin / services](#admin--services)
+  - [Service editor](#service-editor)
+  - [Backend API](#backend-api)
+  - [Service TOML format](#service-toml-format)
+  - [Stock services](#stock-services)
+  - [Tooling and CI](#tooling-and-ci)
+- [What still needs to be done](#what-still-needs-to-be-done)
+- [Contributing](#contributing)
+
+---
+
+## Design rules
+
+These are deliberate constraints, not oversights:
+
+- Minecraft only. No example/sample servers, no generic app hosting.
+- No authentication, no database, no websockets, no SFTP, no plugins, no old
+  Granite features.
+- Backend is **Podman-only** (no Docker daemon, no container runtime abstraction).
+- Dark mode is forced; there is no theme library or theme toggle.
+- The frontend is a client app: all data comes from the backend API, never from
+  hardcoded server data.
+- Services are plain TOML files; the file stem is the service key.
+
+## Requirements
+
+- Node.js 22+ and pnpm 11 (the repo pins `pnpm@11.3.0`)
+- Rust stable with `rustfmt` and `clippy`
+- Podman usable by the same user that runs the backend
+- [moon](https://moonrepo.dev/) v2+ installed globally (`moon --version`)
+- Linux or macOS for the current smoke workflow; moon tasks are written to be
+  cross-platform, but the backend is a Unix-oriented prototype
+
+## Quick start
+
+```bash
+cd lodestone
+
+# Start frontend (:3000) and backend (:8080) together
+moon run root:all
+```
+
+Open <http://localhost:3000>. The root page redirects to `/dashboard`; the
+services editor is at `/admin`.
+
+Other useful commands:
+
+```bash
+moon run :check          # tsc, Oxlint, Oxfmt, Clippy, rustfmt, cargo check/test
+moon run :build          # production builds for both projects
+moon projects            # list moon projects (frontend, backend, root)
+
+# Or run directly
+cd frontend && pnpm dev
+cd backend  && cargo run
+```
+
+Configuration:
+
+| Variable | Used by | Default | Purpose |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | frontend | `http://localhost:8080` | Backend base URL |
+| `LODESTONE_SERVICES_DIR` | backend | `./services` | Directory of service TOML files |
+
+Runtime state lives in `backend/data/servers.json` (gitignored). Server
+containers are named `lodestone-<id>`.
+
+## Project layout
+
+| Path | Role |
+| --- | --- |
+| `frontend/` | Next.js 16 app (React 19, Tailwind 4, shadcn/Base UI) |
+| `frontend/src/app/dashboard/page.tsx` | Server list + **Create server** |
+| `frontend/src/app/admin/page.tsx` | Service list + **New service** |
+| `frontend/src/app/admin/services/new/page.tsx` | Create service page |
+| `frontend/src/app/admin/services/[key]/page.tsx` | Edit service page |
+| `frontend/src/components/service-editor.tsx` | Shared create/edit editor |
+| `frontend/src/components/toml-editor.tsx` | Monaco TOML/shell editors (client-only) |
+| `frontend/src/components/create-server-dialog.tsx` | Service + name picker |
+| `frontend/src/components/server-card.tsx` | Status/metadata row |
+| `frontend/src/lib/toml.ts` | Draft ⇄ TOML conversion + required-field validation |
+| `frontend/src/lib/api.ts` | Typed API client |
+| `backend/src/main.rs` | Axum API, service parsing, all `podman` calls |
+| `backend/services/*.toml` | Stock services (paper, vanilla, velocity) |
+| `.moon/workspace.yml`, `moon.yml`, `frontend/moon.yml`, `backend/moon.yml` | moonrepo v2 config |
+| `.github/workflows/ci.yml` | Code Quality CI |
+
+---
+
+## Features — what works today
+
+### Dashboard
+
+- Server list fetched from `GET /api/servers` on mount; empty by default.
+- Empty state with explanation and a **Create server** action.
+- "Panel API is offline" hint when the backend cannot be reached.
+- **Create server** button pinned to the top-right.
+- Link to `/admin` in the top-left.
+- Heading count ("No servers yet." / "N Minecraft servers.").
+- Forced dark theme, Inter/JetBrains Mono/Geist Pixel fonts, responsive layout.
+
+### Create server
+
+- Dialog opened from the dashboard (top-right button and empty state).
+- Service picker as a radio-style list loaded from `GET /api/services`, with
+  name, description/software and a checkmark on the selected service.
+- Server name input (1–100 characters enforced by the backend), Enter submits.
+- Loading state while services load, pending state while creating, inline errors.
+- On success the dashboard refreshes and the dialog closes.
+
+### Server list cards
+
+- Name with initial avatar, service software or image, published host port.
+- Status badge mapped from Podman status: running → Online (green),
+  starting/restarting → Starting/Restarting (amber, pulsing), exited/paused →
+  Stopped/Paused, dead → Failed, anything else → Unknown.
+- Row links to `/dashboard/servers/<id>` **but that detail page does not exist
+  yet** (see TODOs).
+- Status comes from `podman inspect` when the list endpoint is called.
+
+### Admin / services
+
+- Service list from `GET /api/services`: name, software badge or `docker`,
+  description, image, container port, memory and CPU.
+- **New service** button (top-right) linking to `/admin/services/new`.
+- Per-row edit (pencil) and delete (trash) actions.
+- Delete confirmation dialog; backend refuses deletion while a server uses the
+  service and surfaces the error inline.
+- Empty state and offline hint, same as the dashboard.
+
+### Service editor
+
+Dedicated admin pages: `/admin/services/new` and `/admin/services/[key]` (the
+edit route is `force-dynamic`). A single shared client component provides:
+
+- **Top-level tabs:** Visual editor / TOML editor. Switching preserves
+  unfinished input: entering TOML generates it from the current draft;
+  returning to Visual parses the current TOML back into the draft. Invalid TOML
+  blocks the switch with an error message.
+- **Inside Visual editor:** a sidebar on large screens with General, Process
+  Management and Install Script sections; on smaller screens these become three
+  equal-width tabs directly below the Visual/TOML tabs.
+- **Required fields (marked `*`):** Name, Author, Startup Commands, Stop
+  command, Script Container, Script Entry. Missing fields are reported together
+  before save.
+- **General:** name, author, description, update URL (raw YAML/JSON hint),
+  force outgoing IP switch, file denylist, features, tags, named Docker images
+  list (first image is the default), named startup commands list (first command
+  is the default), with add/remove row controls.
+- **Process Management:** "copy settings from" service picker, stop command
+  (`^C` hint for SIGINT), start configuration, configuration files and log
+  configuration (three JSON textareas).
+- **Install Script:** "copy settings from" service picker, script container,
+  script entry dropdown, and a Monaco shell-script editor.
+- **TOML editor:** Monaco with a locally bundled worker (no CDN), custom
+  Lodestone dark theme, TOML and shell modes, loaded through `next/dynamic`
+  with `ssr: false`.
+- Save creates/updates the TOML via the API; new service keys are derived from
+  the name (lowercased, invalid characters replaced with `-`).
+- Delete action with confirmation on the edit page.
+- Backend-only keys (`software`, `image`, `startup_command`, `container_port`,
+  `[resources]`, `[env]`) are preserved through Visual ⇄ TOML round trips even
+  though they have no form controls.
+
+### Backend API
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/api/health` | Liveness (`{"ok":true}`) |
+| `GET` | `/api/shells` | Static shell list (Unix or Windows variant) |
+| `GET` | `/api/services` | All services, including TOML source |
+| `POST` | `/api/services` | Create `{ key, source }`, validates key and TOML |
+| `PUT` | `/api/services/{key}` | Update service TOML |
+| `DELETE` | `/api/services/{key}` | Delete service (blocked if in use) |
+| `GET` | `/api/servers` | Servers with live Podman status |
+| `POST` | `/api/servers` | Create `{ name, serviceKey }` |
+| `POST` | `/api/servers/{id}/{start,stop,restart,delete}` | Control a server |
+
+Additional backend behavior:
+
+- Seeds `paper`, `vanilla` and `velocity` TOML files into the services directory
+  on first run if they are missing.
+- Loads every `*.toml` at startup; invalid files are skipped with a log line.
+- Validates service keys (1–64 chars, lowercase letters, digits, `-`, `_`) and
+  server names (1–100 chars).
+- Creates containers with `podman run -d --name lodestone-<id> -p <host>:<container>`.
+- In Minecraft mode (`software` set): injects `EULA=TRUE`, `TYPE=<SOFTWARE>`,
+  `MEMORY=<n>M`, plus `--memory` and `--cpus` limits.
+- In raw image mode (`software` empty, `image` set): runs the image directly.
+- Appends `sh -c <startup_command>` when a startup command is configured.
+- Host ports start at 25565 and are assigned as `25565 + <number of servers>`.
+- Persists server records to `data/servers.json`; start/stop/restart/delete call
+  the matching `podman` command and refresh status.
+- Permissive CORS (any origin/method/header).
+
+### Service TOML format
+
+The schema mirrors the Pelican Egg creator:
+
+```toml
+name = "Paper"
+author = "Lodestone Panel"
+description = "..."
+update_url = ""
+force_outgoing_ip = false
+file_denylist = []
+features = ["eula", "java_version"]
+tags = ["minecraft", "java"]
+
+# Backend-only settings (hidden in the editor)
+software = "paper"
+image = "itzg/minecraft-server"
+startup_command = "java -jar {{SERVER_JARFILE}}"
+container_port = 25565
+
+[resources]
+memory_mb = 2048
+cpu_cores = 2
+
+[env]
+USE_AIKAR_FLAGS = "true"
+
+[[docker_images]]
+name = "Default"
+image = "itzg/minecraft-server"
+
+[[startup_commands]]
+name = "Default"
+command = "java -jar {{SERVER_JARFILE}}"
+
+[process]
+copy_from = ""
+stop = "stop"
+start_config = "{}"
+config_files = "{}"
+log_config = "{}"
+
+[install]
+copy_from = ""
+container = "ghcr.io/pelican-eggs/installers:debian"
+entry = "/bin/bash"
+script = """..."""
+```
+
+`software` set = Minecraft platform on the itzg image. Empty `software` = run
+`image` directly. The full reference lives in
+[`backend/README.md`](backend/README.md).
+
+### Stock services
+
+- **Paper** — `software = "paper"`, 2048 MB, 2 CPUs, `USE_AIKAR_FLAGS`.
+- **Vanilla** — `software = "vanilla"`.
+- **Velocity** — `software = "velocity"`.
+
+### Tooling and CI
+
+- moonrepo v2 workspace with `frontend`, `backend` and `root` projects.
+- `moon run root:all` starts both dev servers; `moon run :check` and
+  `moon run :build` cover all checks and production builds.
+- Frontend: **Oxlint** (`.oxlintrc.json`) + **Oxfmt** (`.oxfmtrc.json`), no
+  ESLint/Prettier.
+- Backend: **Clippy** with `-D warnings` and **rustfmt**.
+- GitHub Actions `Code Quality CI` on PRs to `main` and pushes to `main`:
+  frontend typecheck/lint/format/build, backend fmt/clippy/check/release build,
+  and a PR-only integration job that builds both, installs Podman and smoke
+  tests the API.
+
+---
+
+## What still needs to be done
+
+Short version: **much, very much.** The panel is a working skeleton, not a
+product. The gaps below are grouped by area; almost every group is a project of
+its own.
+
+### 1. Security and access (biggest blocker)
+
+- [ ] No authentication at all. Add login, sessions/tokens, password hashing,
+      cookie security and CSRF protection.
+- [ ] `/` currently hardcodes `loggedIn = true` and links to a `/login` route
+      that does not exist. Implement real route guards and the login page.
+- [ ] The backend listens on `0.0.0.0:8080` with CORS `*` and no auth. Lock it
+      down, bind to localhost by default, and add TLS/reverse-proxy guidance.
+- [ ] No users, roles or permissions (admin vs. server owner).
+- [ ] No ownership model: every caller can see, create, edit and delete every
+      service and server.
+- [ ] No rate limiting, audit log, or secret/config management.
+
+### 2. Server detail and control plane
+
+- [ ] `ServerCard` links to `/dashboard/servers/<id>`, which is a **404**. Build
+      the detail page.
+- [ ] Expose start / stop / restart / delete buttons in the UI — the API actions
+      exist but nothing calls them.
+- [ ] Add a live console (logs, stdin, RCON for Minecraft), command sending and
+      player list.
+- [ ] Add file manager / editor for server files (the `file_denylist` field is
+      stored but unused).
+- [ ] Add resource graphs (CPU, memory, disk), uptime, crash detection and
+      restart policies.
+- [ ] Add server settings: configurable port, environment variables, memory/CPU
+      overrides, auto-start, version selection.
+- [ ] Add backups, snapshots, world management and restore flows.
+- [ ] Add scheduling (start/stop/restart on cron) and update handling
+      (`update_url` is currently decorative).
+- [ ] No realtime updates: add polling or websockets so status changes without
+      a manual page reload.
+- [ ] Handle port allocation properly: `25565 + server count` can collide after
+      deletions, and Podman errors are not reconciled with stored records.
+- [ ] Reconcile `servers.json` with real Podman state on startup; clean up
+      orphaned containers when records are lost.
+- [ ] Use collision-safe server IDs (millisecond timestamps can collide) and
+      validate/escape IDs everywhere.
+
+### 3. Service editor / Pelican parity
+
+- [ ] "Copy settings from" dropdowns only store the selected key — they do not
+      actually copy process or install settings. Implement inheritance.
+- [ ] Script Entry uses a hardcoded `SHELLS` array. `getShells()` exists in
+      `api.ts` but is unused; `/api/shells` returns a static OS-based list.
+      Detect shells on the backend host and load them dynamically.
+- [ ] Expose the hidden backend fields in the UI: software/platform, image,
+      startup command, container port, `[resources]`, `[env]`. Right now these
+      can only be edited by hand in TOML mode.
+- [ ] Validate the JSON fields (`start_config`, `config_files`, `log_config`)
+      in the editor and the backend; malformed JSON is accepted today.
+- [ ] Replace the hand-written TOML parser in `toml.ts` with a real parser.
+      It does not support the full TOML spec (dates, inline tables, dotted
+      keys, multiline arrays, nested structures, many escape forms) and can
+      silently drop data on a Visual ⇄ TOML round trip.
+- [ ] Make the backend actually apply Pelican fields: `stop`, `start_config`,
+      `config_files`, `log_config`, `install.script`, `install.container`,
+      `install.entry`, `features`, `tags`, `file_denylist`.
+- [ ] Execute install scripts in the install container; current "install"
+      section is stored but never run.
+- [ ] Use all named Docker images and startup commands: only the first is used.
+      Add image/command selection at server creation.
+- [ ] Apply `[env]` variables to containers (the backend does not even parse
+      that table today).
+- [ ] Add import from an egg URL (`update_url`), export, duplicate service,
+      rename/change key, and service version history.
+- [ ] Show `author` in the admin service list.
+- [ ] Add "test startup command" / validate-image tooling before saving.
+- [ ] Fix lint warnings: unused `ChevronDown`, unused `getShells`, unused
+      `required` parameter, unused `updateNested`, and a
+      `prefer-logical-operator-over-ternary` warning in the admin page.
+
+### 4. Backend quality
+
+- [ ] Add real tests. `cargo test` currently runs **zero** tests; add unit tests
+      for parsing/validation and integration tests for every endpoint.
+- [ ] Add frontend tests (component + e2e); there is no test runner configured.
+- [ ] Move blocking `std::process::Command` calls off the async runtime with
+      `spawn_blocking`; avoid one `podman inspect` subprocess per server per
+      list request (batch or cache status).
+- [ ] Reload services when files change (currently loaded once at startup), and
+      write service files atomically.
+- [ ] Make `servers.json` writes atomic and serialized; avoid lost updates.
+- [ ] Remove `unwrap()` on mutexes and handle poisoned locks and Podman failures
+      gracefully; add rollback when persistence fails after container creation.
+- [ ] Make bind address and port configurable; add structured logging, request
+      IDs and a real health check that includes Podman availability.
+- [ ] Validate and sanitize all inputs more strictly (keys, names, TOML, ports).
+- [ ] Add pagination, filtering and search for services/servers.
+- [ ] Add proper error taxonomy and status codes instead of string errors.
+
+### 5. Frontend quality
+
+- [ ] Add error boundaries and retryable API error states; today failures just
+      show empty lists or inline text.
+- [ ] Add loading skeletons/pending feedback to list pages.
+- [ ] Add toasts for create/update/delete/action results (no notifications now).
+- [ ] Audit accessibility (keyboard nav, focus management, labels, screen
+      readers) and add automated a11y checks.
+- [ ] Trim the unused shadcn/Base UI component library; most of `components/ui/`
+      is not imported anywhere.
+- [ ] Replace the stale `create-next-app` `frontend/README.md` with a real one.
+- [ ] Add internationalisation, keyboard shortcuts and bulk actions.
+- [ ] Remove the leftover redirect page's hardcoded auth assumption.
+
+### 6. Tooling, CI and delivery
+
+- [ ] Fix `.moon/tasks.yml`: in moon v2 inherited tasks belong in
+      `.moon/tasks/*.yml`, so the root orchestration tasks (`ci`, `smoke`,
+      `docker:build`, `release`) are effectively dead config. Wire them up or
+      delete them.
+- [ ] Make `moon run root:all` resilient when port 8080/3000 is already in use.
+- [ ] CI: the integration job pipes to `jq` without installing it, and `pkill`
+      cleanup is fragile. Add real container lifecycle tests.
+- [ ] Turn Oxlint warnings into errors (`--deny-warnings`) once the existing
+      warnings are fixed.
+- [ ] Add Docker/Podman image build and deployment files; `docker:build` and
+      `release` are echo-only stubs.
+- [ ] Add versioning, a changelog, release notes and upgrade guidance.
+- [ ] Add coverage reporting and CI caching validation.
+- [ ] Document Windows support for real (moon tasks are cross-platform, but the
+      Podman/backend workflow and shells are Unix-oriented).
+
+### 7. Minecraft-specific features not implemented
+
+- [ ] Console/RCON, player list, whitelist/ops management.
+- [ ] Plugin/mod installation UI, version switching, Java version selection.
+- [ ] EULA acceptance flow (currently forced `EULA=TRUE`).
+- [ ] `server.properties` and config editor with validation.
+- [ ] Crash detection, auto-restart, graceful stop handling using the `stop`
+      command from the egg.
+- [ ] Disk usage/quota reporting, log rotation and downloadable logs.
+- [ ] Multi-node support, clustering, remote agents, and resource scheduling.
+
+---
+
+## Contributing
+
+- Keep changes scoped to the panel's stated constraints above; do not add auth,
+  a database, websockets or generic app-hosting features unless explicitly
+  requested.
+- Run `moon run :check` and `moon run :build` before committing.
+- Use moon tasks for routine commands, Oxlint/Oxfmt for the frontend, and
+  Clippy/rustfmt for the backend.
+- See [`AGENTS.md`](AGENTS.md) for the full contributor rules.
