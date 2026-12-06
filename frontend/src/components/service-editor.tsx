@@ -65,6 +65,8 @@ const SHELLS = [
   "/usr/bin/env",
 ] as const;
 
+type EditorTab = "general" | "process" | "install" | "toml";
+
 function SectionTitle({
   children,
   icon,
@@ -235,7 +237,7 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
   const key = params.key as string | undefined;
   const isEdit = Boolean(key && key !== "new");
 
-  const [view, setView] = useState<"visual" | "toml">("visual");
+  const [view, setView] = useState<EditorTab>("general");
   const [draft, setDraft] = useState<ServiceDraft>(INITIAL_DRAFT);
   const [source, setSource] = useState(() => draftToToml(INITIAL_DRAFT, key));
   const [error, setError] = useState<string | null>(null);
@@ -256,25 +258,25 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
       const nextSource = initialService.source ?? draftToToml(INITIAL_DRAFT, key);
       setSource(nextSource);
       setDraft(tomlToDraft(nextSource));
-      setView("visual");
+      setView("general");
       setError(null);
     } else if (!isEdit) {
       setSource(draftToToml(INITIAL_DRAFT));
       setDraft(INITIAL_DRAFT);
-      setView("visual");
+      setView("general");
     }
   }, [initialService, isEdit, key]);
 
-  function switchView(next: "visual" | "toml") {
+  function switchView(next: EditorTab) {
     if (next === view) return;
-    if (next === "visual") {
+    if (view === "toml" && next !== "toml") {
       try {
         setDraft(tomlToDraft(source));
       } catch {
-        setError("Invalid TOML — fix errors before switching to Visual editor.");
+        setError("Invalid TOML — fix errors before leaving the TOML editor.");
         return;
       }
-    } else {
+    } else if (next === "toml") {
       setSource(draftToToml(draft, key));
     }
     setError(null);
@@ -284,7 +286,7 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
   function update<K extends keyof ServiceDraft>(field: K, value: ServiceDraft[K]) {
     const next = { ...draft, [field]: value };
     setDraft(next);
-    if (view === "visual") setSource(draftToToml(next, key));
+    if (view !== "toml") setSource(draftToToml(next, key));
   }
 
   function updateNested<T>(field: keyof ServiceDraft, index: number, value: T) {
@@ -370,21 +372,35 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
       </div>
 
       <div className="flex flex-col gap-6">
-        <Tabs value={view} onValueChange={switchView}>
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="visual">
-              <ServerIcon className="size-4 mr-1.5" />
-              Visual editor
-            </TabsTrigger>
-            <TabsTrigger value="toml">
-              <FileText className="size-4 mr-1.5" />
-              TOML editor
-            </TabsTrigger>
-          </TabsList>
+        <Tabs
+          value={view}
+          onValueChange={switchView}
+          orientation="vertical"
+          className="flex-col gap-4 md:flex-row md:gap-6"
+        >
+          <aside className="shrink-0">
+            <TabsList className="grid w-full grid-cols-2 md:flex md:w-56 md:flex-col md:items-stretch">
+              <TabsTrigger value="general">
+                <ServerIcon className="size-4 mr-1.5" />
+                General
+              </TabsTrigger>
+              <TabsTrigger value="process">
+                <Terminal className="size-4 mr-1.5" />
+                Process Management
+              </TabsTrigger>
+              <TabsTrigger value="install">
+                <GitBranch className="size-4 mr-1.5" />
+                Install Script
+              </TabsTrigger>
+              <TabsTrigger value="toml">
+                <FileText className="size-4 mr-1.5" />
+                TOML editor
+              </TabsTrigger>
+            </TabsList>
+          </aside>
 
-          <TabsContent value="visual">
-            <div className="space-y-8 mt-6">
-              {/* General */}
+          <div className="min-w-0 flex-1">
+            <TabsContent value="general" className="mt-0">
               <Card className="p-6">
                 <SectionTitle
                   icon={<ServerIcon className="size-5" />}
@@ -514,8 +530,9 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
                   />
                 </FormField>
               </Card>
+            </TabsContent>
 
-              {/* Process Management */}
+            <TabsContent value="process" className="mt-0">
               <Card className="p-6">
                 <SectionTitle
                   icon={<Terminal className="size-5" />}
@@ -597,8 +614,9 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
                   />
                 </FormField>
               </Card>
+            </TabsContent>
 
-              {/* Install Script */}
+            <TabsContent value="install" className="mt-0">
               <Card className="p-6">
                 <SectionTitle
                   icon={<GitBranch className="size-5" />}
@@ -666,16 +684,14 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
                   />
                 </FormField>
               </Card>
-            </div>
-          </TabsContent>
+            </TabsContent>
 
-          <TabsContent value="toml">
-            <div className="mt-6">
+            <TabsContent value="toml" className="mt-0">
               <Card className="overflow-hidden">
                 <TomlEditor value={source} onChange={setSource} />
               </Card>
-            </div>
-          </TabsContent>
+            </TabsContent>
+          </div>
         </Tabs>
       </div>
 
