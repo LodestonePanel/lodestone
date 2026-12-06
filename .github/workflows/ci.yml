@@ -12,7 +12,7 @@ env:
 
 jobs:
   frontend:
-    name: Frontend (TypeScript + Oxlint + Prettier)
+    name: Frontend (TypeScript + Oxlint + Oxfmt)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,7 +24,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 11
           run_install: false
 
       - name: Setup Node.js
@@ -43,8 +43,8 @@ jobs:
       - name: Lint (Oxlint)
         run: pnpm exec oxlint
 
-      - name: Format check (Prettier)
-        run: pnpm exec prettier --check .
+      - name: Format check (Oxfmt)
+        run: pnpm exec oxfmt --check
 
       - name: Build
         run: pnpm build
@@ -105,7 +105,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 11
           run_install: false
 
       - name: Setup Node.js

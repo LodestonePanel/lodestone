@@ -37,12 +37,9 @@ export default function Home() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
             <Loader2 className="h-6 w-6 animate-spin" />
           </div>
-          <CardTitle className="font-pixel text-2xl tracking-tight">
-            Redirecting you...
-          </CardTitle>
+          <CardTitle className="font-pixel text-2xl tracking-tight">Redirecting you...</CardTitle>
           <CardDescription>
-            Taking you to your{" "}
-            <span className="font-medium text-foreground">{label}</span> page.
+            Taking you to your <span className="font-medium text-foreground">{label}</span> page.
           </CardDescription>
         </CardHeader>
 

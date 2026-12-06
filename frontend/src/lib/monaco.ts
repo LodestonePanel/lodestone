@@ -16,10 +16,9 @@ if (typeof window !== "undefined") {
   if (!scope.MonacoEnvironment.getWorker) {
     scope.MonacoEnvironment.getWorker = (_moduleId, label) => {
       if (label === "editorWorkerService") {
-        return new Worker(
-          new URL("monaco-editor/editor/editor.worker.js", import.meta.url),
-          { type: "module" },
-        );
+        return new Worker(new URL("monaco-editor/editor/editor.worker.js", import.meta.url), {
+          type: "module",
+        });
       }
       // Only syntax highlighting is needed; language workers stay inert.
       const noop = () => {};

@@ -115,8 +115,7 @@ function tomlString(value: string): string {
     .replace(/\t/g, "\\t")
     .replace(
       /[\x00-\x08\x0b\x0c\x0e-\x1f]/g,
-      (character) =>
-        `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
     )}"`;
 }
 
@@ -133,12 +132,9 @@ function tomlArray(values: string[]): string {
 }
 
 export function draftToToml(draft: ServiceDraft, key?: string): string {
-  const firstImage =
-    draft.dockerImages.find((entry) => entry.image.trim())?.image.trim() ?? "";
+  const firstImage = draft.dockerImages.find((entry) => entry.image.trim())?.image.trim() ?? "";
   const firstCommand =
-    draft.startupCommands
-      .find((entry) => entry.command.trim())
-      ?.command.trim() ?? "";
+    draft.startupCommands.find((entry) => entry.command.trim())?.command.trim() ?? "";
 
   const lines: string[] = [
     HEADER,
@@ -214,31 +210,28 @@ export const SERVICE_TEMPLATE = draftToToml(INITIAL_DRAFT);
 // ---------------------------------------------------------------------------
 
 function unescapeTomlString(value: string): string {
-  return value.replace(
-    /\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[btnfr"\\])/g,
-    (match, code: string) => {
-      switch (code) {
-        case "b":
-          return "\b";
-        case "t":
-          return "\t";
-        case "n":
-          return "\n";
-        case "f":
-          return "\f";
-        case "r":
-          return "\r";
-        case '"':
-          return '"';
-        case "\\":
-          return "\\";
-        default: {
-          const point = Number.parseInt(code.slice(1), 16);
-          return point <= 0x10ffff ? String.fromCodePoint(point) : match;
-        }
+  return value.replace(/\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[btnfr"\\])/g, (match, code: string) => {
+    switch (code) {
+      case "b":
+        return "\b";
+      case "t":
+        return "\t";
+      case "n":
+        return "\n";
+      case "f":
+        return "\f";
+      case "r":
+        return "\r";
+      case '"':
+        return '"';
+      case "\\":
+        return "\\";
+      default: {
+        const point = Number.parseInt(code.slice(1), 16);
+        return point <= 0x10ffff ? String.fromCodePoint(point) : match;
       }
-    },
-  );
+    }
+  });
 }
 
 /** Remove a trailing TOML comment without touching `#` inside a string. */
@@ -277,23 +270,16 @@ function parseValue(raw: string): string | number | boolean | string[] {
   return value;
 }
 
-function asText(
-  value: string | number | boolean | string[] | undefined,
-): string {
+function asText(value: string | number | boolean | string[] | undefined): string {
   if (value === undefined) return "";
   return typeof value === "string" ? value : String(value);
 }
 
-function asArray(
-  value: string | number | boolean | string[] | undefined,
-): string[] {
+function asArray(value: string | number | boolean | string[] | undefined): string[] {
   return Array.isArray(value) ? value : [];
 }
 
-function parseNamedBlock(
-  lines: string[],
-  valueKey: string,
-): { name: string; value: string }[] {
+function parseNamedBlock(lines: string[], valueKey: string): { name: string; value: string }[] {
   const entries: { name: string; value: string }[] = [];
   for (const line of lines) {
     const equals = line.indexOf("=");
@@ -434,10 +420,7 @@ export function tomlToDraft(source: string): ServiceDraft {
         ) {
           block.push(lines[++index].trim());
         }
-        const entries = parseNamedBlock(
-          block,
-          section === "docker_images" ? "image" : "command",
-        );
+        const entries = parseNamedBlock(block, section === "docker_images" ? "image" : "command");
         if (section === "docker_images") {
           draft.dockerImages = entries.map((entry) => ({
             name: entry.name,
@@ -482,12 +465,7 @@ export function tomlToDraft(source: string): ServiceDraft {
           value += `\n${next}`;
         }
       }
-      assign(
-        draft,
-        section,
-        key,
-        delimiter === "'''" ? value : unescapeTomlString(value),
-      );
+      assign(draft, section, key, delimiter === "'''" ? value : unescapeTomlString(value));
       continue;
     }
 

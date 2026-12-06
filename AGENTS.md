@@ -55,7 +55,7 @@ builds. CI runs on PRs to `main` via `.github/workflows/ci.yml`.
   `http://localhost:8080`).
 - Use moon tasks for all routine commands (`moon run frontend:check`,
   `moon run backend:verify`, etc.).
-- Use Oxlint for frontend linting (`.oxlintrc.json`) and Prettier for formatting.
+- Use Oxlint for frontend linting (`.oxlintrc.json`) and Oxfmt for formatting (`.oxfmtrc.json`).
 - Use Clippy (`-D warnings`) and rustfmt for Rust code quality.
 - Clean up smoke-test containers and temporary services so the panel returns to
   the three stock services (paper, vanilla, velocity) and an empty server list.
@@ -118,7 +118,7 @@ builds. CI runs on PRs to `main` via `.github/workflows/ci.yml`.
 Versions are pinned in `frontend/package.json`: Next.js 16.5.0, React 19.3.1,
 Tailwind CSS 4.3.3 (`@tailwindcss/turbopack`), shadcn/ui 4.24.1 on Base UI
 (`@base-ui/react` 1.9.0), Monaco 0.58.0 / `@monaco-editor/react` 4.7.0.
-Linting uses Oxlint 1.96.0, formatting uses Prettier 3.10.2.
+Linting uses Oxlint 1.96.0, formatting uses Oxfmt 0.81.0.
 
 - Tailwind 4 is CSS-first: tokens and variants live in
   `frontend/src/app/globals.css` (`@theme inline`, `@custom-variant`).
@@ -161,13 +161,13 @@ Server records are persisted in `backend/data/servers.json` (gitignored).
 ## Validation
 
 ```bash
-moon run :check    # all checks: tsc, Oxlint, Prettier, Clippy, rustfmt, cargo check
+moon run :check    # all checks: tsc, Oxlint, Oxfmt, Clippy, rustfmt, cargo check
 moon run :build    # production builds for both projects
 ```
 
 Or run directly:
 ```bash
-cd frontend && pnpm exec tsc --noEmit && pnpm exec oxlint && pnpm exec prettier --check . && pnpm build
+cd frontend && pnpm exec tsc --noEmit && pnpm exec oxlint && pnpm exec oxfmt --check && pnpm build
 cd ../backend && cargo fmt -- --check && cargo clippy -- -D warnings && cargo build
 ```
 

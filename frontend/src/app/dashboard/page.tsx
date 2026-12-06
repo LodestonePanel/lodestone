@@ -41,11 +41,7 @@ export default function Dashboard() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button
-          variant="ghost"
-          nativeButton={false}
-          render={<Link href="/admin" />}
-        >
+        <Button variant="ghost" nativeButton={false} render={<Link href="/admin" />}>
           <SlidersHorizontal data-icon="inline-start" />
           Admin
         </Button>
@@ -56,9 +52,7 @@ export default function Dashboard() {
       </div>
 
       <header className="mt-8">
-        <h1 className="font-pixel text-4xl leading-none tracking-tight sm:text-5xl">
-          Servers
-        </h1>
+        <h1 className="font-pixel text-4xl leading-none tracking-tight sm:text-5xl">Servers</h1>
         <p className="mt-3 text-sm text-muted-foreground">
           {servers.length === 0
             ? "No servers yet."
@@ -66,8 +60,7 @@ export default function Dashboard() {
         </p>
         {offline && (
           <p className="mt-1 text-xs text-muted-foreground">
-            Panel API is offline — start the backend with <code>cargo run</code>
-            .
+            Panel API is offline — start the backend with <code>cargo run</code>.
           </p>
         )}
       </header>

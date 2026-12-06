@@ -24,11 +24,7 @@ interface CreateServerDialogProps {
   onCreated: () => void;
 }
 
-export function CreateServerDialog({
-  open,
-  onOpenChange,
-  onCreated,
-}: CreateServerDialogProps) {
+export function CreateServerDialog({ open, onOpenChange, onCreated }: CreateServerDialogProps) {
   const [services, setServices] = useState<Service[]>([]);
   const [selected, setSelected] = useState("");
   const [name, setName] = useState("");
@@ -48,10 +44,7 @@ export function CreateServerDialog({
         setSelected((current) => current || list[0]?.key || "");
       })
       .catch((cause: unknown) => {
-        if (active)
-          setError(
-            cause instanceof Error ? cause.message : "Could not load services.",
-          );
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load services.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -74,9 +67,7 @@ export function CreateServerDialog({
       setName("");
       onOpenChange(false);
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not create the server.",
-      );
+      setError(cause instanceof Error ? cause.message : "Could not create the server.");
     } finally {
       setPending(false);
     }
@@ -88,8 +79,8 @@ export function CreateServerDialog({
         <DialogHeader className="pr-8">
           <DialogTitle>Create a server</DialogTitle>
           <DialogDescription>
-            Pick a service, then name your Minecraft server. The panel starts a
-            Podman container for it.
+            Pick a service, then name your Minecraft server. The panel starts a Podman container for
+            it.
           </DialogDescription>
         </DialogHeader>
 
@@ -125,9 +116,7 @@ export function CreateServerDialog({
                       {service.description || service.software}
                     </span>
                   </span>
-                  {selected === service.key && (
-                    <Check className="size-4 shrink-0 text-primary" />
-                  )}
+                  {selected === service.key && <Check className="size-4 shrink-0 text-primary" />}
                 </button>
               ))}
               {services.length === 0 && (
@@ -163,9 +152,7 @@ export function CreateServerDialog({
             Cancel
           </Button>
           <Button onClick={handleSubmit} disabled={pending || loading}>
-            {pending && (
-              <Loader2 className="animate-spin motion-reduce:animate-none" />
-            )}
+            {pending && <Loader2 className="animate-spin motion-reduce:animate-none" />}
             Create server
           </Button>
         </DialogFooter>

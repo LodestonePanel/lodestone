@@ -86,16 +86,16 @@ tasks:
     description: "Clean build artifacts"
 
   format:
-    command: "pnpm exec prettier --write ."
-    description: "Format code with Prettier"
+    command: "pnpm exec oxfmt"
+    description: "Format code with Oxfmt"
     deps:
       - "install"
     inputs:
       - "**/*.{ts,tsx,json,css,md}"
 
   format-check:
-    command: "pnpm exec prettier --check ."
-    description: "Check code formatting"
+    command: "pnpm exec oxfmt --check"
+    description: "Check code formatting with Oxfmt"
     deps:
       - "install"
     inputs:

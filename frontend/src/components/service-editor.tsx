@@ -30,19 +30,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import {
-  createService,
-  getServices,
-  getShells,
-  updateService,
-} from "@/lib/api";
+import { createService, getServices, getShells, updateService } from "@/lib/api";
 import {
   draftToToml,
   INITIAL_DRAFT,
@@ -54,15 +46,15 @@ import {
 } from "@/lib/toml";
 import type { Service } from "@/lib/types";
 
-const TomlEditor = dynamic(
-  () => import("@/components/toml-editor").then((m) => m.TomlEditor),
-  { ssr: false, loading: () => <div className="h-80" /> },
-);
+const TomlEditor = dynamic(() => import("@/components/toml-editor").then((m) => m.TomlEditor), {
+  ssr: false,
+  loading: () => <div className="h-80" />,
+});
 
-const ShellEditor = dynamic(
-  () => import("@/components/toml-editor").then((m) => m.ShellEditor),
-  { ssr: false, loading: () => <div className="h-80" /> },
-);
+const ShellEditor = dynamic(() => import("@/components/toml-editor").then((m) => m.ShellEditor), {
+  ssr: false,
+  loading: () => <div className="h-80" />,
+});
 
 const SHELLS = [
   "/bin/sh",
@@ -89,9 +81,7 @@ function SectionTitle({
       </div>
       <div>
         <h3 className="font-medium text-lg">{children}</h3>
-        {description && (
-          <p className="text-sm text-muted-foreground mt-0.5">{description}</p>
-        )}
+        {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
       </div>
     </div>
   );
@@ -239,11 +229,7 @@ function KeyValueList({
   );
 }
 
-export function ServiceEditor({
-  initialService,
-}: {
-  initialService?: Service;
-}) {
+export function ServiceEditor({ initialService }: { initialService?: Service }) {
   const router = useRouter();
   const params = useParams();
   const key = params.key as string | undefined;
@@ -267,8 +253,7 @@ export function ServiceEditor({
   // Initialize from initialService (for edit mode) or reset to defaults
   useEffect(() => {
     if (initialService) {
-      const nextSource =
-        initialService.source ?? draftToToml(INITIAL_DRAFT, key);
+      const nextSource = initialService.source ?? draftToToml(INITIAL_DRAFT, key);
       setSource(nextSource);
       setDraft(tomlToDraft(nextSource));
       setView("visual");
@@ -286,9 +271,7 @@ export function ServiceEditor({
       try {
         setDraft(tomlToDraft(source));
       } catch {
-        setError(
-          "Invalid TOML — fix errors before switching to Visual editor.",
-        );
+        setError("Invalid TOML — fix errors before switching to Visual editor.");
         return;
       }
     } else {
@@ -298,10 +281,7 @@ export function ServiceEditor({
     setView(next);
   }
 
-  function update<K extends keyof ServiceDraft>(
-    field: K,
-    value: ServiceDraft[K],
-  ) {
+  function update<K extends keyof ServiceDraft>(field: K, value: ServiceDraft[K]) {
     const next = { ...draft, [field]: value };
     setDraft(next);
     if (view === "visual") setSource(draftToToml(next, key));
@@ -341,9 +321,7 @@ export function ServiceEditor({
       router.push("/admin");
       router.refresh();
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not save the service.",
-      );
+      setError(cause instanceof Error ? cause.message : "Could not save the service.");
     } finally {
       setPending(false);
     }
@@ -368,11 +346,7 @@ export function ServiceEditor({
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
-        <Button
-          variant="ghost"
-          nativeButton={false}
-          render={<a href="/admin" />}
-        >
+        <Button variant="ghost" nativeButton={false} render={<a href="/admin" />}>
           <ArrowLeft className="size-4 mr-1.5" />
           Back to Services
         </Button>
@@ -472,9 +446,7 @@ export function ServiceEditor({
                     <Switch
                       id="service-force-ip"
                       checked={draft.forceOutgoingIp}
-                      onCheckedChange={(checked) =>
-                        update("forceOutgoingIp", checked)
-                      }
+                      onCheckedChange={(checked) => update("forceOutgoingIp", checked)}
                     />
                   </FormField>
                 </div>
@@ -501,10 +473,7 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField
-                  label="Tags"
-                  helper="Tags for filtering and discovery (comma-separated)"
-                >
+                <FormField label="Tags" helper="Tags for filtering and discovery (comma-separated)">
                   <KeyValueList
                     entries={draft.tags}
                     onChange={(v) => update("tags", v)}
@@ -512,14 +481,9 @@ export function ServiceEditor({
                   />
                 </FormField>
 
-                <FormField
-                  label="Docker images"
-                  helper="The first image is used as default"
-                >
+                <FormField label="Docker images" helper="The first image is used as default">
                   <NamedEntryList
-                    entries={
-                      draft.dockerImages as { name: string; image: string }[]
-                    }
+                    entries={draft.dockerImages as { name: string; image: string }[]}
                     onChange={(v) => update("dockerImages", v as NamedImage[])}
                     nameLabel="Image name"
                     valueLabel="Image URI"
@@ -541,9 +505,7 @@ export function ServiceEditor({
                         command: string;
                       }[]
                     }
-                    onChange={(v) =>
-                      update("startupCommands", v as NamedCommand[])
-                    }
+                    onChange={(v) => update("startupCommands", v as NamedCommand[])}
                     nameLabel="Display name"
                     valueLabel="Command"
                     valuePlaceholder="java -Xms128M -XX:MaxRAMPercentage=95.0 -jar {{SERVER_JARFILE}}"
@@ -736,8 +698,7 @@ export function ServiceEditor({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this service?</AlertDialogTitle>
             <AlertDialogDescription>
-              The TOML file is removed. Servers already using this service keep
-              running.
+              The TOML file is removed. Servers already using this service keep running.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
