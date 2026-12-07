@@ -299,7 +299,12 @@ export default function NodesPage() {
           </DialogHeader>
           <form onSubmit={(event) => void saveNode(event)} className="grid gap-4">
             <div className="grid gap-1.5">
-              <Label htmlFor="node-name">Name</Label>
+              <Label htmlFor="node-name" className="flex items-center gap-1.5">
+                Name
+                <span className="text-destructive" aria-hidden="true">
+                  *
+                </span>
+              </Label>
               <Input
                 id="node-name"
                 value={form.name}
@@ -323,7 +328,12 @@ export default function NodesPage() {
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="node-url">Daemon URL</Label>
+              <Label htmlFor="node-url" className="flex items-center gap-1.5">
+                Daemon URL
+                <span className="text-destructive" aria-hidden="true">
+                  *
+                </span>
+              </Label>
               <Input
                 id="node-url"
                 value={form.url}
@@ -335,7 +345,14 @@ export default function NodesPage() {
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="node-key">Authentication key</Label>
+              <Label htmlFor="node-key" className="flex items-center gap-1.5">
+                Authentication key
+                {!editing && (
+                  <span className="text-destructive" aria-hidden="true">
+                    *
+                  </span>
+                )}
+              </Label>
               <Input
                 id="node-key"
                 type="password"

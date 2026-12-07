@@ -72,17 +72,26 @@ function FormField({
   htmlFor,
   error,
   helper,
+  required,
   children,
 }: {
   label: string;
   htmlFor: string;
   error?: string;
   helper?: string;
+  required?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor={htmlFor}>{label}</Label>
+      <Label htmlFor={htmlFor} className="flex items-center gap-1.5">
+        {label}
+        {required && (
+          <span className="text-destructive" aria-hidden="true">
+            *
+          </span>
+        )}
+      </Label>
       {children}
       {error ? (
         <p className="text-xs text-destructive" role="alert">
@@ -135,6 +144,7 @@ function LimitFields({
           htmlFor={`${id}-value`}
           error={error}
           helper={helper}
+          required
         >
           <Input
             id={`${id}-value`}
@@ -373,7 +383,7 @@ export function CreateServerForm() {
 
           <TabsContent value="general" className="p-4 sm:p-6">
             <div className="grid gap-5">
-              <FormField label="Server name" htmlFor="server-name" error={errors.name}>
+              <FormField label="Server name" htmlFor="server-name" error={errors.name} required>
                 <Input
                   id="server-name"
                   value={form.name}
@@ -393,7 +403,7 @@ export function CreateServerForm() {
                 />
               </FormField>
 
-              <FormField label="Node" htmlFor="server-node" error={errors.nodeId}>
+              <FormField label="Node" htmlFor="server-node" error={errors.nodeId} required>
                 <Select
                   value={form.nodeId}
                   onValueChange={(value) => update("nodeId", value ?? "")}
@@ -461,6 +471,7 @@ export function CreateServerForm() {
                   label="Primary allocation (IPv4)"
                   htmlFor="server-address"
                   error={errors.address}
+                  required
                 >
                   <Input
                     id="server-address"
@@ -474,6 +485,7 @@ export function CreateServerForm() {
                   label="Primary allocation (port)"
                   htmlFor="server-port"
                   error={errors.port}
+                  required
                 >
                   <Input
                     id="server-port"
@@ -493,7 +505,12 @@ export function CreateServerForm() {
 
           <TabsContent value="service" className="p-4 sm:p-6">
             <div className="grid gap-5">
-              <FormField label="Service (egg)" htmlFor="server-service" error={errors.serviceKey}>
+              <FormField
+                label="Service (egg)"
+                htmlFor="server-service"
+                error={errors.serviceKey}
+                required
+              >
                 <Select
                   value={form.serviceKey}
                   onValueChange={(value) => selectService(value ?? "")}
@@ -517,7 +534,12 @@ export function CreateServerForm() {
                 </p>
               )}
 
-              <FormField label="Docker image" htmlFor="server-image-name" error={errors.image}>
+              <FormField
+                label="Docker image"
+                htmlFor="server-image-name"
+                error={errors.image}
+                required
+              >
                 <Select
                   value={form.imageName}
                   onValueChange={(value) => {
@@ -614,7 +636,7 @@ export function CreateServerForm() {
                   </Select>
                 </FormField>
                 {form.swap === "limited" && (
-                  <FormField label="Swap (MiB)" htmlFor="swap-value" error={errors.swap}>
+                  <FormField label="Swap (MiB)" htmlFor="swap-value" error={errors.swap} required>
                     <Input
                       id="swap-value"
                       value={form.swapMib}
