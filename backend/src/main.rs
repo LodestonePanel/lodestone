@@ -183,6 +183,21 @@ struct Server {
     resources: ServerResources,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerStats {
+    cpu_percent: f64,
+    memory_used_mib: f64,
+    memory_limit_mib: f64,
+    disk_used_mib: f64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerLogs {
+    lines: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct CreateServicePayload {
     key: String,
@@ -248,6 +263,16 @@ fn millis_id(prefix: &str) -> String {
         .unwrap_or_default()
         .as_millis();
     format!("{prefix}-{millis}")
+}
+
+/// Server ids are plain sequential numbers: the first server is "0", the next
+/// "1", and so on. Older `srv-<millis>` ids are ignored so adding a server to
+/// an existing store cannot collide with them.
+fn next_server_id<'a>(ids: impl Iterator<Item = &'a str>) -> String {
+    ids.filter_map(|id| id.parse::<u64>().ok())
+        .max()
+        .map_or(0, |max| max + 1)
+        .to_string()
 }
 
 // --- Authentication --------------------------------------------------------
@@ -430,6 +455,60 @@ fn container_status(id: &str) -> String {
     ]) {
         Ok(status) if !status.is_empty() => status,
         _ => "unknown".to_string(),
+    }
+}
+
+fn parse_percent(value: &str) -> f64 {
+    value.trim().trim_end_matches('%').parse().unwrap_or(0.0)
+}
+
+/// Podman prints sizes like "9.765MB" or "16.09GB"; normalise them to MiB.
+fn parse_size_mib(value: &str) -> f64 {
+    let value = value.trim();
+    let split = value
+        .find(|character: char| !character.is_ascii_digit() && character != '.')
+        .unwrap_or(value.len());
+    let (number, unit) = value.split_at(split);
+    let amount: f64 = number.parse().unwrap_or(0.0);
+    let multiplier = match unit.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1.0 / (1024.0 * 1024.0),
+        "kb" | "kib" => 1.0 / 1024.0,
+        "mb" | "mib" => 1.0,
+        "gb" | "gib" => 1024.0,
+        "tb" | "tib" => 1024.0 * 1024.0,
+        _ => 1.0 / (1024.0 * 1024.0),
+    };
+    amount * multiplier
+}
+
+fn collect_server_stats(id: &str) -> ServerStats {
+    let container = container_name(id);
+    let (cpu_percent, memory_used_mib, memory_limit_mib) = podman(&[
+        "stats",
+        "--no-stream",
+        "--format",
+        "{{.CPUPerc}}|{{.MemUsage}}",
+        &container,
+    ])
+    .ok()
+    .map(|output| {
+        let mut parts = output.split('|');
+        let cpu = parse_percent(parts.next().unwrap_or_default());
+        let mut memory = parts.next().unwrap_or_default().split('/');
+        let used = parse_size_mib(memory.next().unwrap_or_default());
+        let limit = parse_size_mib(memory.next().unwrap_or_default());
+        (cpu, used, limit)
+    })
+    .unwrap_or((0.0, 0.0, 0.0));
+    let disk_used_mib = podman(&["inspect", "--size", "--format", "{{.SizeRw}}", &container])
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map_or(0.0, |bytes| bytes as f64 / (1024.0 * 1024.0));
+    ServerStats {
+        cpu_percent,
+        memory_used_mib,
+        memory_limit_mib,
+        disk_used_mib,
     }
 }
 
@@ -729,6 +808,56 @@ async fn list_servers(State(state): State<AppState>) -> Json<Vec<Server>> {
     Json(servers.clone())
 }
 
+async fn get_server(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Server>, ApiError> {
+    let mut servers = state.servers.lock().unwrap();
+    let server = servers
+        .iter_mut()
+        .find(|server| server.id == id)
+        .ok_or_else(|| not_found("No such server."))?;
+    server.status = container_status(&server.id);
+    Ok(Json(server.clone()))
+}
+
+async fn server_stats(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ServerStats>, ApiError> {
+    let exists = state
+        .servers
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|server| server.id == id);
+    if !exists {
+        return Err(not_found("No such server."));
+    }
+    Ok(Json(collect_server_stats(&id)))
+}
+
+async fn server_logs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ServerLogs>, ApiError> {
+    let exists = state
+        .servers
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|server| server.id == id);
+    if !exists {
+        return Err(not_found("No such server."));
+    }
+    let lines = podman(&["logs", "--tail", "200", &container_name(&id)])
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    Ok(Json(ServerLogs { lines }))
+}
+
 async fn create_server(
     State(state): State<AppState>,
     Json(payload): Json<CreateServerPayload>,
@@ -793,7 +922,10 @@ async fn create_server(
         ));
     }
 
-    let id = millis_id("srv");
+    let id = {
+        let servers = state.servers.lock().unwrap();
+        next_server_id(servers.iter().map(|server| server.id.as_str()))
+    };
     let container = container_name(&id);
     let address = payload.allocation.address.trim();
     let port_mapping = if address == "0.0.0.0" {
@@ -988,6 +1120,9 @@ async fn main() {
             put(update_service).delete(delete_service),
         )
         .route("/api/servers", get(list_servers).post(create_server))
+        .route("/api/servers/{id}", get(get_server))
+        .route("/api/servers/{id}/stats", get(server_stats))
+        .route("/api/servers/{id}/logs", get(server_logs))
         .route(
             "/api/servers/{id}/{action}",
             axum::routing::post(server_action),
@@ -1033,6 +1168,24 @@ image = "docker.io/itzg/minecraft-server:java21"
         )
         .unwrap();
         assert_eq!(fallback.docker_images[0].name, "Default");
+    }
+
+    #[test]
+    fn server_ids_are_sequential_and_ignore_legacy_ids() {
+        let empty: Vec<&str> = Vec::new();
+        assert_eq!(next_server_id(empty.iter().copied()), "0");
+        let ids = ["0", "1", "srv-1717680123456"];
+        assert_eq!(next_server_id(ids.iter().copied()), "2");
+        let ids = ["srv-1717680123456"];
+        assert_eq!(next_server_id(ids.iter().copied()), "0");
+    }
+
+    #[test]
+    fn podman_size_strings_are_parsed_as_mib() {
+        assert_eq!(parse_percent("12.5%"), 12.5);
+        assert_eq!(parse_size_mib("512MiB"), 512.0);
+        assert_eq!(parse_size_mib("16.09GB"), 16.09 * 1024.0);
+        assert_eq!(parse_size_mib("9.765MB"), 9.765);
     }
 
     #[test]
