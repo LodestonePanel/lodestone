@@ -64,7 +64,7 @@ const initialForm: FormState = {
   diskMib: "10240",
   swap: "unlimited",
   swapMib: "128",
-  oomKiller: true,
+  oomKiller: false,
 };
 
 function FormField({
@@ -126,33 +126,36 @@ function LimitFields({
   onValueChange: (value: string) => void;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <FormField label={label} htmlFor={`${id}-mode`}>
-        <Select value={mode} onValueChange={(next) => onModeChange(next as typeof mode)}>
-          <SelectTrigger id={`${id}-mode`} className="w-full justify-between">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="unlimited">Unlimited</SelectItem>
-            <SelectItem value="limited">Limited</SelectItem>
-          </SelectContent>
-        </Select>
-      </FormField>
-      {mode === "limited" && (
-        <FormField
-          label={`${label} (${unit})`}
-          htmlFor={`${id}-value`}
-          error={error}
-          helper={helper}
-          required
-        >
-          <Input
-            id={`${id}-value`}
-            value={value}
-            inputMode="numeric"
-            onChange={(event) => onValueChange(event.target.value)}
-          />
+    <div className="grid gap-1.5">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <FormField label={label} htmlFor={`${id}-mode`}>
+          <Select value={mode} onValueChange={(next) => onModeChange(next as typeof mode)}>
+            <SelectTrigger id={`${id}-mode`} className="w-full justify-between">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="unlimited">Unlimited</SelectItem>
+              <SelectItem value="limited">Limited</SelectItem>
+            </SelectContent>
+          </Select>
         </FormField>
+        {mode === "limited" && (
+          <FormField label={`${label} (${unit})`} htmlFor={`${id}-value`} required>
+            <Input
+              id={`${id}-value`}
+              value={value}
+              inputMode="numeric"
+              onChange={(event) => onValueChange(event.target.value)}
+            />
+          </FormField>
+        )}
+      </div>
+      {error ? (
+        <p className="text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">{helper}</p>
       )}
     </div>
   );
@@ -619,31 +622,38 @@ export function CreateServerForm() {
                 onValueChange={(value) => update("diskMib", value)}
               />
 
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                <FormField label="Swap" htmlFor="swap-mode" error={errors.swap}>
-                  <Select
-                    value={form.swap}
-                    onValueChange={(value) => update("swap", value as FormState["swap"])}
-                  >
-                    <SelectTrigger id="swap-mode" className="w-full justify-between">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="unlimited">Unlimited</SelectItem>
-                      <SelectItem value="limited">Limited</SelectItem>
-                      <SelectItem value="disabled">Disabled</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FormField>
-                {form.swap === "limited" && (
-                  <FormField label="Swap (MiB)" htmlFor="swap-value" error={errors.swap} required>
-                    <Input
-                      id="swap-value"
-                      value={form.swapMib}
-                      inputMode="numeric"
-                      onChange={(event) => update("swapMib", event.target.value)}
-                    />
+              <div className="grid gap-1.5">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                  <FormField label="Swap" htmlFor="swap-mode">
+                    <Select
+                      value={form.swap}
+                      onValueChange={(value) => update("swap", value as FormState["swap"])}
+                    >
+                      <SelectTrigger id="swap-mode" className="w-full justify-between">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unlimited">Unlimited</SelectItem>
+                        <SelectItem value="limited">Limited</SelectItem>
+                        <SelectItem value="disabled">Disabled</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </FormField>
+                  {form.swap === "limited" && (
+                    <FormField label="Swap (MiB)" htmlFor="swap-value" required>
+                      <Input
+                        id="swap-value"
+                        value={form.swapMib}
+                        inputMode="numeric"
+                        onChange={(event) => update("swapMib", event.target.value)}
+                      />
+                    </FormField>
+                  )}
+                </div>
+                {errors.swap && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {errors.swap}
+                  </p>
                 )}
               </div>
 
