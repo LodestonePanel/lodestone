@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import type { Server } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const statusConfig: Record<
+export const statusConfig: Record<
   string,
   {
     label: string;

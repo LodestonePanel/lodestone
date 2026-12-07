@@ -115,3 +115,16 @@ export interface Server {
   status: string;
   resources?: ServerResources;
 }
+
+/** Live usage reported by the daemon for a server's container. */
+export interface ServerStats {
+  cpuPercent: number;
+  memoryUsedMib: number;
+  memoryLimitMib: number;
+  diskUsedMib: number;
+}
+
+/** Console output for a server's container. */
+export interface ServerLogs {
+  lines: string[];
+}

@@ -4,6 +4,8 @@ import type {
   NodeConnection,
   NodePayload,
   Server,
+  ServerLogs,
+  ServerStats,
   Service,
 } from "@/lib/types";
 
@@ -26,6 +28,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const getServices = () => request<Service[]>("/api/services");
 export const getServers = () => request<Server[]>("/api/servers");
+export const getServer = (id: string) => request<Server>(`/api/servers/${encodeURIComponent(id)}`);
+export const getServerStats = (id: string) =>
+  request<ServerStats>(`/api/servers/${encodeURIComponent(id)}/stats`);
+export const getServerLogs = (id: string) =>
+  request<ServerLogs>(`/api/servers/${encodeURIComponent(id)}/logs`);
 
 export const createService = (key: string, source: string) =>
   request<Service>("/api/services", {

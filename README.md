@@ -101,6 +101,7 @@ containers are named `lodestone-<id>`.
 | `frontend/src/components/service-editor.tsx` | Shared create/edit editor |
 | `frontend/src/components/toml-editor.tsx` | Monaco TOML/shell editors (client-only) |
 | `frontend/src/app/dashboard/servers/new/page.tsx` | Three-tab server creation page |
+| `frontend/src/app/dashboard/servers/[id]/page.tsx` | Server console + live stats page |
 | `frontend/src/app/admin/nodes/page.tsx` | Node management page |
 | `frontend/src/components/create-server-form.tsx` | Server creation form component |
 | `frontend/src/components/server-card.tsx` | Status/metadata row |
@@ -151,9 +152,20 @@ containers are named `lodestone-<id>`.
 - Status badge mapped from Podman status: running → Online (green),
   starting/restarting → Starting/Restarting (amber, pulsing), exited/paused →
   Stopped/Paused, dead → Failed, anything else → Unknown.
-- Row links to `/dashboard/servers/<id>` **but that detail page does not exist
-  yet** (see TODOs).
+- Row links to `/dashboard/servers/<id>`, where ids are plain sequential
+  numbers (`0`, `1`, `2`, …) with no `srv-` prefix.
 - Status comes from `podman inspect` when the list endpoint is called.
+
+### Server detail / console
+
+- Page at `/dashboard/servers/<id>`, linked from every server card.
+- Header shows the server name, description, status, software, published port
+  and id.
+- Live usage tiles for CPU (`podman stats`), RAM (used / limit) and disk
+  (writable layer via `podman inspect --size`).
+- Console panel shows the last 200 lines from `podman logs`, auto-scrolls to the
+  bottom and refreshes every 5 seconds alongside the stats.
+- A Refresh button forces an immediate update.
 
 ### Admin / services
 
@@ -228,7 +240,10 @@ edit route is `force-dynamic`). A single shared client component provides:
 | `DELETE` | `/api/nodes/{id}` | Delete a node (blocked if in use) |
 | `POST` | `/api/nodes/{id}/test` | Test daemon connection |
 | `GET` | `/api/servers` | Servers with live Podman status |
-| `POST` | `/api/servers` | Create server with full settings |
+| `POST` | `/api/servers` | Create server with full settings (sequential id) |
+| `GET` | `/api/servers/{id}` | One server with live status |
+| `GET` | `/api/servers/{id}/stats` | Live CPU/RAM/disk usage |
+| `GET` | `/api/servers/{id}/logs` | Last 200 console lines |
 | `POST` | `/api/servers/{id}/{start,stop,restart,delete}` | Control a server |
 
 ### Daemon API (authenticated, used by panel)
