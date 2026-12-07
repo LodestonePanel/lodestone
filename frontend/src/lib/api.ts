@@ -1,4 +1,6 @@
+import { getToken } from "@/lib/auth";
 import type {
+  AuthResponse,
   CreateServerInput,
   Node,
   NodeConnection,
@@ -7,14 +9,20 @@ import type {
   ServerLogs,
   ServerStats,
   Service,
+  User,
 } from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken();
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { "content-type": "application/json", ...init?.headers },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
@@ -25,6 +33,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+
+export const register = (username: string, password: string) =>
+  request<AuthResponse>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+
+export const login = (username: string, password: string) =>
+  request<AuthResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+
+export const logout = () => request<void>("/api/auth/logout", { method: "POST" });
+
+export const getMe = () => request<User>("/api/auth/me");
 
 export const getServices = () => request<Service[]>("/api/services");
 export const getServers = () => request<Server[]>("/api/servers");

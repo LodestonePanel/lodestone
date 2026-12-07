@@ -5,15 +5,17 @@
 //! the state directory; the panel only ever receives public node data.
 
 mod allocation;
+mod auth;
 mod identity;
 mod nodes;
 
 use axum::{
-    Json, Router,
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    Extension, Json, Router,
+    extract::{Path, Request, State},
+    http::{HeaderMap, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, put},
+    routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -28,6 +30,7 @@ use std::{
 };
 use tower_http::cors::{Any, CorsLayer};
 
+use auth::{AuthStore, PublicUser};
 use identity::Identity;
 use nodes::{NodeConnection, NodeInfo, NodePayload, NodeStore, PublicNode};
 
@@ -42,6 +45,7 @@ struct AppState {
     servers: Arc<std::sync::Mutex<Vec<Server>>>,
     nodes: NodeStore,
     identity: Arc<Identity>,
+    auth: Arc<AuthStore>,
     services_dir: PathBuf,
     servers_file: PathBuf,
     local_port: u16,
@@ -257,6 +261,14 @@ fn internal(message: impl Into<String>) -> ApiError {
     ApiError(StatusCode::INTERNAL_SERVER_ERROR, message.into())
 }
 
+fn unauthorized(message: impl Into<String>) -> ApiError {
+    ApiError(StatusCode::UNAUTHORIZED, message.into())
+}
+
+fn forbidden(message: impl Into<String>) -> ApiError {
+    ApiError(StatusCode::FORBIDDEN, message.into())
+}
+
 fn millis_id(prefix: &str) -> String {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -277,20 +289,112 @@ fn next_server_id<'a>(ids: impl Iterator<Item = &'a str>) -> String {
 
 // --- Authentication --------------------------------------------------------
 
-fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
-    let provided = headers
+fn bearer_token(headers: &HeaderMap) -> &str {
+    headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or_default();
-    if identity::constant_time_eq(provided, state.identity.key()) {
+        .unwrap_or_default()
+}
+
+fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if identity::constant_time_eq(bearer_token(headers), state.identity.key()) {
         Ok(())
     } else {
-        Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Invalid daemon credentials.".to_string(),
-        ))
+        Err(unauthorized("Invalid daemon credentials."))
     }
+}
+
+// --- Panel accounts ---------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CredentialsPayload {
+    username: String,
+    password: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthResponse {
+    token: String,
+    user: PublicUser,
+}
+
+async fn register(
+    State(state): State<AppState>,
+    Json(payload): Json<CredentialsPayload>,
+) -> Result<Json<AuthResponse>, ApiError> {
+    let (user, token) = state
+        .auth
+        .register(&payload.username, &payload.password)
+        .map_err(bad_request)?;
+    Ok(Json(AuthResponse { token, user }))
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(payload): Json<CredentialsPayload>,
+) -> Result<Json<AuthResponse>, ApiError> {
+    let (user, token) = state
+        .auth
+        .login(&payload.username, &payload.password)
+        .map_err(bad_request)?;
+    Ok(Json(AuthResponse { token, user }))
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
+    state.auth.logout(bearer_token(&headers));
+    StatusCode::NO_CONTENT
+}
+
+async fn me(Extension(user): Extension<PublicUser>) -> Json<PublicUser> {
+    Json(user)
+}
+
+/// Every panel route except login/register/health requires a session token.
+/// Daemon routes authenticate with the daemon identity instead.
+async fn require_auth(
+    State(state): State<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    let path = request.uri().path().to_string();
+    if matches!(
+        path.as_str(),
+        "/api/health" | "/api/auth/login" | "/api/auth/register"
+    ) {
+        return Ok(next.run(request).await);
+    }
+    if path.starts_with("/api/daemon/") {
+        let token = bearer_token(request.headers()).to_string();
+        if !identity::constant_time_eq(&token, state.identity.key()) {
+            return Err(unauthorized("Invalid daemon credentials."));
+        }
+        return Ok(next.run(request).await);
+    }
+
+    let token = bearer_token(request.headers()).to_string();
+    let user = state
+        .auth
+        .authenticate(&token)
+        .ok_or_else(|| unauthorized("Authentication required."))?;
+    let method = request.method().clone();
+    if admin_only(&path, &method) && user.role != "admin" {
+        return Err(forbidden("Administrator access required."));
+    }
+    request.extensions_mut().insert(user);
+    Ok(next.run(request).await)
+}
+
+fn admin_only(path: &str, method: &Method) -> bool {
+    if method == Method::GET || method == Method::HEAD || method == Method::OPTIONS {
+        return false;
+    }
+    path == "/api/services"
+        || path.starts_with("/api/services/")
+        || path == "/api/nodes"
+        || path.starts_with("/api/nodes/")
 }
 
 // --- Services --------------------------------------------------------------
@@ -1082,6 +1186,7 @@ async fn main() {
         }),
     );
     let nodes = NodeStore::load(state_dir.join("nodes.json"));
+    let auth = Arc::new(AuthStore::load(state_dir.join("auth.json")));
     if dev {
         nodes.ensure_local(
             "node-local",
@@ -1098,6 +1203,7 @@ async fn main() {
         )))),
         nodes,
         identity,
+        auth,
         services_dir,
         servers_file: PathBuf::from("data/servers.json"),
         local_port,
@@ -1105,6 +1211,10 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/health", get(health))
+        .route("/api/auth/register", post(register))
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/logout", post(logout))
+        .route("/api/auth/me", get(me))
         .route("/api/shells", get(list_shells))
         .route("/api/daemon/status", get(daemon_status))
         .route(
@@ -1127,6 +1237,7 @@ async fn main() {
             "/api/servers/{id}/{action}",
             axum::routing::post(server_action),
         )
+        .layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)

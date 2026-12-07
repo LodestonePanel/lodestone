@@ -1,3 +1,16 @@
+/** A signed-in panel account. The first account ever created is an admin. */
+export interface User {
+  id: string;
+  username: string;
+  role: "admin" | "user";
+  createdAt: number;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
 /** A named Docker image defined by a service ("egg"). */
 export interface DockerImage {
   name: string;

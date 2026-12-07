@@ -5,8 +5,8 @@ Rust/Axum API that talks to **Podman**. Services are TOML files ("eggs") in the
 Pelican/Pterodactyl style; servers are Podman containers tracked in a JSON file.
 
 > Status: **early prototype / demo**. It works end to end on a single machine,
-> but there is no authentication, no database, no realtime layer, and a lot of
-> the Pelican-style data is stored without being applied. See
+> but there is no database, no realtime layer, and a lot of the Pelican-style
+> data is stored without being applied. See
 > [What still needs to be done](#what-still-needs-to-be-done) — there is much,
 > very much left.
 
@@ -19,6 +19,7 @@ Pelican/Pterodactyl style; servers are Podman containers tracked in a JSON file.
 - [Quick start](#quick-start)
 - [Project layout](#project-layout)
 - [Features — what works today](#features--what-works-today)
+  - [Accounts, login & access](#accounts-login--access)
   - [Dashboard](#dashboard)
   - [Create server](#create-server)
   - [Server list cards](#server-list-cards)
@@ -38,8 +39,8 @@ Pelican/Pterodactyl style; servers are Podman containers tracked in a JSON file.
 These are deliberate constraints, not oversights:
 
 - Minecraft only. No example/sample servers, no generic app hosting.
-- No authentication, no database, no websockets, no SFTP, no plugins, no old
-  Granite features.
+- No database (state lives in private JSON files), no websockets, no SFTP, no
+  plugins, no old Granite features. All panel access requires an account.
 - Backend is **Podman-only** (no Docker daemon, no container runtime abstraction).
 - Dark mode is forced; there is no theme library or theme toggle.
 - The frontend is a client app: all data comes from the backend API, never from
@@ -64,8 +65,10 @@ cd lodestone
 moon run root:all
 ```
 
-Open <http://localhost:3000>. The root page redirects to `/dashboard`; the
-services editor is at `/admin`.
+Open <http://localhost:3000>. You will be sent to `/register` first: create the
+**first account**, which automatically receives the `admin` rank. Every later
+account is a regular `user`. Subsequent visits go through `/login`. Panel pages
+and API routes reject unauthenticated requests.
 
 Other useful commands:
 
@@ -96,6 +99,10 @@ containers are named `lodestone-<id>`.
 | `frontend/` | Next.js 16 app (React 19, Tailwind 4, shadcn/Base UI) |
 | `frontend/src/app/dashboard/page.tsx` | Server list + **Create server** |
 | `frontend/src/app/admin/page.tsx` | Service list + **New service** |
+| `frontend/src/app/login/page.tsx`, `frontend/src/app/register/page.tsx` | Sign-in / registration pages |
+| `frontend/src/components/auth-provider.tsx` | Session guard, header and logout |
+| `frontend/src/components/auth-form.tsx` | Shared login/register form |
+| `frontend/src/lib/auth.ts` | Client-side token storage |
 | `frontend/src/app/admin/services/new/page.tsx` | Create service page |
 | `frontend/src/app/admin/services/[key]/page.tsx` | Edit service page |
 | `frontend/src/components/service-editor.tsx` | Shared create/edit editor |
@@ -110,6 +117,7 @@ containers are named `lodestone-<id>`.
 | `frontend/src/lib/node-status.ts` | Node connection state helpers |
 | `backend/src/main.rs` | Axum API, service parsing, all `podman` calls |
 | `backend/src/identity.rs` | Daemon identity generation & persistence |
+| `backend/src/auth.rs` | Accounts, Argon2 password hashing, sessions |
 | `backend/src/nodes.rs` | Node store, authenticated panel↔daemon calls |
 | `backend/src/allocation.rs` | Primary allocation validation |
 | `backend/services/*.toml` | Stock services (paper, vanilla, velocity) |
@@ -119,6 +127,21 @@ containers are named `lodestone-<id>`.
 ---
 
 ## Features — what works today
+
+### Accounts, login & access
+
+- Registration at `/register` and sign-in at `/login`; all other pages require a
+  session. The root page routes to `/dashboard` or `/login` based on the session.
+- **The first account ever created is an admin**; later accounts are regular
+  users. The header shows the username and an `admin` badge where applicable,
+  plus a **Log out** button.
+- Passwords are stored as Argon2id PHC strings (never plain text) in a private
+  `auth.json` in the state directory, together with random 256-bit session
+  tokens. Tokens last 7 days, survive restarts, and are invalidated on logout.
+- Admin-only actions: creating/updating/deleting services and nodes. Reading and
+  server operations are available to every signed-in account.
+- The daemon API (`/api/daemon/*`) still authenticates with the daemon identity
+  key, not a user session.
 
 ### Dashboard
 
@@ -229,6 +252,10 @@ edit route is `force-dynamic`). A single shared client component provides:
 | Method | Path | What it does |
 | --- | --- | --- |
 | `GET` | `/api/health` | Liveness (`{"ok":true}`) |
+| `POST` | `/api/auth/register` | Create account; first one becomes admin |
+| `POST` | `/api/auth/login` | Sign in, returns `{ token, user }` |
+| `POST` | `/api/auth/logout` | Invalidate the current session token |
+| `GET` | `/api/auth/me` | Current account (requires token) |
 | `GET` | `/api/shells` | Static shell list (Unix or Windows variant) |
 | `GET` | `/api/services` | All services, including TOML source |
 | `POST` | `/api/services` | Create `{ key, source }`, validates key and TOML |
@@ -368,27 +395,26 @@ Short version: **much, very much.** The panel is a working skeleton, not a
 product. The gaps below are grouped by area; almost every group is a project of
 its own.
 
-### 1. Security and access (biggest blocker)
+### 1. Security and access
 
-- [ ] No authentication at all. Add login, sessions/tokens, password hashing,
-      cookie security and CSRF protection.
-- [ ] `/` currently hardcodes `loggedIn = true` and links to a `/login` route
-      that does not exist. Implement real route guards and the login page.
-- [ ] The backend listens on `0.0.0.0:8080` with CORS `*` and no auth. Lock it
-      down, bind to localhost by default, and add TLS/reverse-proxy guidance.
-- [ ] No users, roles or permissions (admin vs. server owner).
-- [ ] No ownership model: every caller can see, create, edit and delete every
-      service and server.
-- [ ] No rate limiting, audit log, or secret/config management.
+- [x] Accounts, login/registration, Argon2 password hashing and bearer-token
+      sessions — first account becomes admin.
+- [x] Route guards on every panel page and middleware on every API route.
+- [ ] Tokens live in `localStorage` rather than secure HttpOnly cookies; add CSRF
+      protection and cookie security.
+- [ ] The backend still listens on `0.0.0.0:8080` with permissive CORS. Bind to
+      localhost by default and add TLS/reverse-proxy guidance.
+- [ ] No ownership model: any signed-in account can see and operate every
+      service and server; only service/node mutations are admin-only.
+- [ ] No rate limiting, audit log, password reset, or secret/config management.
 
 ### 2. Server detail and control plane
 
-- [ ] `ServerCard` links to `/dashboard/servers/<id>`, which is a **404**. Build
-      the detail page.
+- [x] Server detail page at `/dashboard/servers/<id>` with stats header and
+      console (last 200 log lines, refreshed every 5s).
 - [ ] Expose start / stop / restart / delete buttons in the UI — the API actions
       exist but nothing calls them.
-- [ ] Add a live console (logs, stdin, RCON for Minecraft), command sending and
-      player list.
+- [ ] Add console stdin, RCON for Minecraft, command sending and a player list.
 - [ ] Add file manager / editor for server files (the `file_denylist` field is
       stored but unused).
 - [ ] Add resource graphs (CPU, memory, disk), uptime, crash detection and
@@ -471,7 +497,8 @@ its own.
       is not imported anywhere.
 - [ ] Replace the stale `create-next-app` `frontend/README.md` with a real one.
 - [ ] Add internationalisation, keyboard shortcuts and bulk actions.
-- [ ] Remove the leftover redirect page's hardcoded auth assumption.
+- [x] Replace the leftover redirect page's hardcoded auth assumption with real
+      session-based routing.
 
 ### 6. Tooling, CI and delivery
 
@@ -506,9 +533,9 @@ its own.
 
 ## Contributing
 
-- Keep changes scoped to the panel's stated constraints above; do not add auth,
-  a database, websockets or generic app-hosting features unless explicitly
-  requested.
+- Keep changes scoped to the panel's stated constraints above; do not add a
+  database, websockets or generic app-hosting features unless explicitly
+  requested. Panel authentication is in scope and required for all access.
 - Run `moon run :check` and `moon run :build` before committing.
 - Use moon tasks for routine commands, Oxlint/Oxfmt for the frontend, and
   Clippy/rustfmt for the backend.

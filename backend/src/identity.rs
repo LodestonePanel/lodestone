@@ -103,6 +103,19 @@ fn valid_key(key: &str) -> bool {
     (32..=128).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+/// Generate a cryptographically secure random token as lowercase hex.
+pub fn random_hex(byte_count: usize) -> Result<String, String> {
+    let mut bytes = vec![0u8; byte_count];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|error| format!("could not read /dev/urandom: {error}"))?;
+    let mut token = String::with_capacity(byte_count * 2);
+    for byte in bytes {
+        let _ = write!(token, "{byte:02x}");
+    }
+    Ok(token)
+}
+
 /// Compare two credentials without short-circuiting on the first difference.
 pub fn constant_time_eq(left: &str, right: &str) -> bool {
     let left = left.as_bytes();
