@@ -207,10 +207,16 @@ impl NodeStore {
     }
 
     /// Dev-only: make sure a node pointing at this backend exists and uses the
-    /// current development identity.
+    /// current development identity. Finds by id first (so port changes update
+    /// the existing node) and falls back to url for older data.
     pub fn ensure_local(&self, id: &str, name: &str, url: &str, key: &str) {
         let mut nodes = self.nodes.lock().unwrap();
-        if let Some(node) = nodes.iter_mut().find(|node| node.url == url) {
+        if let Some(node) = nodes.iter_mut().find(|node| node.id == id) {
+            node.name = name.to_string();
+            node.url = url.to_string();
+            node.key = key.to_string();
+        } else if let Some(node) = nodes.iter_mut().find(|node| node.url == url) {
+            node.id = id.to_string();
             node.name = name.to_string();
             node.key = key.to_string();
         } else {
@@ -469,6 +475,29 @@ mod tests {
         assert!(is_local_node("http://127.0.0.1:8080", 8080));
         assert!(!is_local_node("http://127.0.0.1:8081", 8080));
         assert!(!is_local_node("https://node.example.com:8080", 8080));
+    }
+
+    #[test]
+    fn ensure_local_updates_existing_node_on_port_change() {
+        let dir = temp_dir("ensure-local");
+        let store = NodeStore::load(dir.join("nodes.json"));
+        store.ensure_local(
+            "node-local",
+            "Local development node",
+            "http://127.0.0.1:8080",
+            "key-1",
+        );
+        store.ensure_local(
+            "node-local",
+            "Local development node",
+            "http://127.0.0.1:8081",
+            "key-2",
+        );
+        let nodes = store.nodes.lock().unwrap();
+        assert_eq!(nodes.len(), 1, "should not create a duplicate node");
+        assert_eq!(nodes[0].url, "http://127.0.0.1:8081");
+        assert_eq!(nodes[0].key, "key-2");
+        let _ = fs::remove_dir_all(dir);
     }
 
     async fn status(headers: axum::http::HeaderMap, State(expected): State<String>) -> Response {
