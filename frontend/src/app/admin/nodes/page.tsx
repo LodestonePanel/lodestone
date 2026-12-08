@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useQueryState } from "nuqs";
 import { ArrowLeft, Boxes, Loader2, Pencil, Plus, PlugZap, Trash2 } from "lucide-react";
 
 import {
@@ -51,6 +52,11 @@ interface NodeForm {
 const emptyForm: NodeForm = { name: "", description: "", url: "", key: "" };
 
 export default function NodesPage() {
+  const [tab, setTab] = useQueryState("tab", {
+    defaultValue: "nodes",
+    parse: (value) => (value === "services" ? "services" : "nodes"),
+    serialize: (value) => value,
+  });
   const [nodes, setNodes] = useState<Node[]>([]);
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -172,7 +178,7 @@ export default function NodesPage() {
         </Button>
       </div>
 
-      <Tabs defaultValue="nodes" className="mt-8">
+      <Tabs value={tab} onValueChange={(value) => void setTab(value)} className="mt-8">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="services">
             <Boxes className="mr-1.5 h-4 w-4" />
@@ -191,13 +197,13 @@ export default function NodesPage() {
                 Templates offered when creating a Minecraft server.
               </p>
             </header>
-            <Button nativeButton={false} render={<Link href="/admin/services/new" />}>
+            <Button nativeButton={false} render={<Link href="/admin?tab=services" />}>
               <Plus data-icon="inline-start" />
               New service
             </Button>
           </div>
           <p className="mt-8 text-center text-muted-foreground">
-            Service management is available on the dedicated Services page.
+            Service management is available on the Services tab.
           </p>
         </TabsContent>
 

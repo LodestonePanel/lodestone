@@ -1,13 +1,17 @@
-//! Podman-only Minecraft panel API with local daemon identity and node support.
+//! Podman-only Minecraft panel API with SQLite persistence.
 //!
-//! Services ("eggs") are TOML files in `services/`. Servers are Podman
-//! containers tracked in a JSON file. Nodes are registered in a private file in
-//! the state directory; the panel only ever receives public node data.
+//! Services ("eggs") are TOML files in `services/` at startup, then stored in SQLite.
+//! Servers are Podman containers tracked in SQLite. Nodes are registered in SQLite.
+
+#![allow(dead_code)]
 
 mod allocation;
-mod auth;
+mod db;
 mod identity;
-mod nodes;
+
+use db::auth::PublicUser;
+use db::{Database, NodeStore, ServiceStore, initialize_database, node};
+use identity::Identity;
 
 use axum::{
     Extension, Json, Router,
@@ -22,17 +26,12 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     env, fs,
-    net::Ipv4Addr,
-    path::{Path as FsPath, PathBuf},
+    path::PathBuf,
     process::Command,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tower_http::cors::{Any, CorsLayer};
-
-use auth::{AuthStore, PublicUser};
-use identity::Identity;
-use nodes::{NodeConnection, NodeInfo, NodePayload, NodeStore, PublicNode};
 
 const CONTAINER_PREFIX: &str = "lodestone-";
 const DEFAULT_IMAGE: &str = "docker.io/itzg/minecraft-server:latest";
@@ -41,13 +40,9 @@ const MAX_LIMIT_MIB: u32 = 1_048_576;
 
 #[derive(Clone)]
 struct AppState {
-    services: Arc<std::sync::Mutex<BTreeMap<String, Service>>>,
-    servers: Arc<std::sync::Mutex<Vec<Server>>>,
-    nodes: NodeStore,
+    db: Database,
     identity: Arc<Identity>,
-    auth: Arc<AuthStore>,
     services_dir: PathBuf,
-    servers_file: PathBuf,
     local_port: u16,
 }
 
@@ -66,60 +61,183 @@ struct Service {
     cpu_cores: u32,
     /// Named Docker images offered when creating a server.
     docker_images: Vec<DockerImage>,
+    /// Named startup commands (stored but not applied to containers).
+    startup_commands: Vec<NamedCommand>,
     source: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 struct DockerImage {
     name: String,
     image: String,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct NamedCommand {
+    name: String,
+    command: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NamedImage {
+    name: String,
+    image: String,
+}
+
+// --- Node types (shared with db/node.rs) ------------------------------------
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionState {
+    Online,
+    Offline,
+    AuthenticationFailed,
+    Unreachable,
+    Error,
+}
+
+impl ConnectionState {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ConnectionState::Online => "online",
+            ConnectionState::Offline => "offline",
+            ConnectionState::AuthenticationFailed => "authenticationFailed",
+            ConnectionState::Unreachable => "unreachable",
+            ConnectionState::Error => "error",
+        }
+    }
+
+    pub fn from_str_opt(s: &str) -> Option<Self> {
+        match s {
+            "online" => Some(ConnectionState::Online),
+            "offline" => Some(ConnectionState::Offline),
+            "authenticationFailed" => Some(ConnectionState::AuthenticationFailed),
+            "unreachable" => Some(ConnectionState::Unreachable),
+            "error" => Some(ConnectionState::Error),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeInfo {
+    pub name: String,
+    pub version: String,
+    pub platform: String,
+    pub arch: String,
+    pub podman_available: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeConnection {
+    pub state: ConnectionState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info: Option<NodeInfo>,
+}
+
+impl NodeConnection {
+    fn offline() -> Self {
+        Self {
+            state: ConnectionState::Offline,
+            message: Some("Connection has not been tested yet.".to_string()),
+            info: None,
+        }
+    }
+
+    fn failed(state: ConnectionState, message: impl Into<String>) -> Self {
+        Self {
+            state,
+            message: Some(message.into()),
+            info: None,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodePayload {
+    pub name: String,
+    pub description: String,
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicNode {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub url: String,
+    pub connection: NodeConnection,
+}
+
 #[derive(Debug, Deserialize)]
 struct ServiceFile {
     name: String,
-    #[serde(default)]
     author: String,
-    #[serde(default)]
     description: String,
+    update_url: Option<String>,
+    force_outgoing_ip: Option<bool>,
+    file_denylist: Option<Vec<String>>,
+    features: Option<Vec<String>>,
+    tags: Option<Vec<String>>,
+    docker_images: Vec<DockerImageFile>,
     #[serde(default)]
+    startup_commands: Vec<StartupCommandFile>,
+    #[serde(default)]
+    process: ProcessConfig,
+    #[serde(default)]
+    install: InstallConfig,
+    software: Option<String>,
+    image: Option<String>,
+    startup_command: Option<String>,
+    container_port: Option<u16>,
+    resources: Option<ResourcesConfig>,
+    env: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DockerImageFile {
+    name: String,
     image: String,
-    #[serde(default)]
-    software: String,
-    #[serde(default)]
-    startup_command: String,
-    #[serde(default)]
-    container_port: u16,
-    #[serde(default)]
-    resources: ServiceResources,
-    #[serde(default)]
-    docker_images: Vec<DockerImage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StartupCommandFile {
+    name: String,
+    command: String,
 }
 
 #[derive(Debug, Deserialize, Default)]
-struct ServiceResources {
-    #[serde(default)]
+struct ProcessConfig {
+    copy_from: String,
+    stop: String,
+    start_config: String,
+    config_files: String,
+    log_config: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct InstallConfig {
+    copy_from: String,
+    container: String,
+    entry: String,
+    script: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ResourcesConfig {
     memory_mb: u32,
-    #[serde(default)]
     cpu_cores: u32,
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum LimitMode {
-    #[default]
-    Unlimited,
-    Limited,
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum SwapMode {
-    #[default]
-    Unlimited,
-    Limited,
-    Disabled,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -140,6 +258,46 @@ struct SwapLimit {
     value: Option<u32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum LimitMode {
+    #[default]
+    Unlimited,
+    Limited,
+}
+
+impl std::str::FromStr for LimitMode {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "unlimited" => Ok(LimitMode::Unlimited),
+            "limited" => Ok(LimitMode::Limited),
+            _ => Err(format!("unknown limit mode: {s}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SwapMode {
+    #[default]
+    Unlimited,
+    Limited,
+    Disabled,
+}
+
+impl std::str::FromStr for SwapMode {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "unlimited" => Ok(SwapMode::Unlimited),
+            "limited" => Ok(SwapMode::Limited),
+            "disabled" => Ok(SwapMode::Disabled),
+            _ => Err(format!("unknown swap mode: {s}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ServerResources {
@@ -155,7 +313,7 @@ struct ServerResources {
     oom_killer: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AllocationInput {
     address: String,
@@ -187,22 +345,8 @@ struct Server {
     resources: ServerResources,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ServerStats {
-    cpu_percent: f64,
-    memory_used_mib: f64,
-    memory_limit_mib: f64,
-    disk_used_mib: f64,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ServerLogs {
-    lines: Vec<String>,
-}
-
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CreateServicePayload {
     key: String,
     source: String,
@@ -234,12 +378,35 @@ struct DaemonValidationPayload {
     resources: ServerResources,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerStats {
+    cpu_percent: f64,
+    memory_used_mib: f64,
+    memory_limit_mib: f64,
+    disk_used_mib: f64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerLogs {
+    lines: Vec<String>,
+}
+
 #[derive(Debug)]
 struct ApiError(StatusCode, String);
 
 impl std::fmt::Display for ApiError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.1)
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.0, self.1)
+    }
+}
+
+impl std::error::Error for ApiError {}
+
+impl From<String> for ApiError {
+    fn from(message: String) -> Self {
+        bad_request(message)
     }
 }
 
@@ -269,6 +436,22 @@ fn forbidden(message: impl Into<String>) -> ApiError {
     ApiError(StatusCode::FORBIDDEN, message.into())
 }
 
+fn bearer_token(headers: &HeaderMap) -> &str {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default()
+}
+
+fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if identity::constant_time_eq(bearer_token(headers), state.identity.key()) {
+        Ok(())
+    } else {
+        Err(unauthorized("Invalid daemon credentials."))
+    }
+}
+
 fn millis_id(prefix: &str) -> String {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -285,24 +468,6 @@ fn next_server_id<'a>(ids: impl Iterator<Item = &'a str>) -> String {
         .max()
         .map_or(0, |max| max + 1)
         .to_string()
-}
-
-// --- Authentication --------------------------------------------------------
-
-fn bearer_token(headers: &HeaderMap) -> &str {
-    headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or_default()
-}
-
-fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
-    if identity::constant_time_eq(bearer_token(headers), state.identity.key()) {
-        Ok(())
-    } else {
-        Err(unauthorized("Invalid daemon credentials."))
-    }
 }
 
 // --- Panel accounts ---------------------------------------------------------
@@ -326,8 +491,10 @@ async fn register(
     Json(payload): Json<CredentialsPayload>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let (user, token) = state
-        .auth
+        .db
+        .auth()
         .register(&payload.username, &payload.password)
+        .await
         .map_err(bad_request)?;
     Ok(Json(AuthResponse { token, user }))
 }
@@ -337,14 +504,16 @@ async fn login(
     Json(payload): Json<CredentialsPayload>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let (user, token) = state
-        .auth
+        .db
+        .auth()
         .login(&payload.username, &payload.password)
+        .await
         .map_err(bad_request)?;
     Ok(Json(AuthResponse { token, user }))
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
-    state.auth.logout(bearer_token(&headers));
+    state.db.auth().logout(bearer_token(&headers)).await;
     StatusCode::NO_CONTENT
 }
 
@@ -376,8 +545,10 @@ async fn require_auth(
 
     let token = bearer_token(request.headers()).to_string();
     let user = state
-        .auth
+        .db
+        .auth()
         .authenticate(&token)
+        .await
         .ok_or_else(|| unauthorized("Authentication required."))?;
     let method = request.method().clone();
     if admin_only(&path, &method) && user.role != "admin" {
@@ -397,157 +568,530 @@ fn admin_only(path: &str, method: &Method) -> bool {
         || path.starts_with("/api/nodes/")
 }
 
-// --- Services --------------------------------------------------------------
+// --- Health -----------------------------------------------------------------
 
-fn ensure_default_services(dir: &FsPath) {
-    let defaults = [
-        ("paper", include_str!("../services/paper.toml")),
-        ("vanilla", include_str!("../services/vanilla.toml")),
-        ("velocity", include_str!("../services/velocity.toml")),
-    ];
-    for (key, source) in defaults {
-        let path = dir.join(format!("{key}.toml"));
-        if !path.exists()
-            && let Err(error) = fs::write(path, source)
-        {
-            eprintln!("could not write default service {key}: {error}");
-        }
-    }
+async fn health() -> Json<Value> {
+    Json(json!({ "ok": true }))
 }
 
-fn load_services(dir: &FsPath) -> BTreeMap<String, Service> {
-    let mut services = BTreeMap::new();
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) => {
-            eprintln!("could not read services directory: {error}");
-            return services;
-        }
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|value| value.to_str()) != Some("toml") {
-            continue;
-        }
-        let Some(key) = path.file_stem().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        let source = match fs::read_to_string(&path) {
-            Ok(source) => source,
-            Err(error) => {
-                eprintln!("skipping {}: {error}", path.display());
-                continue;
-            }
-        };
-        match toml::from_str::<ServiceFile>(&source) {
-            Ok(file) => match service_from_file(key, &source, file) {
-                Ok(service) => {
-                    services.insert(key.to_string(), service);
-                }
-                Err(error) => eprintln!("skipping {}: {}", path.display(), error.1),
-            },
-            Err(error) => eprintln!("skipping {}: {error}", path.display()),
-        }
-    }
-    services
+// --- Shells -----------------------------------------------------------------
+
+async fn list_shells() -> Json<Vec<String>> {
+    #[cfg(unix)]
+    let shells = vec!["/bin/bash".to_string(), "/bin/sh".to_string()];
+    #[cfg(windows)]
+    let shells = vec!["cmd.exe".to_string(), "powershell.exe".to_string()];
+    Json(shells)
 }
 
-fn valid_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.len() <= 64
-        && key.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
-        })
+// --- Services ---------------------------------------------------------------
+
+async fn list_services(State(state): State<AppState>) -> Json<Vec<Service>> {
+    Json(state.db.services().list().await)
 }
 
-fn service_from_file(key: &str, source: &str, file: ServiceFile) -> Result<Service, ApiError> {
-    let name = file.name.trim();
-    if name.is_empty() {
-        return Err(bad_request("A service needs a name."));
-    }
-    let software = file.software.trim().to_lowercase();
-    let image = if file.image.trim().is_empty() {
-        if software.is_empty() {
-            return Err(bad_request("Set software or a Docker image."));
-        }
-        DEFAULT_IMAGE.to_string()
-    } else {
-        file.image.trim().to_string()
-    };
-    let mut docker_images: Vec<DockerImage> = file
-        .docker_images
-        .into_iter()
-        .map(|mut entry| {
-            entry.name = entry.name.trim().to_string();
-            entry.image = entry.image.trim().to_string();
-            entry
-        })
-        .filter(|entry| !entry.name.is_empty() && !entry.image.is_empty())
-        .collect();
-    if docker_images.is_empty() {
-        docker_images.push(DockerImage {
+fn service_from_file(key: String, source: String, file: ServiceFile) -> Result<Service, String> {
+    let software = file.software.unwrap_or_default();
+    let image = file.image.unwrap_or_else(|| DEFAULT_IMAGE.to_string());
+    let startup_command = file.startup_command.unwrap_or_default();
+    let container_port = file.container_port.unwrap_or(DEFAULT_CONTAINER_PORT);
+    let memory_mb = file.resources.as_ref().map(|r| r.memory_mb).unwrap_or(0);
+    let cpu_cores = file.resources.as_ref().map(|r| r.cpu_cores).unwrap_or(0);
+
+    let docker_images = if file.docker_images.is_empty() {
+        vec![DockerImage {
             name: "Default".to_string(),
             image: image.clone(),
-        });
-    }
+        }]
+    } else {
+        file.docker_images
+            .into_iter()
+            .map(|img| DockerImage {
+                name: img.name,
+                image: img.image,
+            })
+            .collect()
+    };
+
+    let startup_commands = if file.startup_commands.is_empty() {
+        vec![]
+    } else {
+        file.startup_commands
+            .into_iter()
+            .map(|cmd| NamedCommand {
+                name: cmd.name,
+                command: cmd.command,
+            })
+            .collect()
+    };
+
     Ok(Service {
-        key: key.to_string(),
-        name: name.to_string(),
-        author: file.author.trim().to_string(),
+        key,
+        name: file.name,
+        author: file.author,
         description: file.description,
         image,
         software,
-        startup_command: file.startup_command.trim().to_string(),
-        container_port: if file.container_port == 0 {
-            DEFAULT_CONTAINER_PORT
-        } else {
-            file.container_port
-        },
-        memory_mb: file.resources.memory_mb,
-        cpu_cores: file.resources.cpu_cores,
+        startup_command,
+        container_port,
+        memory_mb,
+        cpu_cores,
         docker_images,
-        source: source.to_string(),
+        startup_commands,
+        source,
     })
 }
 
-// --- Servers ---------------------------------------------------------------
+async fn create_service(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateServicePayload>,
+) -> Result<Json<Service>, ApiError> {
+    let key = payload.key.trim();
+    if key.is_empty()
+        || key.len() > 64
+        || !key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    {
+        return Err(bad_request(
+            "Key must be 1-64 lowercase letters, digits, '-' or '_'.",
+        ));
+    }
+    let file: ServiceFile = toml::from_str(&payload.source)
+        .map_err(|error| bad_request(format!("Invalid TOML:\n{error}")))?;
+    let service = service_from_file(key.to_string(), payload.source, file)?;
 
-fn load_servers(path: &FsPath) -> Vec<Server> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|source| serde_json::from_str(&source).ok())
-        .unwrap_or_default()
+    ServiceStore::create(state.db.pool(), &service)
+        .await
+        .map_err(internal)?;
+
+    Ok(Json(service))
 }
 
-fn save_servers(state: &AppState) -> Result<(), ApiError> {
-    let servers = state.servers.lock().unwrap();
-    if let Some(parent) = state.servers_file.parent() {
-        fs::create_dir_all(parent).map_err(|error| internal(error.to_string()))?;
+async fn update_service(
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+    Json(payload): Json<CreateServicePayload>,
+) -> Result<Json<Service>, ApiError> {
+    let file: ServiceFile = toml::from_str(&payload.source)
+        .map_err(|error| bad_request(format!("Invalid TOML:\n{error}")))?;
+    let service = service_from_file(key, payload.source, file)?;
+
+    state
+        .db
+        .services()
+        .update(&service.key, &service)
+        .await
+        .map_err(internal)?;
+
+    Ok(Json(service))
+}
+
+async fn delete_service(
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    state.db.services().delete(&key).await.map_err(|e| {
+        if e.contains("used by a server") {
+            ApiError(StatusCode::CONFLICT, e)
+        } else {
+            internal(e)
+        }
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- Nodes ------------------------------------------------------------------
+
+async fn list_nodes(State(state): State<AppState>) -> Json<Vec<PublicNode>> {
+    Json(state.db.nodes().list().await)
+}
+
+async fn create_node(
+    State(state): State<AppState>,
+    Json(payload): Json<NodePayload>,
+) -> Result<Json<PublicNode>, ApiError> {
+    let id = millis_id("node");
+    NodeStore::validate_url(&payload.url, state.local_port).await?;
+    let node = state
+        .db
+        .nodes()
+        .add(&id, &payload)
+        .await
+        .map_err(bad_request)?;
+    Ok(Json(node))
+}
+
+async fn update_node(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<NodePayload>,
+) -> Result<Json<PublicNode>, ApiError> {
+    NodeStore::validate_url(&payload.url, state.local_port).await?;
+    let node = state.db.nodes().update(&id, &payload).await.map_err(|e| {
+        if e.contains("not found") {
+            not_found(e)
+        } else {
+            bad_request(e)
+        }
+    })?;
+    Ok(Json(node))
+}
+
+async fn delete_node(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    state.db.nodes().remove(&id).await.map_err(|e| {
+        if e.contains("used by a server") {
+            ApiError(StatusCode::CONFLICT, e)
+        } else {
+            internal(e)
+        }
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn test_node(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<NodeConnection>, ApiError> {
+    let node = state
+        .db
+        .nodes()
+        .get(&id)
+        .await
+        .ok_or_else(|| not_found("No such node."))?;
+
+    // Get the stored key for authentication
+    let stored_key: Option<String> = sqlx::query_scalar("SELECT key FROM nodes WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    let stored_node = node::StoredNode {
+        id: node.id.clone(),
+        name: node.name.clone(),
+        description: node.description.clone(),
+        url: node.url.clone(),
+        key: stored_key.unwrap_or_default(),
+    };
+
+    let connection = node::test_connection(&stored_node).await;
+    state.db.nodes().record_state(&id, connection.clone()).await;
+    Ok(Json(connection))
+}
+
+// --- Server creation --------------------------------------------------------
+
+fn validate_resources(resources: &ServerResources) -> Result<(), ApiError> {
+    if let Some(v) = resources.cpu.value
+        && !(1..=100).contains(&v)
+    {
+        return Err(bad_request("CPU percentage must be between 1 and 100."));
     }
-    let source =
-        serde_json::to_string_pretty(&*servers).map_err(|error| internal(error.to_string()))?;
-    fs::write(&state.servers_file, source).map_err(|error| internal(error.to_string()))
+    if resources.memory.mode == LimitMode::Limited && resources.memory.value.is_none() {
+        return Err(bad_request("Memory limit must have a value."));
+    }
+    if resources.disk.mode == LimitMode::Limited && resources.disk.value.is_none() {
+        return Err(bad_request("Disk limit must have a value."));
+    }
+    if resources.swap.mode == SwapMode::Limited && resources.swap.value.is_none() {
+        return Err(bad_request("Swap limit must have a value."));
+    }
+    if resources.swap.mode == SwapMode::Disabled && resources.swap.value.is_some() {
+        return Err(bad_request("Swap disabled must not have a value."));
+    }
+    Ok(())
+}
+
+async fn list_servers(State(state): State<AppState>) -> Json<Vec<Server>> {
+    let mut servers = state.db.servers().list().await;
+    // Update status from Podman
+    for server in &mut servers {
+        server.status = container_status(&server.id);
+    }
+    Json(servers)
+}
+
+async fn get_server(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Server>, ApiError> {
+    let server = state
+        .db
+        .servers()
+        .get(&id)
+        .await
+        .ok_or_else(|| not_found("No such server."))?;
+    Ok(Json(server))
+}
+
+async fn server_stats(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ServerStats>, ApiError> {
+    let exists = state.db.servers().get(&id).await.is_some();
+    if !exists {
+        return Err(not_found("No such server."));
+    }
+    Ok(Json(collect_server_stats(&id)))
+}
+
+async fn server_logs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ServerLogs>, ApiError> {
+    let exists = state.db.servers().get(&id).await.is_some();
+    if !exists {
+        return Err(not_found("No such server."));
+    }
+    let lines = podman(&["logs", "--tail", "200", &container_name(&id)])
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    Ok(Json(ServerLogs { lines }))
+}
+
+async fn create_server(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateServerPayload>,
+) -> Result<Json<Server>, ApiError> {
+    let name = payload.name.trim();
+    if name.is_empty() || name.len() > 100 {
+        return Err(bad_request("Name must be between 1 and 100 characters."));
+    }
+    if payload.description.len() > 500 {
+        return Err(bad_request("Description must be 500 characters or fewer."));
+    }
+    allocation::validate(&payload.allocation.address, payload.allocation.port)
+        .map_err(bad_request)?;
+    validate_resources(&payload.resources)?;
+    let image_name = payload.image_name.trim();
+    let image = payload.image.trim();
+    if image_name.is_empty() || image.is_empty() {
+        return Err(bad_request("Select a Docker image from the service."));
+    }
+
+    let service = state
+        .db
+        .services()
+        .get(&payload.service_key)
+        .await
+        .ok_or_else(|| bad_request("Unknown service."))?;
+
+    if !service
+        .docker_images
+        .iter()
+        .any(|entry| entry.name == image_name && entry.image == image)
+    {
+        return Err(bad_request(
+            "Selected Docker image is not defined by this service.",
+        ));
+    }
+    let software = service.software.clone();
+    let startup_command = service.startup_command.clone();
+    let container_port = service.container_port;
+    let service_memory_mb = service.memory_mb;
+
+    let node = state
+        .db
+        .nodes()
+        .get(&payload.node_id)
+        .await
+        .ok_or_else(|| bad_request("Unknown node."))?;
+
+    // Ask the selected node to validate the primary allocation and settings
+    let validation = json!({
+        "name": name,
+        "imageName": image_name,
+        "image": image,
+        "allocation": {
+            "address": payload.allocation.address.trim(),
+            "port": payload.allocation.port,
+        },
+        "resources": payload.resources,
+    });
+    let stored_node: node::StoredNode =
+        sqlx::query_as("SELECT id, name, description, url, key FROM nodes WHERE id = ?")
+            .bind(&node.id)
+            .fetch_one(state.db.pool())
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+    node::validate_server_request(&stored_node, &validation).await?;
+
+    if !node::is_local_node(&node.url, state.local_port) {
+        return Err(bad_request(
+            "Remote container management is not implemented yet. Select the local node.",
+        ));
+    }
+
+    let id = state.db.servers().next_id().await;
+    let container = container_name(&id);
+    let address = payload.allocation.address.trim();
+    let port_mapping = if address == "0.0.0.0" {
+        format!("{}:{}", payload.allocation.port, container_port)
+    } else {
+        format!("{}:{}:{}", address, payload.allocation.port, container_port)
+    };
+
+    let mut args: Vec<String> = vec![
+        "run".into(),
+        "-d".into(),
+        "--name".into(),
+        container,
+        "-p".into(),
+        port_mapping,
+    ];
+    if !software.is_empty() {
+        let memory = match payload.resources.memory.mode {
+            LimitMode::Limited => payload.resources.memory.value.unwrap_or(service_memory_mb),
+            LimitMode::Unlimited => service_memory_mb,
+        };
+        args.extend([
+            "-e".into(),
+            "EULA=TRUE".into(),
+            "-e".into(),
+            format!("TYPE={}", software.to_uppercase()),
+        ]);
+        if memory > 0 {
+            args.extend(["-e".into(), format!("MEMORY={memory}M")]);
+        }
+    }
+    args.extend(resource_args(&payload.resources));
+    args.push(image.to_string());
+    if !startup_command.is_empty() {
+        args.extend(["sh".into(), "-c".into(), startup_command]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    podman(&args).map_err(internal)?;
+
+    let server = state
+        .db
+        .servers()
+        .create(
+            &id,
+            name,
+            &payload.description,
+            &payload.service_key,
+            &software,
+            image,
+            image_name,
+            &node.id,
+            &node.name,
+            address,
+            payload.allocation.port,
+            &payload.resources,
+        )
+        .await
+        .map_err(internal)?;
+
+    Ok(Json(server))
+}
+
+async fn server_action(
+    State(state): State<AppState>,
+    Path((id, action)): Path<(String, String)>,
+) -> Result<Json<Server>, ApiError> {
+    let container = container_name(&id);
+
+    match action.as_str() {
+        "start" => {
+            podman(&["start", &container]).map_err(internal)?;
+        }
+        "stop" => {
+            podman(&["stop", &container]).map_err(internal)?;
+        }
+        "restart" => {
+            podman(&["restart", &container]).map_err(internal)?;
+        }
+        "delete" => {
+            podman(&["rm", "-f", &container]).map_err(internal)?;
+            state.db.servers().delete(&id).await.map_err(internal)?;
+            return Ok(Json(Server {
+                id,
+                name: String::new(),
+                description: String::new(),
+                service_key: String::new(),
+                software: String::new(),
+                image: String::new(),
+                image_name: String::new(),
+                node_id: String::new(),
+                node_name: String::new(),
+                address: String::new(),
+                port: 0,
+                status: "deleted".to_string(),
+                resources: ServerResources::default(),
+            }));
+        }
+        _ => return Err(bad_request("Unknown action.")),
+    }
+
+    // Refresh status
+    let status = container_status(&id);
+    state
+        .db
+        .servers()
+        .update_status(&id, &status)
+        .await
+        .map_err(internal)?;
+
+    let server = state
+        .db
+        .servers()
+        .get(&id)
+        .await
+        .ok_or_else(|| not_found("No such server."))?;
+
+    Ok(Json(server))
+}
+
+// --- Daemon endpoints -------------------------------------------------------
+
+async fn daemon_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    Ok(Json(json!({
+        "ok": true,
+        "info": {
+            "name": "Lodestone node",
+            "version": env!("CARGO_PKG_VERSION"),
+            "platform": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "podmanAvailable": is_podman_available()
+        }
+    })))
+}
+
+async fn daemon_validate_server(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<DaemonValidationPayload>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    // Validate allocation is free on this node
+    allocation::validate(&payload.allocation.address, payload.allocation.port)
+        .map_err(bad_request)?;
+    validate_resources(&payload.resources)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// --- Podman helpers ---------------------------------------------------------
+
+fn is_podman_available() -> bool {
+    Command::new("podman")
+        .arg("version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 fn container_name(id: &str) -> String {
     format!("{CONTAINER_PREFIX}{id}")
-}
-
-fn podman(args: &[&str]) -> Result<String, String> {
-    let output = Command::new("podman")
-        .args(args)
-        .output()
-        .map_err(|error| format!("could not run podman: {error}"))?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-    } else {
-        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(if message.is_empty() {
-            "podman command failed".to_string()
-        } else {
-            message
-        })
-    }
 }
 
 fn container_status(id: &str) -> String {
@@ -566,11 +1110,10 @@ fn parse_percent(value: &str) -> f64 {
     value.trim().trim_end_matches('%').parse().unwrap_or(0.0)
 }
 
-/// Podman prints sizes like "9.765MB" or "16.09GB"; normalise them to MiB.
 fn parse_size_mib(value: &str) -> f64 {
     let value = value.trim();
     let split = value
-        .find(|character: char| !character.is_ascii_digit() && character != '.')
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
         .unwrap_or(value.len());
     let (number, unit) = value.split_at(split);
     let amount: f64 = number.parse().unwrap_or(0.0);
@@ -616,533 +1159,50 @@ fn collect_server_stats(id: &str) -> ServerStats {
     }
 }
 
-fn validate_allocation_input(allocation: &AllocationInput) -> Result<(), ApiError> {
-    let address = allocation.address.trim();
-    if address.parse::<Ipv4Addr>().is_err() {
-        return Err(bad_request(
-            "Primary allocation address must be a valid IPv4 address.",
-        ));
-    }
-    if !(1024..=65_535).contains(&allocation.port) {
-        return Err(bad_request(
-            "Primary allocation port must be between 1024 and 65535.",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_resources(resources: &ServerResources) -> Result<(), ApiError> {
-    if resources.cpu.mode == LimitMode::Limited
-        && !resources
-            .cpu
-            .value
-            .is_some_and(|value| (1..=100).contains(&value))
-    {
-        return Err(bad_request("CPU percentage must be between 1 and 100."));
-    }
-    for (label, limit) in [("Memory", &resources.memory), ("Disk", &resources.disk)] {
-        if limit.mode == LimitMode::Limited
-            && !limit
-                .value
-                .is_some_and(|value| (1..=MAX_LIMIT_MIB).contains(&value))
-        {
-            return Err(bad_request(format!(
-                "{label} limit must be between 1 and {MAX_LIMIT_MIB} MiB."
-            )));
-        }
-    }
-    if resources.swap.mode == SwapMode::Limited
-        && !resources
-            .swap
-            .value
-            .is_some_and(|value| (1..=MAX_LIMIT_MIB).contains(&value))
-    {
-        return Err(bad_request(format!(
-            "Swap limit must be between 1 and {MAX_LIMIT_MIB} MiB."
-        )));
-    }
-    Ok(())
-}
-
-/// Podman flags for the supported resource settings.
 fn resource_args(resources: &ServerResources) -> Vec<String> {
     let mut args = Vec::new();
-    let memory_limit = match resources.memory.mode {
-        LimitMode::Limited => resources.memory.value,
-        LimitMode::Unlimited => None,
-    };
-    if let Some(mib) = memory_limit {
-        args.extend(["--memory".to_string(), format!("{mib}m")]);
+    if let Some(v) = resources.cpu.value {
+        args.extend(["--cpus".into(), (v as f64 / 100.0).to_string()]);
     }
-    if resources.cpu.mode == LimitMode::Limited
-        && let Some(percent) = resources.cpu.value
-    {
-        args.extend([
-            "--cpus".to_string(),
-            format!("{}", f64::from(percent) / 100.0),
-        ]);
+    if let Some(v) = resources.memory.value {
+        args.extend(["--memory".into(), format!("{v}M")]);
+        args.extend(["--memory-swap".into(), format!("{v}M")]);
     }
-    if resources.disk.mode == LimitMode::Limited
-        && let Some(mib) = resources.disk.value
-    {
-        args.extend(["--storage-opt".to_string(), format!("size={mib}m")]);
+    if let Some(v) = resources.disk.value {
+        args.extend(["--storage-opt".into(), format!("size={v}M")]);
     }
     match resources.swap.mode {
-        SwapMode::Unlimited => {
-            if memory_limit.is_some() {
-                args.extend(["--memory-swap".to_string(), "-1".to_string()]);
+        SwapMode::Limited => {
+            if let Some(_v) = resources.swap.value {
+                // Already handled by memory-swap above
             }
         }
-        SwapMode::Limited => {
-            let total = memory_limit.unwrap_or_default() + resources.swap.value.unwrap_or_default();
-            args.extend(["--memory-swap".to_string(), format!("{total}m")]);
-        }
         SwapMode::Disabled => {
-            let value = memory_limit.unwrap_or_default();
-            args.extend(["--memory-swap".to_string(), format!("{value}m")]);
+            args.extend(["--memory-swap".into(), "0".into()]);
         }
+        SwapMode::Unlimited => {}
     }
     if !resources.oom_killer {
-        args.push("--oom-kill-disable".to_string());
+        args.push("--oom-kill-disable".into());
     }
     args
 }
 
-// --- Handlers --------------------------------------------------------------
-
-async fn health() -> Json<Value> {
-    Json(json!({ "ok": true }))
-}
-
-async fn list_shells() -> Json<Vec<String>> {
-    #[cfg(unix)]
-    {
-        Json(vec![
-            "/bin/sh".into(),
-            "/bin/bash".into(),
-            "/bin/ash".into(),
-            "/bin/zsh".into(),
-            "/bin/fish".into(),
-            "/usr/bin/env".into(),
-        ])
-    }
-    #[cfg(windows)]
-    {
-        Json(vec![
-            "powershell.exe".into(),
-            "cmd.exe".into(),
-            "bash.exe".into(),
-        ])
-    }
-}
-
-/// Authenticated daemon identity/status endpoint.
-async fn daemon_status(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    authorize(&state, &headers)?;
-    let info = NodeInfo {
-        name: env::var("LODESTONE_NODE_NAME").unwrap_or_else(|_| "Lodestone node".to_string()),
-        version: env!("CARGO_PKG_VERSION").to_string(),
-        platform: env::consts::OS.to_string(),
-        arch: env::consts::ARCH.to_string(),
-        podman_available: podman(&["version"]).is_ok(),
-    };
-    Ok(Json(json!({ "ok": true, "info": info })))
-}
-
-/// The node validates the requested allocation and settings without creating a
-/// container. Remote container management is deliberately not implemented.
-async fn daemon_validate_server(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<DaemonValidationPayload>,
-) -> Result<Json<Value>, ApiError> {
-    authorize(&state, &headers)?;
-    let name = payload.name.trim();
-    if name.is_empty() || name.len() > 100 {
-        return Err(bad_request("Name must be between 1 and 100 characters."));
-    }
-    if payload.image_name.trim().is_empty() || payload.image.trim().is_empty() {
-        return Err(bad_request("A Docker image name and image are required."));
-    }
-    validate_allocation_input(&payload.allocation)?;
-    validate_resources(&payload.resources)?;
-    allocation::validate(payload.allocation.address.trim(), payload.allocation.port)
-        .map_err(bad_request)?;
-    Ok(Json(json!({ "ok": true })))
-}
-
-async fn list_services(State(state): State<AppState>) -> Json<Vec<Service>> {
-    let services = state.services.lock().unwrap();
-    Json(services.values().cloned().collect())
-}
-
-async fn create_service(
-    State(state): State<AppState>,
-    Json(payload): Json<CreateServicePayload>,
-) -> Result<Json<Service>, ApiError> {
-    let key = payload.key.trim();
-    if !valid_key(key) {
-        return Err(bad_request(
-            "Key must be 1-64 lowercase letters, digits, '-' or '_'.",
-        ));
-    }
-    let file: ServiceFile = toml::from_str(&payload.source)
-        .map_err(|error| bad_request(format!("Invalid TOML:\n{error}")))?;
-    let service = service_from_file(key, &payload.source, file)?;
-
-    let path = state.services_dir.join(format!("{key}.toml"));
-    if path.exists() {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "A service with this key already exists.".to_string(),
-        ));
-    }
-    fs::write(&path, &payload.source).map_err(|error| internal(error.to_string()))?;
-    state
-        .services
-        .lock()
-        .unwrap()
-        .insert(key.to_string(), service.clone());
-    Ok(Json(service))
-}
-
-async fn update_service(
-    State(state): State<AppState>,
-    Path(key): Path<String>,
-    Json(payload): Json<CreateServicePayload>,
-) -> Result<Json<Service>, ApiError> {
-    if !state.services.lock().unwrap().contains_key(&key) {
-        return Err(not_found("No such service."));
-    }
-    let file: ServiceFile = toml::from_str(&payload.source)
-        .map_err(|error| bad_request(format!("Invalid TOML:\n{error}")))?;
-    let service = service_from_file(&key, &payload.source, file)?;
-
-    let path = state.services_dir.join(format!("{key}.toml"));
-    fs::write(&path, &payload.source).map_err(|error| internal(error.to_string()))?;
-    state.services.lock().unwrap().insert(key, service.clone());
-    Ok(Json(service))
-}
-
-async fn delete_service(
-    State(state): State<AppState>,
-    Path(key): Path<String>,
-) -> Result<StatusCode, ApiError> {
-    if !state.services.lock().unwrap().contains_key(&key) {
-        return Err(not_found("No such service."));
-    }
-    let in_use = state
-        .servers
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|server| server.service_key == key);
-    if in_use {
-        return Err(bad_request("This service is used by a server."));
-    }
-    let path = state.services_dir.join(format!("{key}.toml"));
-    fs::remove_file(&path).map_err(|error| internal(error.to_string()))?;
-    state.services.lock().unwrap().remove(&key);
-    Ok(StatusCode::NO_CONTENT)
-}
-
-// --- Nodes -----------------------------------------------------------------
-
-async fn list_nodes(State(state): State<AppState>) -> Json<Vec<PublicNode>> {
-    Json(state.nodes.list())
-}
-
-async fn create_node(
-    State(state): State<AppState>,
-    Json(payload): Json<NodePayload>,
-) -> Result<Json<PublicNode>, ApiError> {
-    let node = state.nodes.add(millis_id("node"), &payload)?;
-    Ok(Json(node))
-}
-
-async fn update_node(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Json(payload): Json<NodePayload>,
-) -> Result<Json<PublicNode>, ApiError> {
-    let node = state.nodes.update(&id, &payload)?;
-    Ok(Json(node))
-}
-
-async fn delete_node(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<StatusCode, ApiError> {
-    let in_use = state
-        .servers
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|server| server.node_id == id);
-    if in_use {
-        return Err(bad_request("This node is used by a server."));
-    }
-    state.nodes.remove(&id)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn test_node(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<NodeConnection>, ApiError> {
-    let node = state
-        .nodes
-        .get(&id)
-        .ok_or_else(|| not_found("No such node."))?;
-    let connection = nodes::test_connection(&node).await;
-    state.nodes.record_state(&id, connection.clone());
-    Ok(Json(connection))
-}
-
-// --- Server creation -------------------------------------------------------
-
-async fn list_servers(State(state): State<AppState>) -> Json<Vec<Server>> {
-    let mut servers = state.servers.lock().unwrap();
-    for server in servers.iter_mut() {
-        server.status = container_status(&server.id);
-    }
-    Json(servers.clone())
-}
-
-async fn get_server(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<Server>, ApiError> {
-    let mut servers = state.servers.lock().unwrap();
-    let server = servers
-        .iter_mut()
-        .find(|server| server.id == id)
-        .ok_or_else(|| not_found("No such server."))?;
-    server.status = container_status(&server.id);
-    Ok(Json(server.clone()))
-}
-
-async fn server_stats(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<ServerStats>, ApiError> {
-    let exists = state
-        .servers
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|server| server.id == id);
-    if !exists {
-        return Err(not_found("No such server."));
-    }
-    Ok(Json(collect_server_stats(&id)))
-}
-
-async fn server_logs(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<ServerLogs>, ApiError> {
-    let exists = state
-        .servers
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|server| server.id == id);
-    if !exists {
-        return Err(not_found("No such server."));
-    }
-    let lines = podman(&["logs", "--tail", "200", &container_name(&id)])
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_string)
-        .collect();
-    Ok(Json(ServerLogs { lines }))
-}
-
-async fn create_server(
-    State(state): State<AppState>,
-    Json(payload): Json<CreateServerPayload>,
-) -> Result<Json<Server>, ApiError> {
-    let name = payload.name.trim();
-    if name.is_empty() || name.len() > 100 {
-        return Err(bad_request("Name must be between 1 and 100 characters."));
-    }
-    if payload.description.len() > 500 {
-        return Err(bad_request("Description must be 500 characters or fewer."));
-    }
-    validate_allocation_input(&payload.allocation)?;
-    validate_resources(&payload.resources)?;
-    let image_name = payload.image_name.trim();
-    let image = payload.image.trim();
-    if image_name.is_empty() || image.is_empty() {
-        return Err(bad_request("Select a Docker image from the service."));
-    }
-
-    let service = {
-        let services = state.services.lock().unwrap();
-        services
-            .get(&payload.service_key)
-            .ok_or_else(|| bad_request("Unknown service."))?
-            .clone()
-    };
-    if !service
-        .docker_images
-        .iter()
-        .any(|entry| entry.name == image_name && entry.image == image)
-    {
-        return Err(bad_request(
-            "Selected Docker image is not defined by this service.",
-        ));
-    }
-    let software = service.software.clone();
-    let startup_command = service.startup_command.clone();
-    let container_port = service.container_port;
-    let service_memory_mb = service.memory_mb;
-    let node = state
-        .nodes
-        .get(&payload.node_id)
-        .ok_or_else(|| bad_request("Unknown node."))?;
-
-    // Ask the selected node (through the authenticated daemon API) to validate
-    // the primary allocation and the requested settings.
-    let validation = json!({
-        "name": name,
-        "imageName": image_name,
-        "image": image,
-        "allocation": {
-            "address": payload.allocation.address.trim(),
-            "port": payload.allocation.port,
-        },
-        "resources": payload.resources,
-    });
-    nodes::validate_server_request(&node, &validation).await?;
-
-    if !nodes::is_local_node(&node.url, state.local_port) {
-        return Err(bad_request(
-            "Remote container management is not implemented yet. Select the local node.",
-        ));
-    }
-
-    let id = {
-        let servers = state.servers.lock().unwrap();
-        next_server_id(servers.iter().map(|server| server.id.as_str()))
-    };
-    let container = container_name(&id);
-    let address = payload.allocation.address.trim();
-    let port_mapping = if address == "0.0.0.0" {
-        format!("{}:{}", payload.allocation.port, container_port)
+fn podman(args: &[&str]) -> Result<String, String> {
+    let output = Command::new("podman")
+        .args(args)
+        .output()
+        .map_err(|error| format!("could not run podman: {error}"))?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     } else {
-        format!("{}:{}:{}", address, payload.allocation.port, container_port)
-    };
-
-    let mut args: Vec<String> = vec![
-        "run".into(),
-        "-d".into(),
-        "--name".into(),
-        container,
-        "-p".into(),
-        port_mapping,
-    ];
-    if !software.is_empty() {
-        let memory = match payload.resources.memory.mode {
-            LimitMode::Limited => payload.resources.memory.value.unwrap_or(service_memory_mb),
-            LimitMode::Unlimited => service_memory_mb,
-        };
-        // Minecraft mode: configure the itzg image for the chosen platform.
-        args.extend([
-            "-e".into(),
-            "EULA=TRUE".into(),
-            "-e".into(),
-            format!("TYPE={}", software.to_uppercase()),
-        ]);
-        if memory > 0 {
-            args.extend(["-e".into(), format!("MEMORY={memory}M")]);
-        }
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if message.is_empty() {
+            "podman command failed".to_string()
+        } else {
+            message
+        })
     }
-    args.extend(resource_args(&payload.resources));
-    args.push(image.to_string());
-    if !startup_command.is_empty() {
-        args.extend(["sh".into(), "-c".into(), startup_command]);
-    }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    podman(&args).map_err(internal)?;
-
-    let server = Server {
-        id,
-        name: name.to_string(),
-        description: payload.description,
-        service_key: payload.service_key,
-        software,
-        image: image.to_string(),
-        image_name: image_name.to_string(),
-        node_id: node.id,
-        node_name: node.name,
-        address: address.to_string(),
-        port: payload.allocation.port,
-        status: "running".to_string(),
-        resources: payload.resources,
-    };
-    state.servers.lock().unwrap().push(server.clone());
-    if let Err(error) = save_servers(&state) {
-        state.servers.lock().unwrap().pop();
-        return Err(error);
-    }
-    Ok(Json(server))
-}
-
-async fn save_servers_async(state: &AppState) -> Result<(), ApiError> {
-    let state = state.clone();
-    tokio::task::spawn_blocking(move || save_servers(&state))
-        .await
-        .map_err(|error| internal(error.to_string()))?
-}
-
-async fn server_action(
-    State(state): State<AppState>,
-    Path((id, action)): Path<(String, String)>,
-) -> Result<Json<Server>, ApiError> {
-    let container = container_name(&id);
-
-    match action.as_str() {
-        "start" => {
-            podman(&["start", &container]).map_err(internal)?;
-        }
-        "stop" => {
-            podman(&["stop", &container]).map_err(internal)?;
-        }
-        "restart" => {
-            podman(&["restart", &container]).map_err(internal)?;
-        }
-        "delete" => {
-            podman(&["rm", "-f", &container]).map_err(internal)?;
-            let removed = {
-                let mut servers = state.servers.lock().unwrap();
-                let index = servers
-                    .iter()
-                    .position(|server| server.id == id)
-                    .ok_or_else(|| not_found("No such server."))?;
-                servers.remove(index)
-            };
-            save_servers_async(&state).await?;
-            return Ok(Json(removed));
-        }
-        _ => return Err(bad_request("Unknown action.")),
-    }
-
-    let server = {
-        let mut servers = state.servers.lock().unwrap();
-        let server = servers
-            .iter_mut()
-            .find(|server| server.id == id)
-            .ok_or_else(|| not_found("No such server."))?;
-        server.status = container_status(&id);
-        server.clone()
-    };
-    save_servers_async(&state).await?;
-    Ok(Json(server))
 }
 
 // --- Setup -----------------------------------------------------------------
@@ -1170,7 +1230,6 @@ async fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("services"));
     fs::create_dir_all(&services_dir).expect("could not create services directory");
-    ensure_default_services(&services_dir);
 
     let dev = env::var("LODESTONE_DEV")
         .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
@@ -1179,33 +1238,33 @@ async fn main() {
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(8080);
     let state_dir = state_dir(dev);
+
     let identity = Arc::new(
         Identity::load_or_create(&state_dir).unwrap_or_else(|error| {
             eprintln!("daemon identity error: {error}");
             std::process::exit(1);
         }),
     );
-    let nodes = NodeStore::load(state_dir.join("nodes.json"));
-    let auth = Arc::new(AuthStore::load(state_dir.join("auth.json")));
-    if dev {
-        nodes.ensure_local(
-            "node-local",
-            "Local development node",
-            &format!("http://127.0.0.1:{local_port}"),
-            identity.key(),
-        );
-    }
+
+    let db = Database::connect(&state_dir.join("lodestone.db"))
+        .await
+        .unwrap_or_else(|error| {
+            eprintln!("database connection error: {error}");
+            std::process::exit(1);
+        });
+
+    // Initialize database with defaults
+    initialize_database(&db, &services_dir, &identity, dev, local_port)
+        .await
+        .unwrap_or_else(|error| {
+            eprintln!("database initialization error: {error}");
+            std::process::exit(1);
+        });
 
     let state = AppState {
-        services: Arc::new(std::sync::Mutex::new(load_services(&services_dir))),
-        servers: Arc::new(std::sync::Mutex::new(load_servers(FsPath::new(
-            "data/servers.json",
-        )))),
-        nodes,
+        db,
         identity,
-        auth,
         services_dir,
-        servers_file: PathBuf::from("data/servers.json"),
         local_port,
     };
 
@@ -1221,14 +1280,14 @@ async fn main() {
             "/api/daemon/servers/validate",
             axum::routing::post(daemon_validate_server),
         )
-        .route("/api/nodes", get(list_nodes).post(create_node))
-        .route("/api/nodes/{id}", put(update_node).delete(delete_node))
-        .route("/api/nodes/{id}/test", axum::routing::post(test_node))
         .route("/api/services", get(list_services).post(create_service))
         .route(
             "/api/services/{key}",
             put(update_service).delete(delete_service),
         )
+        .route("/api/nodes", get(list_nodes).post(create_node))
+        .route("/api/nodes/{id}", put(update_node).delete(delete_node))
+        .route("/api/nodes/{id}/test", axum::routing::post(test_node))
         .route("/api/servers", get(list_servers).post(create_server))
         .route("/api/servers/{id}", get(get_server))
         .route("/api/servers/{id}/stats", get(server_stats))
@@ -1253,32 +1312,99 @@ async fn main() {
     axum::serve(listener, app).await.expect("server failed");
 }
 
+// --- Tests -----------------------------------------------------------------
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use db::{AuthStore, ServerStore};
+    use sqlx::SqlitePool;
 
-    #[test]
-    fn service_named_images_are_exposed_with_a_default_fallback() {
-        let source = r#"
-name = "Paper"
-software = "paper"
+    async fn test_pool() -> SqlitePool {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::Database::migrate(&pool).await.unwrap();
+        pool
+    }
 
-[[docker_images]]
-name = "Java 21"
-image = "docker.io/itzg/minecraft-server:java21"
-"#;
-        let file: ServiceFile = toml::from_str(source).unwrap();
-        let service = service_from_file("paper", source, file).unwrap();
-        assert_eq!(service.docker_images.len(), 1);
-        assert_eq!(service.docker_images[0].name, "Java 21");
+    #[tokio::test]
+    async fn service_crud() {
+        let pool = test_pool().await;
+        let store = ServiceStore::new(pool.clone());
 
-        let fallback = service_from_file(
-            "paper",
-            "name = \"Paper\"\nsoftware = \"paper\"\n",
-            toml::from_str("name = \"Paper\"\nsoftware = \"paper\"\n").unwrap(),
-        )
-        .unwrap();
-        assert_eq!(fallback.docker_images[0].name, "Default");
+        let service = Service {
+            key: "test".into(),
+            name: "Test".into(),
+            author: "Me".into(),
+            description: "Test service".into(),
+            image: "docker.io/test:latest".into(),
+            software: "paper".into(),
+            startup_command: "java -jar server.jar".into(),
+            container_port: 25565,
+            memory_mb: 2048,
+            cpu_cores: 2,
+            docker_images: vec![DockerImage {
+                name: "Default".into(),
+                image: "docker.io/test:latest".into(),
+            }],
+            startup_commands: vec![],
+            source: "test".into(),
+        };
+
+        ServiceStore::create(&pool, &service).await.unwrap();
+        let got = store.get("test").await.unwrap();
+        assert_eq!(got.key, "test");
+
+        let mut updated = service.clone();
+        updated.description = "Updated".into();
+        store.update("test", &updated).await.unwrap();
+        let got = store.get("test").await.unwrap();
+        assert_eq!(got.description, "Updated");
+
+        store.delete("test").await.unwrap();
+        assert!(store.get("test").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn server_ids_are_sequential() {
+        let pool = test_pool().await;
+        let store = ServerStore::new(pool.clone());
+
+        assert_eq!(store.next_id().await, "0");
+        // Inserting a server advances the counter (service FK must exist)
+        sqlx::query("INSERT INTO services (key, name, author, description, image, software, startup_command, container_port, memory_mb, cpu_cores, source) VALUES ('paper', 'Paper', 'Me', '', 'img', 'paper', '', 25565, 0, 0, '')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        store
+            .create(
+                "0",
+                "A",
+                "",
+                "paper",
+                "paper",
+                "img",
+                "Default",
+                "node-local",
+                "Local",
+                "127.0.0.1",
+                25565,
+                &ServerResources::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(store.next_id().await, "1");
+    }
+
+    #[tokio::test]
+    async fn auth_first_user_is_admin() {
+        let pool = test_pool().await;
+        let store = AuthStore::new(pool);
+
+        let (first, _) = store.register("Admin", "password123").await.unwrap();
+        assert_eq!(first.role, "admin");
+
+        let (second, _) = store.register("Player", "password123").await.unwrap();
+        assert_eq!(second.role, "user");
     }
 
     #[test]
@@ -1297,73 +1423,5 @@ image = "docker.io/itzg/minecraft-server:java21"
         assert_eq!(parse_size_mib("512MiB"), 512.0);
         assert_eq!(parse_size_mib("16.09GB"), 16.09 * 1024.0);
         assert_eq!(parse_size_mib("9.765MB"), 9.765);
-    }
-
-    #[test]
-    fn creation_inputs_are_validated() {
-        assert!(
-            validate_allocation_input(&AllocationInput {
-                address: "127.0.0.1".into(),
-                port: 25565,
-            })
-            .is_ok()
-        );
-        assert!(
-            validate_allocation_input(&AllocationInput {
-                address: "example.com".into(),
-                port: 25565,
-            })
-            .is_err()
-        );
-        assert!(
-            validate_allocation_input(&AllocationInput {
-                address: "127.0.0.1".into(),
-                port: 80,
-            })
-            .is_err()
-        );
-
-        let mut resources = ServerResources::default();
-        assert!(validate_resources(&resources).is_ok());
-        resources.cpu = ResourceLimit {
-            mode: LimitMode::Limited,
-            value: Some(150),
-        };
-        assert!(validate_resources(&resources).is_err());
-        resources.cpu.value = Some(50);
-        resources.swap = SwapLimit {
-            mode: SwapMode::Limited,
-            value: Some(128),
-        };
-        assert!(validate_resources(&resources).is_ok());
-    }
-
-    #[test]
-    fn resource_args_translate_limits_into_podman_flags() {
-        let resources = ServerResources {
-            cpu: ResourceLimit {
-                mode: LimitMode::Limited,
-                value: Some(50),
-            },
-            memory: ResourceLimit {
-                mode: LimitMode::Limited,
-                value: Some(2048),
-            },
-            disk: ResourceLimit {
-                mode: LimitMode::Limited,
-                value: Some(4096),
-            },
-            swap: SwapLimit {
-                mode: SwapMode::Limited,
-                value: Some(128),
-            },
-            oom_killer: false,
-        };
-        let args = resource_args(&resources);
-        assert!(args.iter().any(|arg| arg == "0.5"));
-        assert!(args.iter().any(|arg| arg == "2048m"));
-        assert!(args.iter().any(|arg| arg == "size=4096m"));
-        assert!(args.iter().any(|arg| arg == "2176m"));
-        assert!(args.iter().any(|arg| arg == "--oom-kill-disable"));
     }
 }

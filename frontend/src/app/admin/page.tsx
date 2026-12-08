@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useQueryState } from "nuqs";
 import {
   ArrowLeft,
   Boxes,
@@ -10,6 +11,7 @@ import {
   Plus,
   Server as ServerIcon,
   Trash2,
+  PlugZap,
 } from "lucide-react";
 
 import {
@@ -34,11 +36,18 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { deleteService, getServices } from "@/lib/api";
-import type { Service } from "@/lib/types";
+import { deleteService, getNodes, getServices, testNodeConnection } from "@/lib/api";
+import { connectionLabels, connectionVariant } from "@/lib/node-status";
+import type { Node, Service } from "@/lib/types";
 
 export default function AdminPage() {
+  const [tab, setTab] = useQueryState("tab", {
+    defaultValue: "services",
+    parse: (value) => (value === "nodes" ? "nodes" : "services"),
+    serialize: (value) => value,
+  });
   const [services, setServices] = useState<Service[]>([]);
+  const [nodes, setNodes] = useState<Node[]>([]);
   const [offline, setOffline] = useState(false);
   const [deleting, setDeleting] = useState<Service | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,10 +55,13 @@ export default function AdminPage() {
 
   const refresh = useCallback(async () => {
     try {
-      setServices(await getServices());
+      const [serviceList, nodeList] = await Promise.all([getServices(), getNodes()]);
+      setServices(serviceList);
+      setNodes(nodeList);
       setOffline(false);
     } catch {
       setServices([]);
+      setNodes([]);
       setOffline(true);
     }
   }, []);
@@ -82,7 +94,7 @@ export default function AdminPage() {
         </Button>
       </div>
 
-      <Tabs defaultValue="services" className="mt-8">
+      <Tabs value={tab} onValueChange={(value) => void setTab(value)} className="mt-8">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="services">Services</TabsTrigger>
           <TabsTrigger value="nodes">
@@ -202,15 +214,80 @@ export default function AdminPage() {
                 Registered daemons. Authentication keys are stored privately and never shown here.
               </p>
             </header>
-            <Button nativeButton={false} render={<Link href="/admin/nodes" />}>
+            <Button nativeButton={false} render={<Link href="/admin/nodes?tab=nodes" />}>
               <Plus data-icon="inline-start" />
               Add node
             </Button>
           </div>
 
-          <p className="mt-8 text-center text-muted-foreground">
-            Node management is available on the dedicated Nodes page.
-          </p>
+          {nodes.length > 0 ? (
+            <Card className="mt-8 gap-0 py-0">
+              <ul className="divide-y divide-border/70">
+                {nodes.map((node) => (
+                  <li key={node.id} className="flex flex-wrap items-center gap-4 px-4 py-4 sm:px-5">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground ring-1 ring-foreground/5">
+                      <ServerIcon className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="truncate font-medium">{node.name}</h2>
+                        <Badge variant={connectionVariant(node.connection.state)}>
+                          {connectionLabels[node.connection.state]}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                        {node.description || "No description"}
+                      </p>
+                      <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                        {node.url}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          void testNodeConnection(node.id).then((result) => {
+                            setNodes((current) =>
+                              current.map((entry) =>
+                                entry.id === node.id ? { ...entry, connection: result } : entry,
+                              ),
+                            );
+                          });
+                        }}
+                      >
+                        <PlugZap />
+                        Test connection
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        nativeButton={false}
+                        render={<Link href="/admin/nodes?tab=nodes" />}
+                        aria-label={`Edit ${node.name}`}
+                      >
+                        <Pencil />
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : (
+            !offline && (
+              <Empty className="mt-8">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <ServerIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>No nodes yet</EmptyTitle>
+                  <EmptyDescription>
+                    Register a daemon to make it available when creating servers.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )
+          )}
         </TabsContent>
       </Tabs>
 
