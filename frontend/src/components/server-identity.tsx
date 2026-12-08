@@ -33,10 +33,12 @@ function Fact({
 }) {
   return (
     <div className="flex min-w-0 items-start gap-2">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+        <Icon className="size-3.5" />
+      </span>
       <div className="min-w-0">
         <dt className="text-xs text-muted-foreground">{label}</dt>
-        <dd className="truncate font-mono text-xs font-medium">{children}</dd>
+        <dd className="truncate font-mono text-sm font-medium">{children}</dd>
       </div>
     </div>
   );
@@ -48,7 +50,7 @@ const actions: { action: PowerAction; label: string; icon: LucideIcon }[] = [
   { action: "stop", label: "Stop", icon: Square },
 ];
 
-/** Identity and power controls, as on granite's console page. */
+/** Identity and power controls - placed above the console. */
 export function ServerIdentity() {
   const { server, pending, error, power } = useServerLive();
   const status = statusConfig[server.status] ?? statusConfig.unknown;
@@ -70,13 +72,13 @@ export function ServerIdentity() {
     <div className="shrink-0">
       <Link
         href="/dashboard"
-        className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 mb-3"
       >
         <ArrowLeft className="size-4" />
         All servers
       </Link>
-      <Card className="mt-3 gap-0 py-0">
-        <div className="p-4 sm:p-6">
+      <Card className="gap-0 py-0 shadow-sm">
+        <div className="p-4 sm:p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
               <ServerAvatar name={server.name} className="size-12 rounded-xl text-base" />
@@ -97,7 +99,7 @@ export function ServerIdentity() {
                 )}
               </div>
             </div>
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="flex gap-2">
                 {actions.map(({ action, label, icon: Icon }) => (
                   <Button
@@ -119,7 +121,7 @@ export function ServerIdentity() {
               )}
             </div>
           </div>
-          <dl className="mt-5 grid gap-x-6 gap-y-4 border-t pt-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <dl className="mt-4 grid gap-x-6 gap-y-3 border-t pt-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <Fact icon={Plug} label="Address">
               {server.address || "0.0.0.0"}:{server.port}
             </Fact>

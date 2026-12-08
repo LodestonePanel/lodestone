@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "lodestone:server-sidebar-collapsed";
 
-/** The collapsible section rail for a server, matching granite's sidebar. */
+/** The collapsible section rail for a server, redesigned for Lodestone theme. */
 export function ServerSidebar({ server }: { server: Server }) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -37,31 +37,22 @@ export function ServerSidebar({ server }: { server: Server }) {
   }
 
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
-  const service = server.software || "docker";
 
   return (
     <TooltipProvider>
       <aside
         className={cn(
           "hidden shrink-0 flex-col border-r bg-muted/20 transition-[width] duration-200 md:flex motion-reduce:transition-none",
-          collapsed ? "w-14" : "w-52",
+          collapsed ? "w-14" : "w-56",
         )}
       >
         <div
           className={cn(
             "flex h-12 shrink-0 items-center border-b",
-            collapsed ? "justify-center" : "gap-2 px-2.5",
+            collapsed ? "justify-center" : "gap-3 px-3",
           )}
         >
-          {!collapsed && (
-            <>
-              <ServerAvatar name={server.name} className="size-9 rounded-lg text-xs" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium leading-tight">{server.name}</p>
-                <p className="text-[10px] text-muted-foreground capitalize">{service} service</p>
-              </div>
-            </>
-          )}
+          {!collapsed && <ServerAvatar name={server.name} className="size-10 rounded-xl text-sm" />}
           <Tooltip>
             <TooltipTrigger
               render={

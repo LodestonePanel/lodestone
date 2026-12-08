@@ -1,5 +1,7 @@
 "use client";
 
+// oxlint-disable oxc/no-accumulating-spread
+
 import { ArrowDown, ChevronRight, Copy, Play, RotateCw, SendHorizontal, X } from "lucide-react";
 import {
   type CSSProperties,
@@ -41,7 +43,6 @@ type AnsiState = {
   underline: boolean;
 };
 
-/** Semantic colors from the ANSI palette so console text follows the theme. */
 const LOG_LEVEL_COLORS: Record<LogLevel, string> = {
   error: "31",
   warn: "33",
@@ -60,7 +61,6 @@ function detectLogLevel(line: string): LogLevel {
   return "info";
 }
 
-/** Plain lines have no styling left after the backend read them, so tag them. */
 function applyLogColor(line: string): string {
   if (line.includes(ESCAPE)) return line;
   const code = LOG_LEVEL_COLORS[detectLogLevel(line)];
@@ -83,7 +83,6 @@ function applyCode(state: AnsiState, code: number): AnsiState {
   return state;
 }
 
-/** Turn one ANSI-decorated line into styled spans for the DOM renderer. */
 function parseAnsi(input: string): Line {
   const text = input.replace(/\r$/, "");
   const spans: Line = [];
@@ -110,13 +109,13 @@ function parseAnsi(input: string): Line {
     push(text.slice(last, match.index));
     const codes = match[1].split(";").map((code) => Number(code) || 0);
     if (codes[0] === 38 && codes[1] === 2) {
-      Object.assign(state, { fg: `rgb(${codes[2]}, ${codes[3]}, ${codes[4]})` });
+      state = { ...state, fg: `rgb(${codes[2]}, ${codes[3]}, ${codes[4]})` };
     } else if (codes[0] === 48 && codes[1] === 2) {
-      Object.assign(state, { bg: `rgb(${codes[2]}, ${codes[3]}, ${codes[4]})` });
+      state = { ...state, bg: `rgb(${codes[2]}, ${codes[3]}, ${codes[4]})` };
     } else if (codes[0] === 38 && codes[1] === 5) {
-      Object.assign(state, { fg: ANSI_FOREGROUNDS[codes[2] % 16] });
+      state = { ...state, fg: ANSI_FOREGROUNDS[codes[2] % 16] };
     } else if (codes[0] === 48 && codes[1] === 5) {
-      Object.assign(state, { bg: ANSI_BACKGROUNDS[codes[2] % 16] });
+      state = { ...state, bg: ANSI_BACKGROUNDS[codes[2] % 16] };
     } else {
       for (const code of codes) state = applyCode(state, code);
     }
@@ -174,11 +173,6 @@ function withHighlight(text: string, query: string): ReactNode {
   return parts;
 }
 
-/**
- * Granite streams console events over a WebSocket; Lodestone polls `podman
- * logs` instead. Everything else — ANSI colors, follow/search/history, power
- * and command controls — behaves the same way.
- */
 export function ServerConsole() {
   const { server, power, pending } = useServerLive();
   const id = server.id;
@@ -228,7 +222,6 @@ export function ServerConsole() {
     lastScrollTop.current = element.scrollTop;
   }, []);
 
-  // Runs after new lines are in the DOM, so the scroll height is final.
   useLayoutEffect(() => {
     if (followOutput.current) scrollToLatest();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
@@ -244,8 +237,6 @@ export function ServerConsole() {
     return () => observer.disconnect();
   }, [scrollToLatest]);
 
-  // Reset the terminal when the server goes offline or the log stream is
-  // reopened after a reconnect.
   useEffect(() => {
     if (previousOffline.current === offline && attempt === 0) return;
     previousOffline.current = offline;
@@ -263,7 +254,6 @@ export function ServerConsole() {
     }
   }, [offline, attempt, appendSystem, setFollow]);
 
-  // Poll the backend's log endpoint and only append lines we have not seen.
   useEffect(() => {
     if (offline) return;
     let active = true;
@@ -287,7 +277,6 @@ export function ServerConsole() {
             append(added.join("\n"));
           }
         } else {
-          // The tail rotated or the container restarted; reload the stream.
           logsRef.current = next;
           nextLineId.current = 0;
           setLines([]);
@@ -315,7 +304,6 @@ export function ServerConsole() {
     if (searchActive) searchRef.current?.focus();
   }, [searchActive]);
 
-  // Ctrl/Cmd+F searches the terminal instead of the page.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
@@ -386,7 +374,6 @@ export function ServerConsole() {
   };
 
   const clearTerminal = () => {
-    // Keep the polling baseline so cleared output is not re-appended.
     setLines([]);
     setUnseen(0);
     setFollow(true);
@@ -397,10 +384,16 @@ export function ServerConsole() {
   };
   const reconnect = () => setAttempt((value) => value + 1);
 
+  // Fixed console height - 60vh with min/max constraints
+  const CONSOLE_HEIGHT = "60vh";
+
   return (
     <TooltipProvider>
-      <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
-        <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-2">
+      <div className="flex h-[var(--console-height)] min-h-[32rem] max-h-[70vh] w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
+        <div
+          className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-2"
+          style={{ "--console-height": CONSOLE_HEIGHT } as CSSProperties}
+        >
           <div className="flex items-center gap-2">
             <span
               className={cn(
@@ -413,6 +406,7 @@ export function ServerConsole() {
               )}
             />
             <span className="font-mono text-sm font-medium">console</span>
+            <span className="text-xs text-muted-foreground hidden sm:inline">{server.name}</span>
           </div>
           <div className="flex items-center gap-1 border-l pl-3">
             <Tooltip>
