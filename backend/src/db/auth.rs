@@ -48,8 +48,10 @@ impl AuthStore {
 
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
 
-        // Clean expired sessions
-        sqlx::query("DELETE FROM sessions WHERE expires_at < datetime('now')")
+        // Clean expired sessions. Compare against the same RFC 3339 format we
+        // store, not SQLite's `datetime('now')`, which uses a space separator.
+        sqlx::query("DELETE FROM sessions WHERE expires_at < ?")
+            .bind(now_iso())
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
@@ -131,7 +133,8 @@ impl AuthStore {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
 
         // Clean expired sessions
-        sqlx::query("DELETE FROM sessions WHERE expires_at < datetime('now')")
+        sqlx::query("DELETE FROM sessions WHERE expires_at < ?")
+            .bind(now_iso())
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
@@ -190,10 +193,11 @@ impl AuthStore {
             SELECT u.id, u.username, u.role, u.created_at
             FROM users u
             JOIN sessions s ON s.username = u.username
-            WHERE s.token = ? AND s.expires_at > datetime('now')
+            WHERE s.token = ? AND s.expires_at > ?
             "#,
         )
         .bind(token)
+        .bind(now_iso())
         .fetch_optional(&self.pool)
         .await
         .ok()??;

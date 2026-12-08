@@ -7,7 +7,6 @@ import { Loader2, LogOut, Shield, User as UserIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { clearToken, getToken, setToken } from "@/lib/auth";
 import { getMe, login as apiLogin, logout as apiLogout, register as apiRegister } from "@/lib/api";
 import type { User } from "@/lib/types";
 
@@ -36,16 +35,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    if (!getToken()) {
-      setLoading(false);
-      return;
-    }
+    // The backend owns the session in an HttpOnly cookie; ask it who is signed
+    // in on mount, whether this is a fresh load or a backend restart.
     getMe()
       .then((current) => {
         if (active) setUser(current);
       })
       .catch(() => {
-        clearToken();
         if (active) setUser(null);
       })
       .finally(() => {
@@ -67,7 +63,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (username: string, password: string) => {
       const result = await apiLogin(username, password);
-      setToken(result.token);
       setUser(result.user);
       router.replace("/dashboard");
     },
@@ -77,7 +72,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (username: string, password: string) => {
       const result = await apiRegister(username, password);
-      setToken(result.token);
       setUser(result.user);
       router.replace("/dashboard");
     },
@@ -88,9 +82,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await apiLogout();
     } catch {
-      // A stale token is already useless; clear it locally either way.
+      // The backend clears its cookie on logout; treat a failed call as signed
+      // out locally as well.
     }
-    clearToken();
     setUser(null);
     router.replace("/login");
   }, [router]);

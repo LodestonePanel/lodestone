@@ -16,7 +16,7 @@ use identity::Identity;
 use axum::{
     Extension, Json, Router,
     extract::{Path, Request, State},
-    http::{HeaderMap, Method, StatusCode},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -26,17 +26,20 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     env, fs,
+    io::Write as _,
     path::PathBuf,
-    process::Command,
+    process::{Command, Stdio},
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 
 const CONTAINER_PREFIX: &str = "lodestone-";
 const DEFAULT_IMAGE: &str = "docker.io/itzg/minecraft-server:latest";
 const DEFAULT_CONTAINER_PORT: u16 = 25_565;
 const MAX_LIMIT_MIB: u32 = 1_048_576;
+const SESSION_COOKIE: &str = "lodestone_session";
+const SESSION_MAX_AGE: u64 = 7 * 24 * 60 * 60;
 
 #[derive(Clone)]
 struct AppState {
@@ -438,10 +441,68 @@ fn forbidden(message: impl Into<String>) -> ApiError {
 
 fn bearer_token(headers: &HeaderMap) -> &str {
     headers
-        .get(axum::http::header::AUTHORIZATION)
+        .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or_default()
+}
+
+/// Panel sessions travel in an HttpOnly cookie; bearer tokens remain accepted
+/// for API clients and for the daemon identity.
+fn cookie_token(headers: &HeaderMap) -> &str {
+    headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|cookies| {
+            cookies.split(';').find_map(|entry| {
+                let (name, value) = entry.trim().split_once('=')?;
+                (name == SESSION_COOKIE).then_some(value)
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn secure_cookie(headers: &HeaderMap) -> bool {
+    if env::var("LODESTONE_COOKIE_SECURE")
+        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+    {
+        return true;
+    }
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("https"))
+}
+
+fn session_cookie(token: &str, headers: &HeaderMap) -> HeaderValue {
+    let secure = if secure_cookie(headers) {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_MAX_AGE}{secure}"
+    ))
+    .unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn cleared_session_cookie(headers: &HeaderMap) -> HeaderValue {
+    let secure = if secure_cookie(headers) {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}"
+    ))
+    .unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn auth_response(status: StatusCode, user: PublicUser, cookie: HeaderValue) -> Response {
+    let mut response = (status, Json(AuthResponse { user })).into_response();
+    response.headers_mut().insert(header::SET_COOKIE, cookie);
+    response
 }
 
 fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
@@ -479,42 +540,66 @@ struct CredentialsPayload {
     password: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct CommandPayload {
+    command: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AuthResponse {
-    token: String,
     user: PublicUser,
 }
 
 async fn register(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<CredentialsPayload>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let (user, token) = state
         .db
         .auth()
         .register(&payload.username, &payload.password)
         .await
         .map_err(bad_request)?;
-    Ok(Json(AuthResponse { token, user }))
+    Ok(auth_response(
+        StatusCode::CREATED,
+        user,
+        session_cookie(&token, &headers),
+    ))
 }
 
 async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<CredentialsPayload>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let (user, token) = state
         .db
         .auth()
         .login(&payload.username, &payload.password)
         .await
         .map_err(bad_request)?;
-    Ok(Json(AuthResponse { token, user }))
+    Ok(auth_response(
+        StatusCode::OK,
+        user,
+        session_cookie(&token, &headers),
+    ))
 }
 
-async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
-    state.db.auth().logout(bearer_token(&headers)).await;
-    StatusCode::NO_CONTENT
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let token = cookie_token(&headers);
+    let token = if token.is_empty() {
+        bearer_token(&headers)
+    } else {
+        token
+    };
+    state.db.auth().logout(token).await;
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, cleared_session_cookie(&headers));
+    response
 }
 
 async fn me(Extension(user): Extension<PublicUser>) -> Json<PublicUser> {
@@ -543,11 +628,16 @@ async fn require_auth(
         return Ok(next.run(request).await);
     }
 
-    let token = bearer_token(request.headers()).to_string();
+    let cookie = cookie_token(request.headers());
+    let token = if cookie.is_empty() {
+        bearer_token(request.headers())
+    } else {
+        cookie
+    };
     let user = state
         .db
         .auth()
-        .authenticate(&token)
+        .authenticate(token)
         .await
         .ok_or_else(|| unauthorized("Authentication required."))?;
     let method = request.method().clone();
@@ -855,6 +945,72 @@ async fn server_logs(
     Ok(Json(ServerLogs { lines }))
 }
 
+/// Send a line to a container's console by writing to PID 1's stdin.
+///
+/// Servers are created with `-i`, so stdin stays open; a shell running inside
+/// the container can forward our input to `/proc/1/fd/0`. This avoids a
+/// long-lived attach process and keeps commands stateless.
+async fn server_command(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<CommandPayload>,
+) -> Result<StatusCode, ApiError> {
+    let command = payload.command.trim().replace(['\r', '\n'], " ");
+    if command.is_empty() || command.len() > 256 {
+        return Err(bad_request("Commands must be 1–256 characters."));
+    }
+
+    let server = state
+        .db
+        .servers()
+        .get(&id)
+        .await
+        .ok_or_else(|| not_found("No such server."))?;
+    let node = state
+        .db
+        .nodes()
+        .get(&server.node_id)
+        .await
+        .ok_or_else(|| bad_request("Unknown node."))?;
+    if !node::is_local_node(&node.url, state.local_port) {
+        return Err(bad_request(
+            "Remote console support is not implemented yet.",
+        ));
+    }
+
+    let status = container_status(&id);
+    if status != "running" && status != "starting" && status != "restarting" {
+        return Err(bad_request(
+            "The server must be running to use the console.",
+        ));
+    }
+
+    let container = container_name(&id);
+    if podman(&["exec", &container, "sh", "-c", "test -p /proc/1/fd/0"]).is_err() {
+        return Err(bad_request(
+            "This server was created without an interactive console. Recreate it to send commands.",
+        ));
+    }
+
+    let mut child = Command::new("podman")
+        .args(["exec", "-i", &container, "sh", "-c", "cat > /proc/1/fd/0"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| internal(error.to_string()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        writeln!(stdin, "{command}").map_err(|error| internal(error.to_string()))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| internal(error.to_string()))?;
+    if !output.status.success() {
+        return Err(bad_request("Could not send the command to the server."));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn create_server(
     State(state): State<AppState>,
     Json(payload): Json<CreateServerPayload>,
@@ -937,9 +1093,11 @@ async fn create_server(
         format!("{}:{}:{}", address, payload.allocation.port, container_port)
     };
 
+    // Keep stdin open so console commands can be written to the server.
     let mut args: Vec<String> = vec![
         "run".into(),
         "-d".into(),
+        "-i".into(),
         "--name".into(),
         container,
         "-p".into(),
@@ -1207,6 +1365,24 @@ fn podman(args: &[&str]) -> Result<String, String> {
 
 // --- Setup -----------------------------------------------------------------
 
+/// Cookie-based sessions require explicit origins (wildcards are not allowed
+/// when credentials are enabled).
+fn cors_origins() -> Vec<HeaderValue> {
+    let configured = env::var("LODESTONE_CORS_ORIGIN")
+        .unwrap_or_else(|_| "http://localhost:3000,http://127.0.0.1:3000".to_string());
+    let origins: Vec<HeaderValue> = configured
+        .split(',')
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty())
+        .filter_map(|origin| HeaderValue::from_str(origin).ok())
+        .collect();
+    if origins.is_empty() {
+        vec![HeaderValue::from_static("http://localhost:3000")]
+    } else {
+        origins
+    }
+}
+
 fn state_dir(dev: bool) -> PathBuf {
     if let Ok(directory) = env::var("LODESTONE_STATE_DIR") {
         return PathBuf::from(directory);
@@ -1292,6 +1468,7 @@ async fn main() {
         .route("/api/servers/{id}", get(get_server))
         .route("/api/servers/{id}/stats", get(server_stats))
         .route("/api/servers/{id}/logs", get(server_logs))
+        .route("/api/servers/{id}/command", post(server_command))
         .route(
             "/api/servers/{id}/{action}",
             axum::routing::post(server_action),
@@ -1299,9 +1476,18 @@ async fn main() {
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .layer(
             CorsLayer::new()
-                .allow_origin(Any)
-                .allow_methods(Any)
-                .allow_headers(Any),
+                .allow_origin(cors_origins())
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::DELETE,
+                    Method::OPTIONS,
+                    Method::HEAD,
+                ])
+                // Credentialed requests cannot use a wildcard header list.
+                .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::ACCEPT])
+                .allow_credentials(true),
         )
         .with_state(state);
 

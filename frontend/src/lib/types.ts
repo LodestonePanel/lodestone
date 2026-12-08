@@ -6,8 +6,8 @@ export interface User {
   createdAt: number;
 }
 
+/** The session is an HttpOnly cookie; only the public user is returned. */
 export interface AuthResponse {
-  token: string;
   user: User;
 }
 

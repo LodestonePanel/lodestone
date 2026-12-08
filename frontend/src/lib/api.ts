@@ -1,4 +1,3 @@
-import { getToken } from "@/lib/auth";
 import type {
   AuthResponse,
   CreateServerInput,
@@ -15,12 +14,13 @@ import type {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getToken();
+  // Sessions live in an HttpOnly cookie set by the backend. The browser sends
+  // it automatically; include credentials so cross-origin dev requests work.
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
   });
@@ -57,6 +57,16 @@ export const getServerStats = (id: string) =>
   request<ServerStats>(`/api/servers/${encodeURIComponent(id)}/stats`);
 export const getServerLogs = (id: string) =>
   request<ServerLogs>(`/api/servers/${encodeURIComponent(id)}/logs`);
+export const sendServerCommand = (id: string, command: string) =>
+  request<void>(`/api/servers/${encodeURIComponent(id)}/command`, {
+    method: "POST",
+    body: JSON.stringify({ command }),
+  });
+
+export const serverAction = (id: string, action: "start" | "stop" | "restart") =>
+  request<Server>(`/api/servers/${encodeURIComponent(id)}/${action}`, {
+    method: "POST",
+  });
 
 export const createService = (key: string, source: string) =>
   request<Service>("/api/services", {
