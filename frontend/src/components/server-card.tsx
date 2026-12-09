@@ -59,22 +59,20 @@ export function ServerCard({ server }: { server: Server }) {
   return (
     <Link
       href={`/dashboard/servers/${server.id}`}
-      className="group flex items-center gap-3 px-4 py-4 outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:gap-4 sm:px-5"
+      className="group flex items-center gap-4 py-4 outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <span
-        aria-hidden
-        className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted font-mono text-sm font-semibold text-muted-foreground ring-1 ring-foreground/5"
-      >
+      <span aria-hidden className="w-6 shrink-0 font-mono text-sm text-muted-foreground">
         {server.name.charAt(0).toUpperCase()}
       </span>
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="truncate font-medium leading-tight">{server.name}</h2>
+          <span className="truncate text-sm font-medium">{server.name}</span>
           <Badge variant={status.badgeVariant} className="gap-1.5 font-mono text-[11px]">
             <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
             {status.label}
           </Badge>
+          <span className="font-mono text-[11px] text-muted-foreground">{server.id}</span>
         </div>
         <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
@@ -83,7 +81,7 @@ export function ServerCard({ server }: { server: Server }) {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Plug className="size-3.5" />
-            {server.port}
+            {server.address || "0.0.0.0"}:{server.port}
           </span>
         </p>
       </div>

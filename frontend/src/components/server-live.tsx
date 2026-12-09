@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { getServer, serverAction } from "@/lib/api";
+import { notifyError } from "@/lib/toast";
 import type { Server } from "@/lib/types";
 
 export type PowerAction = "start" | "stop" | "restart";
@@ -10,7 +11,6 @@ export type PowerAction = "start" | "stop" | "restart";
 interface ServerLiveValue {
   server: Server;
   pending: PowerAction | null;
-  error: string | null;
   power: (action: PowerAction) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -39,7 +39,6 @@ export function ServerLiveProvider({
 }) {
   const [server, setServer] = useState(initialServer);
   const [pending, setPending] = useState<PowerAction | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -57,12 +56,12 @@ export function ServerLiveProvider({
   const power = useCallback(
     async (action: PowerAction) => {
       setPending(action);
-      setError(null);
       try {
         setServer(await serverAction(initialServer.id, action));
       } catch (cause) {
-        setError(
+        notifyError(
           cause instanceof Error ? cause.message : `The server could not be ${done[action]}.`,
+          "Power action failed",
         );
         await refresh();
       } finally {
@@ -73,8 +72,8 @@ export function ServerLiveProvider({
   );
 
   const value = useMemo(
-    () => ({ server, pending, error, power, refresh }),
-    [server, pending, error, power, refresh],
+    () => ({ server, pending, power, refresh }),
+    [server, pending, power, refresh],
   );
 
   return <ServerLiveContext value={value}>{children}</ServerLiveContext>;

@@ -54,8 +54,8 @@
 }
 
 :root {
-  --app-font-sans: "Geist Variable", sans-serif;
-  --app-font-mono: "Geist Mono Variable", monospace;
+  --app-font-sans: "Inter Variable", sans-serif;
+  --app-font-mono: "JetBrains Mono Variable", monospace;
   --app-font-heading: var(--app-font-sans);
   --app-font-pixel: "Geist Pixel", monospace;
 

@@ -3,11 +3,18 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Loader2, Server as ServerIcon, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, Server as ServerIcon, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -22,10 +29,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { createServer, getNodes, getServices, testNodeConnection } from "@/lib/api";
 import { connectionLabels, connectionVariant } from "@/lib/node-status";
+import { notifyError } from "@/lib/toast";
 import type { Node, NodeConnection, Service } from "@/lib/types";
 
 type Tab = "general" | "service" | "resources";
-type FormErrors = Partial<Record<string, string>>;
 
 interface FormState {
   name: string;
@@ -70,14 +77,12 @@ const initialForm: FormState = {
 function FormField({
   label,
   htmlFor,
-  error,
   helper,
   required,
   children,
 }: {
   label: string;
   htmlFor: string;
-  error?: string;
   helper?: string;
   required?: boolean;
   children: React.ReactNode;
@@ -93,13 +98,7 @@ function FormField({
         )}
       </Label>
       {children}
-      {error ? (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      ) : (
-        helper && <p className="text-xs text-muted-foreground">{helper}</p>
-      )}
+      {helper && <p className="text-xs text-muted-foreground">{helper}</p>}
     </div>
   );
 }
@@ -111,7 +110,6 @@ function LimitFields({
   value,
   unit,
   helper,
-  error,
   onModeChange,
   onValueChange,
 }: {
@@ -121,7 +119,6 @@ function LimitFields({
   value: string;
   unit: string;
   helper: string;
-  error?: string;
   onModeChange: (mode: "unlimited" | "limited") => void;
   onValueChange: (value: string) => void;
 }) {
@@ -150,13 +147,7 @@ function LimitFields({
           </FormField>
         )}
       </div>
-      {error ? (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">{helper}</p>
-      )}
+      <p className="text-xs text-muted-foreground">{helper}</p>
     </div>
   );
 }
@@ -171,8 +162,6 @@ export function CreateServerForm() {
   const [testing, setTesting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
-  const [errors, setErrors] = useState<FormErrors>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -196,7 +185,10 @@ export function CreateServerForm() {
       })
       .catch((cause: unknown) => {
         if (active)
-          setSubmitError(cause instanceof Error ? cause.message : "Could not load panel data.");
+          notifyError(
+            cause instanceof Error ? cause.message : "Could not load panel data.",
+            "Could not load panel data",
+          );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -239,12 +231,6 @@ export function CreateServerForm() {
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
-    setErrors((current) => {
-      if (!current[key as string]) return current;
-      const next = { ...current };
-      delete next[key as string];
-      return next;
-    });
   }
 
   function selectService(key: string) {
@@ -255,16 +241,10 @@ export function CreateServerForm() {
       imageName: image?.name ?? "",
       image: image?.image ?? "",
     }));
-    setErrors((current) => {
-      const next = { ...current };
-      delete next.serviceKey;
-      delete next.image;
-      return next;
-    });
   }
 
   function validate(): boolean {
-    const next: FormErrors = {};
+    const next: Record<string, string> = {};
     const name = form.name.trim();
     if (!name) next.name = "Server name is required.";
     else if (name.length > 100) next.name = "Server name must be 100 characters or fewer.";
@@ -299,9 +279,9 @@ export function CreateServerForm() {
     if (form.swap === "limited" && !Number.isInteger(Number(form.swapMib))) {
       next.swap = "Enter a swap limit in MiB.";
     }
-    setErrors(next);
     const first = Object.keys(next)[0];
     if (first) {
+      notifyError(Object.values(next).join(" "), "Check the form");
       if (["name", "nodeId", "address", "port"].includes(first)) setTab("general");
       else if (["serviceKey", "image"].includes(first)) setTab("service");
       else setTab("resources");
@@ -311,7 +291,6 @@ export function CreateServerForm() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitError(null);
     if (!validate()) return;
     setPending(true);
     try {
@@ -340,7 +319,10 @@ export function CreateServerForm() {
       router.push("/dashboard");
       router.refresh();
     } catch (cause) {
-      setSubmitError(cause instanceof Error ? cause.message : "Could not create the server.");
+      notifyError(
+        cause instanceof Error ? cause.message : "Could not create the server.",
+        "Could not create server",
+      );
     } finally {
       setPending(false);
     }
@@ -349,44 +331,56 @@ export function CreateServerForm() {
   return (
     <form
       onSubmit={(event) => void handleSubmit(event)}
-      className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-12"
+      className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="ghost" nativeButton={false} render={<Link href="/dashboard" />}>
-          <ArrowLeft data-icon="inline-start" />
-          Dashboard
-        </Button>
-      </div>
+      <Breadcrumb className="mb-7">
+        <BreadcrumbList className="gap-1.5 text-[13px] sm:gap-2">
+          <BreadcrumbItem>
+            <BreadcrumbLink render={<Link href="/dashboard" />}>Dashboard</BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>New server</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
 
-      <header className="mt-8">
-        <h1 className="font-pixel text-4xl leading-none tracking-tight sm:text-5xl">New server</h1>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Choose a node, a service, and the limits for your Minecraft server.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-6">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-medium tracking-[-0.03em] sm:text-[28px]">New server</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Choose a node, a service, and the limits for your Minecraft server.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          nativeButton={false}
+          render={<Link href="/dashboard" />}
+        >
+          Cancel
+        </Button>
       </header>
 
-      {submitError && (
-        <p
-          className="mt-6 rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          role="alert"
-        >
-          {submitError}
-        </p>
-      )}
-
-      <Card className="mt-8 gap-0 py-0">
+      <div className="mt-6 overflow-hidden rounded-lg border">
         <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
           <div className="border-b border-border/70 p-4 sm:p-6">
-            <TabsList>
-              <TabsTrigger value="general">General</TabsTrigger>
-              <TabsTrigger value="service">Service &amp; Installation</TabsTrigger>
-              <TabsTrigger value="resources">Resource Limits &amp; Docker</TabsTrigger>
+            <TabsList variant="line" className="h-auto justify-start gap-6 border-b p-0">
+              <TabsTrigger value="general" className="px-0 pb-3">
+                General
+              </TabsTrigger>
+              <TabsTrigger value="service" className="px-0 pb-3">
+                Service &amp; Installation
+              </TabsTrigger>
+              <TabsTrigger value="resources" className="px-0 pb-3">
+                Resource Limits &amp; Docker
+              </TabsTrigger>
             </TabsList>
           </div>
 
           <TabsContent value="general" className="p-4 sm:p-6">
             <div className="grid gap-5">
-              <FormField label="Server name" htmlFor="server-name" error={errors.name} required>
+              <FormField label="Server name" htmlFor="server-name" required>
                 <Input
                   id="server-name"
                   value={form.name}
@@ -406,7 +400,7 @@ export function CreateServerForm() {
                 />
               </FormField>
 
-              <FormField label="Node" htmlFor="server-node" error={errors.nodeId} required>
+              <FormField label="Node" htmlFor="server-node" required>
                 <Select
                   value={form.nodeId}
                   onValueChange={(value) => update("nodeId", value ?? "")}
@@ -425,7 +419,7 @@ export function CreateServerForm() {
               </FormField>
 
               {selectedNode && (
-                <Card className="gap-2 p-4">
+                <div className="gap-2 rounded-lg border p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <ServerIcon className="size-4 text-muted-foreground" />
                     <span className="font-medium">{selectedNode.name}</span>
@@ -466,16 +460,11 @@ export function CreateServerForm() {
                       </p>
                     </div>
                   )}
-                </Card>
+                </div>
               )}
 
               <div className="grid gap-5 sm:grid-cols-2">
-                <FormField
-                  label="Primary allocation (IPv4)"
-                  htmlFor="server-address"
-                  error={errors.address}
-                  required
-                >
+                <FormField label="Primary allocation (IPv4)" htmlFor="server-address" required>
                   <Input
                     id="server-address"
                     value={form.address}
@@ -484,12 +473,7 @@ export function CreateServerForm() {
                     inputMode="numeric"
                   />
                 </FormField>
-                <FormField
-                  label="Primary allocation (port)"
-                  htmlFor="server-port"
-                  error={errors.port}
-                  required
-                >
+                <FormField label="Primary allocation (port)" htmlFor="server-port" required>
                   <Input
                     id="server-port"
                     value={form.port}
@@ -508,12 +492,7 @@ export function CreateServerForm() {
 
           <TabsContent value="service" className="p-4 sm:p-6">
             <div className="grid gap-5">
-              <FormField
-                label="Service (egg)"
-                htmlFor="server-service"
-                error={errors.serviceKey}
-                required
-              >
+              <FormField label="Service (egg)" htmlFor="server-service" required>
                 <Select
                   value={form.serviceKey}
                   onValueChange={(value) => selectService(value ?? "")}
@@ -537,12 +516,7 @@ export function CreateServerForm() {
                 </p>
               )}
 
-              <FormField
-                label="Docker image"
-                htmlFor="server-image-name"
-                error={errors.image}
-                required
-              >
+              <FormField label="Docker image" htmlFor="server-image-name" required>
                 <Select
                   value={form.imageName}
                   onValueChange={(value) => {
@@ -554,11 +528,6 @@ export function CreateServerForm() {
                       imageName: value ?? "",
                       image: image?.image ?? "",
                     }));
-                    setErrors((current) => {
-                      const next = { ...current };
-                      delete next.image;
-                      return next;
-                    });
                   }}
                 >
                   <SelectTrigger id="server-image-name" className="w-full justify-between">
@@ -595,7 +564,6 @@ export function CreateServerForm() {
                 value={form.cpuPercent}
                 unit="%"
                 helper="Percentage of one CPU core."
-                error={errors.cpu}
                 onModeChange={(mode) => update("cpu", mode)}
                 onValueChange={(value) => update("cpuPercent", value)}
               />
@@ -606,7 +574,6 @@ export function CreateServerForm() {
                 value={form.memoryMib}
                 unit="MiB"
                 helper="Container memory limit."
-                error={errors.memory}
                 onModeChange={(mode) => update("memory", mode)}
                 onValueChange={(value) => update("memoryMib", value)}
               />
@@ -617,7 +584,6 @@ export function CreateServerForm() {
                 value={form.diskMib}
                 unit="MiB"
                 helper="Container storage limit."
-                error={errors.disk}
                 onModeChange={(mode) => update("disk", mode)}
                 onValueChange={(value) => update("diskMib", value)}
               />
@@ -650,11 +616,6 @@ export function CreateServerForm() {
                     </FormField>
                   )}
                 </div>
-                {errors.swap && (
-                  <p className="text-xs text-destructive" role="alert">
-                    {errors.swap}
-                  </p>
-                )}
               </div>
 
               <div className="flex items-center justify-between gap-4 rounded-2xl border p-4">
@@ -700,7 +661,7 @@ export function CreateServerForm() {
             Create server
           </Button>
         </div>
-      </Card>
+      </div>
     </form>
   );
 }

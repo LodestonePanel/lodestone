@@ -33,6 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { createService, deleteService, getServices, updateService } from "@/lib/api";
+import { notifyError } from "@/lib/toast";
 import {
   draftToToml,
   INITIAL_DRAFT,
@@ -237,7 +238,6 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
   const [section, setSection] = useState<EditorTab>("general");
   const [draft, setDraft] = useState<ServiceDraft>(INITIAL_DRAFT);
   const [source, setSource] = useState(() => draftToToml(INITIAL_DRAFT, key));
-  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [services, setServices] = useState<Service[]>([]);
@@ -257,7 +257,6 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
       setDraft(tomlToDraft(nextSource));
       setView("visual");
       setSection("general");
-      setError(null);
     } else if (!isEdit) {
       setSource(draftToToml(INITIAL_DRAFT));
       setDraft(INITIAL_DRAFT);
@@ -272,13 +271,12 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
       try {
         setDraft(tomlToDraft(source));
       } catch {
-        setError("Invalid TOML — fix errors before switching to Visual editor.");
+        notifyError("Fix the TOML errors before switching to the visual editor.", "Invalid TOML");
         return;
       }
     } else {
       setSource(draftToToml(draft, key));
     }
-    setError(null);
     setView(next);
   }
 
@@ -289,10 +287,9 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
   }
 
   async function handleSave() {
-    setError(null);
     const missing = missingRequiredFields(draft);
     if (missing.length > 0) {
-      setError(`Required fields missing: ${missing.join(", ")}`);
+      notifyError(`Required fields missing: ${missing.join(", ")}`, "Could not save service");
       return;
     }
     const toml = view === "toml" ? source : draftToToml(draft, key);
@@ -307,7 +304,7 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
           .slice(0, 64)
           .replace(/^[-_]+/, "");
         if (!newKey) {
-          setError("Could not generate a valid key from the name.");
+          notifyError("Use a name with at least one letter or number.", "Invalid service name");
           return;
         }
         await createService(newKey, toml);
@@ -315,7 +312,10 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
       router.push("/admin");
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save the service.");
+      notifyError(
+        cause instanceof Error ? cause.message : "Could not save the service.",
+        "Could not save service",
+      );
     } finally {
       setPending(false);
     }
@@ -711,15 +711,6 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
           </div>
         </TabsContent>
       </Tabs>
-
-      {error && (
-        <p
-          className="mt-6 border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive"
-          role="alert"
-        >
-          {error}
-        </p>
-      )}
 
       <AlertDialog
         open={deleting}

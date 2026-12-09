@@ -6,55 +6,58 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { notifyError } from "@/lib/toast";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { login, register } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const isRegister = mode === "register";
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
     setPending(true);
     try {
       const submitAuth = isRegister ? register : login;
       await submitAuth(username, password);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not sign in.");
+      notifyError(
+        cause instanceof Error ? cause.message : "Could not sign in.",
+        isRegister ? "Could not create account" : "Could not sign in",
+      );
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <CardTitle className="font-pixel text-2xl tracking-tight">
+    <div className="flex min-h-screen flex-col">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b px-4 sm:px-6">
+        <Link
+          href="/"
+          className="font-pixel text-lg tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          Lodestone
+        </Link>
+        <span className="text-xs text-muted-foreground">Minecraft panel</span>
+      </header>
+
+      <main className="flex flex-1 items-center justify-center px-4 py-12">
+        <div className="w-full max-w-sm">
+          <h1 className="text-2xl font-medium tracking-[-0.03em]">
             {isRegister ? "Create account" : "Welcome back"}
-          </CardTitle>
-          <CardDescription>
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {isRegister
               ? "The first account created on this panel becomes the administrator."
               : "Sign in to manage your Minecraft servers."}
-          </CardDescription>
-        </CardHeader>
-        <form onSubmit={(event) => void submit(event)}>
-          <CardContent className="grid gap-4">
+          </p>
+
+          <form onSubmit={(event) => void submit(event)} className="mt-8 space-y-5">
             <div className="grid gap-1.5">
               <Label htmlFor="auth-username" className="flex items-center gap-1.5">
                 Username
@@ -109,32 +112,27 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                 </p>
               )}
             </div>
-            {error && (
-              <p className="text-xs text-destructive" role="alert">
-                {error}
-              </p>
-            )}
-          </CardContent>
-          <CardFooter className="mt-4 flex flex-col gap-3">
+
             <Button type="submit" className="w-full" disabled={pending}>
               {pending && <Loader2 className="animate-spin motion-reduce:animate-none" />}
               {isRegister ? "Create account" : "Sign in"}
             </Button>
-            <p className="text-center text-xs text-muted-foreground">
-              {isRegister ? "Already have an account? " : "No account yet? "}
-              <Button
-                variant="link"
-                size="sm"
-                className="px-0"
-                nativeButton={false}
-                render={<Link href={isRegister ? "/login" : "/register"} />}
-              >
-                {isRegister ? "Sign in" : "Register"}
-              </Button>
-            </p>
-          </CardFooter>
-        </form>
-      </Card>
+          </form>
+
+          <p className="mt-6 border-t pt-5 text-center text-sm text-muted-foreground">
+            {isRegister ? "Already have an account? " : "No account yet? "}
+            <Button
+              variant="link"
+              size="sm"
+              className="px-0"
+              nativeButton={false}
+              render={<Link href={isRegister ? "/login" : "/register"} />}
+            >
+              {isRegister ? "Sign in" : "Register"}
+            </Button>
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

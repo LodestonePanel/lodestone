@@ -52,7 +52,7 @@ const actions: { action: PowerAction; label: string; icon: LucideIcon }[] = [
 
 /** Identity and power controls - placed above the console. */
 export function ServerIdentity() {
-  const { server, pending, error, power } = useServerLive();
+  const { server, pending, power } = useServerLive();
   const status = statusConfig[server.status] ?? statusConfig.unknown;
   const software = server.software
     ? server.software.charAt(0).toUpperCase() + server.software.slice(1)
@@ -114,11 +114,6 @@ export function ServerIdentity() {
                   </Button>
                 ))}
               </div>
-              {error && (
-                <p className="text-xs text-destructive" role="alert">
-                  {error}
-                </p>
-              )}
             </div>
           </div>
           <dl className="mt-4 grid gap-x-6 gap-y-3 border-t pt-4 text-xs sm:grid-cols-2 lg:grid-cols-4">

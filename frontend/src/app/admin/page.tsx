@@ -18,25 +18,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { deleteService, getServices } from "@/lib/api";
+import { notifyError } from "@/lib/toast";
 import type { Service } from "@/lib/types";
-
-function ErrorLine({ children }: { children: React.ReactNode }) {
-  return (
-    <p
-      className="border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive"
-      role="alert"
-    >
-      {children}
-    </p>
-  );
-}
 
 export default function AdminPage() {
   const [services, setServices] = useState<Service[]>([]);
   const [offline, setOffline] = useState(false);
   const [deleting, setDeleting] = useState<Service | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -52,16 +41,23 @@ export default function AdminPage() {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (offline)
+      notifyError("Start the backend with cargo run to load services.", "Panel API offline");
+  }, [offline]);
+
   async function confirmDelete() {
     if (!deleting) return;
     setBusy(true);
-    setError(null);
     try {
       await deleteService(deleting.key);
       setDeleting(null);
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not delete the service.");
+      notifyError(
+        cause instanceof Error ? cause.message : "Could not delete the service.",
+        "Could not delete service",
+      );
     } finally {
       setBusy(false);
     }
@@ -80,9 +76,6 @@ export default function AdminPage() {
       }
     >
       <AdminNav current="services" />
-
-      {offline && <ErrorLine>Panel API is offline. Start the backend with cargo run.</ErrorLine>}
-      {error && <ErrorLine>{error}</ErrorLine>}
 
       {services.length > 0 ? (
         <ul className="divide-y divide-border">

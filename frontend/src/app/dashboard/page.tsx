@@ -2,20 +2,19 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Server as ServerIcon, SlidersHorizontal } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { ServerCard } from "@/components/server-card";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { getServers } from "@/lib/api";
+import { notifyError } from "@/lib/toast";
 import type { Server } from "@/lib/types";
 
 export default function Dashboard() {
@@ -36,66 +35,68 @@ export default function Dashboard() {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (offline)
+      notifyError("Start the backend with cargo run to load servers.", "Panel API offline");
+  }, [offline]);
+
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="ghost" nativeButton={false} render={<Link href="/admin" />}>
-          <SlidersHorizontal data-icon="inline-start" />
-          Admin
-        </Button>
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+      <Breadcrumb className="mb-7">
+        <BreadcrumbList className="gap-1.5 text-[13px] sm:gap-2">
+          <BreadcrumbItem>
+            <BreadcrumbPage>Dashboard</BreadcrumbPage>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>Servers</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-6">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-medium tracking-[-0.03em] sm:text-[28px]">Servers</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            {servers.length === 0
+              ? "No servers yet."
+              : `${servers.length} Minecraft ${servers.length === 1 ? "server" : "servers"}.`}
+          </p>
+        </div>
         <Button nativeButton={false} render={<Link href="/dashboard/servers/new" />}>
           <Plus data-icon="inline-start" />
           Create server
         </Button>
       </div>
 
-      <header className="mt-8">
-        <h1 className="font-pixel text-4xl leading-none tracking-tight sm:text-5xl">Servers</h1>
-        <p className="mt-3 text-sm text-muted-foreground">
-          {servers.length === 0
-            ? "No servers yet."
-            : `${servers.length} Minecraft ${servers.length === 1 ? "server" : "servers"}.`}
-        </p>
-        {offline && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Panel API is offline — start the backend with <code>cargo run</code>.
-          </p>
-        )}
-      </header>
-
-      {servers.length > 0 && (
-        <Card className="mt-8 gap-0 py-0">
-          <ul className="divide-y divide-border/70">
+      <div className="pt-6">
+        {servers.length > 0 ? (
+          <ul className="divide-y divide-border">
             {servers.map((server) => (
               <li key={server.id}>
                 <ServerCard server={server} />
               </li>
             ))}
           </ul>
-        </Card>
-      )}
-
-      {servers.length === 0 && (
-        <Empty className="mt-8">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ServerIcon />
-            </EmptyMedia>
-            <EmptyTitle>No servers yet</EmptyTitle>
-            <EmptyDescription>
-              Choose a service and create your first Minecraft server.
-            </EmptyDescription>
-          </EmptyHeader>
-          {!offline && (
-            <EmptyContent>
-              <Button nativeButton={false} render={<Link href="/dashboard/servers/new" />}>
+        ) : (
+          !offline && (
+            <div className="border-y py-16 text-center">
+              <p className="text-sm font-medium">No servers yet</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+                Choose a service and create your first Minecraft server.
+              </p>
+              <Button
+                className="mt-5"
+                nativeButton={false}
+                render={<Link href="/dashboard/servers/new" />}
+              >
                 <Plus data-icon="inline-start" />
                 Create server
               </Button>
-            </EmptyContent>
-          )}
-        </Empty>
-      )}
+            </div>
+          )
+        )}
+      </div>
     </div>
   );
 }

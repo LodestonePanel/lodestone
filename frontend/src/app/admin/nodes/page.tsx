@@ -29,6 +29,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createNode, deleteNode, getNodes, testNodeConnection, updateNode } from "@/lib/api";
 import { connectionLabels, connectionVariant } from "@/lib/node-status";
+import { notifyError } from "@/lib/toast";
 import type { Node, NodePayload } from "@/lib/types";
 
 interface NodeForm {
@@ -40,17 +41,6 @@ interface NodeForm {
 
 const emptyForm: NodeForm = { name: "", description: "", url: "", key: "" };
 
-function ErrorLine({ children }: { children: React.ReactNode }) {
-  return (
-    <p
-      className="border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive"
-      role="alert"
-    >
-      {children}
-    </p>
-  );
-}
-
 export default function NodesPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [offline, setOffline] = useState(false);
@@ -59,8 +49,6 @@ export default function NodesPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Node | null>(null);
   const [form, setForm] = useState<NodeForm>(emptyForm);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [pageError, setPageError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Node | null>(null);
 
   const refresh = useCallback(async () => {
@@ -77,10 +65,14 @@ export default function NodesPage() {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (offline)
+      notifyError("Start the backend with cargo run to load nodes.", "Panel API offline");
+  }, [offline]);
+
   function openAdd() {
     setEditing(null);
     setForm(emptyForm);
-    setFormError(null);
     setDialogOpen(true);
   }
 
@@ -93,26 +85,24 @@ export default function NodesPage() {
       // Keys are never returned by the API; leaving this blank keeps the key.
       key: "",
     });
-    setFormError(null);
     setDialogOpen(true);
   }
 
   async function saveNode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFormError(null);
     const name = form.name.trim();
     const url = form.url.trim();
     const key = form.key.trim();
     if (!name || name.length > 64) {
-      setFormError("Node name must be between 1 and 64 characters.");
+      notifyError("Node name must be between 1 and 64 characters.", "Invalid node name");
       return;
     }
     if (!/^https?:\/\/[^\s]+$/i.test(url)) {
-      setFormError("Daemon URL must be an http:// or https:// URL.");
+      notifyError("Daemon URL must be an http:// or https:// URL.", "Invalid daemon URL");
       return;
     }
     if ((!editing || key) && (key.length < 32 || key.length > 128)) {
-      setFormError("Daemon key must be between 32 and 128 characters.");
+      notifyError("Daemon key must be between 32 and 128 characters.", "Invalid daemon key");
       return;
     }
     const payload: NodePayload = {
@@ -127,14 +117,16 @@ export default function NodesPage() {
       setDialogOpen(false);
       await refresh();
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : "Could not save the node.");
+      notifyError(
+        cause instanceof Error ? cause.message : "Could not save the node.",
+        "Could not save node",
+      );
     } finally {
       setBusy(false);
     }
   }
 
   async function test(node: Node) {
-    setPageError(null);
     setTestingId(node.id);
     try {
       const result = await testNodeConnection(node.id);
@@ -142,7 +134,10 @@ export default function NodesPage() {
         current.map((entry) => (entry.id === node.id ? { ...entry, connection: result } : entry)),
       );
     } catch (cause) {
-      setPageError(cause instanceof Error ? cause.message : "Could not test the connection.");
+      notifyError(
+        cause instanceof Error ? cause.message : "Could not test the connection.",
+        "Connection test failed",
+      );
     } finally {
       setTestingId(null);
     }
@@ -151,13 +146,15 @@ export default function NodesPage() {
   async function confirmDelete() {
     if (!deleting) return;
     setBusy(true);
-    setPageError(null);
     try {
       await deleteNode(deleting.id);
       setDeleting(null);
       await refresh();
     } catch (cause) {
-      setPageError(cause instanceof Error ? cause.message : "Could not delete the node.");
+      notifyError(
+        cause instanceof Error ? cause.message : "Could not delete the node.",
+        "Could not delete node",
+      );
     } finally {
       setBusy(false);
     }
@@ -176,9 +173,6 @@ export default function NodesPage() {
       }
     >
       <AdminNav current="nodes" />
-
-      {offline && <ErrorLine>Panel API is offline. Start the backend with cargo run.</ErrorLine>}
-      {pageError && <ErrorLine>{pageError}</ErrorLine>}
 
       {nodes.length > 0 ? (
         <ul className="divide-y divide-border">
@@ -337,11 +331,6 @@ export default function NodesPage() {
                 autoComplete="off"
               />
             </div>
-            {formError && (
-              <p className="text-xs text-destructive" role="alert">
-                {formError}
-              </p>
-            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancel
