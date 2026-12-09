@@ -4,9 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import {
-  ArrowLeft,
   Check,
-  ChevronDown,
   FileText,
   GitBranch,
   Loader2,
@@ -16,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 
+import { AdminShell } from "@/components/admin-shell";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,14 +26,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { createService, getServices, getShells, updateService } from "@/lib/api";
+import { createService, deleteService, getServices, updateService } from "@/lib/api";
 import {
   draftToToml,
   INITIAL_DRAFT,
@@ -77,14 +75,12 @@ function SectionTitle({
   description?: string;
 }) {
   return (
-    <div className="flex items-start gap-3 mb-4">
-      <div className="size-9 shrink-0 flex items-center justify-center rounded-xl bg-muted text-muted-foreground">
-        {icon}
-      </div>
-      <div>
-        <h3 className="font-medium text-lg">{children}</h3>
-        {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
-      </div>
+    <div className="border-b pb-3">
+      <h2 className="flex items-center gap-2 text-base font-medium tracking-[-0.02em]">
+        <span className="text-muted-foreground">{icon}</span>
+        {children}
+      </h2>
+      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
     </div>
   );
 }
@@ -123,7 +119,7 @@ function NamedEntryList<T extends { name: string; [key: string]: string }>({
   valueLabel = "Value",
   valuePlaceholder = "",
   valueKey = "value",
-  required = false,
+  required: _required = false,
 }: {
   entries: T[];
   onChange: (entries: T[]) => void;
@@ -292,13 +288,6 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
     if (view === "visual") setSource(draftToToml(next, key));
   }
 
-  function updateNested<T>(field: keyof ServiceDraft, index: number, value: T) {
-    const current = draft[field] as T[];
-    const next = [...current];
-    next[index] = value;
-    update(field, next as ServiceDraft[keyof ServiceDraft]);
-  }
-
   async function handleSave() {
     setError(null);
     const missing = missingRequiredFields(draft);
@@ -336,9 +325,7 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
     if (!key) return;
     setDeleting(true);
     try {
-      await fetch(`/api/services/${encodeURIComponent(key)}`, {
-        method: "DELETE",
-      });
+      await deleteService(key);
       router.push("/admin");
       router.refresh();
     } catch {
@@ -349,12 +336,14 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
-        <Button variant="ghost" nativeButton={false} render={<a href="/admin" />}>
-          <ArrowLeft className="size-4 mr-1.5" />
-          Back to Services
-        </Button>
+    <AdminShell
+      crumbs={[
+        { label: "Services", href: "/admin" },
+        { label: isEdit ? draft.name || key || "Service" : "New service" },
+      ]}
+      title={isEdit ? "Edit service" : "New service"}
+      description="Define how a Minecraft server is installed and started. Changes are saved as TOML."
+      actions={
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
@@ -372,15 +361,15 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
             {isEdit ? "Save changes" : "Save service"}
           </Button>
         </div>
-      </div>
-
+      }
+    >
       <Tabs value={view} onValueChange={switchView}>
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="visual">
+        <TabsList variant="line" className="w-full justify-start gap-6 rounded-none border-b p-0">
+          <TabsTrigger value="visual" className="px-0 pb-3">
             <ServerIcon className="size-4 mr-1.5" />
             Visual editor
           </TabsTrigger>
-          <TabsTrigger value="toml">
+          <TabsTrigger value="toml" className="px-0 pb-3">
             <FileText className="size-4 mr-1.5" />
             TOML editor
           </TabsTrigger>
@@ -393,7 +382,10 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
             className="mt-6 flex flex-col gap-6 lg:flex-row! lg:gap-8"
           >
             <aside className="shrink-0">
-              <TabsList className="grid h-auto! w-full grid-cols-3 gap-1.5 p-1.5 lg:flex lg:w-56 lg:flex-col lg:items-stretch lg:gap-1 lg:p-2">
+              <TabsList
+                variant="line"
+                className="grid h-auto! w-full grid-cols-3 gap-1 border-b p-0 lg:flex lg:w-56 lg:flex-col lg:items-stretch lg:gap-0 lg:border-b-0 lg:border-r"
+              >
                 <TabsTrigger
                   value="general"
                   className="h-auto! min-w-0 px-2! py-2! text-[11px] sm:text-xs lg:justify-start lg:px-3! lg:text-sm"
@@ -420,7 +412,7 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
 
             <div className="min-w-0 flex-1">
               <TabsContent value="general" className="mt-0">
-                <Card className="p-6">
+                <div className="space-y-6">
                   <SectionTitle
                     icon={<ServerIcon className="size-5" />}
                     description="Basic service identification and Docker images"
@@ -551,11 +543,11 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
                       required
                     />
                   </FormField>
-                </Card>
+                </div>
               </TabsContent>
 
               <TabsContent value="process" className="mt-0">
-                <Card className="p-6">
+                <div className="space-y-6">
                   <SectionTitle
                     icon={<Terminal className="size-5" />}
                     description="How the daemon manages the server process"
@@ -635,11 +627,11 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
                       className="w-full font-mono text-sm"
                     />
                   </FormField>
-                </Card>
+                </div>
               </TabsContent>
 
               <TabsContent value="install" className="mt-0">
-                <Card className="p-6">
+                <div className="space-y-6">
                   <SectionTitle
                     icon={<GitBranch className="size-5" />}
                     description="Script run in a container to install the server software"
@@ -705,7 +697,7 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
                       onChange={(v) => update("installScript", v)}
                     />
                   </FormField>
-                </Card>
+                </div>
               </TabsContent>
             </div>
           </Tabs>
@@ -713,20 +705,20 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
 
         <TabsContent value="toml">
           <div className="mt-6">
-            <Card className="overflow-hidden">
+            <div className="overflow-hidden rounded-lg border">
               <TomlEditor value={source} onChange={setSource} />
-            </Card>
+            </div>
           </div>
         </TabsContent>
       </Tabs>
 
       {error && (
-        <div
-          className="mt-6 rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        <p
+          className="mt-6 border-l-2 border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive"
           role="alert"
         >
           {error}
-        </div>
+        </p>
       )}
 
       <AlertDialog
@@ -750,6 +742,6 @@ export function ServiceEditor({ initialService }: { initialService?: Service }) 
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </AdminShell>
   );
 }
