@@ -8,13 +8,14 @@ project:
   layer: "automation"
 
 tasks:
-  # Start the Next.js dev server and the Rust API together.
+  # Start the Next.js dev server, the Rust API, and Garage together.
   all:
-    command: "echo 'Frontend and backend dev servers started'"
-    description: "Start the frontend and backend dev servers"
+    command: "echo 'Frontend, backend and Garage dev servers started'"
+    description: "Start the frontend, backend and Garage dev servers"
     deps:
       - "frontend:dev"
       - "backend:run"
+      - "garage:run"
     inputs: []
     options:
       persistent: true

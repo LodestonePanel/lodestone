@@ -1,0 +1,26 @@
+project:
+  name: "garage"
+  description: "Local S3-compatible object store for Lodestone avatars"
+  language: "shell"
+  layer: "application"
+  source: "."
+
+tasks:
+  run:
+    command: "bash ./start.sh"
+    description: "Start Garage in a Podman container (foreground)"
+    options:
+      persistent: true
+      mutex: "garage-server"
+      cache: false
+      runInCI: false
+    inputs:
+      - "garage.toml"
+      - "start.sh"
+
+  stop:
+    command: "podman rm -f lodestone-garage"
+    description: "Stop the local Garage container"
+    options:
+      cache: false
+      runInCI: false

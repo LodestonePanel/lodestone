@@ -5,6 +5,7 @@ projects:
   root: "."
   frontend: "frontend"
   backend: "backend"
+  garage: "garage"
 
 # Configures the version control system (VCS). Also known as
 # source code management (SCM).

@@ -2,11 +2,13 @@
 
 A **Minecraft-only** server panel in two parts: a Next.js 16 frontend and a small
 Rust/Axum API that talks to **Podman**. Services are TOML files ("eggs") in the
-Pelican/Pterodactyl style; servers are Podman containers tracked in a JSON file.
+Pelican/Pterodactyl style; servers are Podman containers. Accounts, sessions,
+services, nodes, servers, and passkeys are persisted in a local **SQLite**
+database.
 
 > Status: **early prototype / demo**. It works end to end on a single machine,
-> but there is no database, no realtime layer, and a lot of the Pelican-style
-> data is stored without being applied. See
+> but there is no realtime layer and a lot of the Pelican-style data is stored
+> without being applied. See
 > [What still needs to be done](#what-still-needs-to-be-done) — there is much,
 > very much left.
 
@@ -20,6 +22,7 @@ Pelican/Pterodactyl style; servers are Podman containers tracked in a JSON file.
 - [Project layout](#project-layout)
 - [Features — what works today](#features--what-works-today)
   - [Accounts, login & access](#accounts-login--access)
+  - [Passkeys](#passkeys)
   - [Dashboard](#dashboard)
   - [Create server](#create-server)
   - [Server list cards](#server-list-cards)
@@ -39,8 +42,8 @@ Pelican/Pterodactyl style; servers are Podman containers tracked in a JSON file.
 These are deliberate constraints, not oversights:
 
 - Minecraft only. No example/sample servers, no generic app hosting.
-- No database (state lives in private JSON files), no websockets, no SFTP, no
-  plugins, no old Granite features. All panel access requires an account.
+- SQLite for all persistent state; no websockets, no SFTP, no plugins, no old
+  Granite features. All panel access requires an account.
 - Backend is **Podman-only** (no Docker daemon, no container runtime abstraction).
 - Dark mode is forced; there is no theme library or theme toggle.
 - The frontend is a client app: all data comes from the backend API, never from
@@ -88,9 +91,15 @@ Configuration:
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | frontend | `http://localhost:8080` | Backend base URL |
 | `LODESTONE_SERVICES_DIR` | backend | `./services` | Directory of service TOML files |
+| `LODESTONE_STATE_DIR` | backend | `data/dev` (dev), `/var/lib/lodestone` (prod) | SQLite DB + identity key location |
+| `LODESTONE_DEV` | backend | unset | Use dev paths and `localhost` as the passkey RP ID |
+| `LODESTONE_RP_ID` | backend | `localhost` (dev), `lodestone.local` (prod) | WebAuthn relying party ID |
+| `LODESTONE_RP_ORIGIN` | backend | `http://localhost:8080` (dev) | WebAuthn origin (must match the public URL) |
+| `LODESTONE_CORS_ORIGINS` | backend | `http://localhost:3000,http://127.0.0.1:3000` | Allowed frontend origins |
 
-Runtime state lives in `backend/data/servers.json` (gitignored). Server
-containers are named `lodestone-<id>`.
+Runtime state lives in a SQLite database (`lodestone.db`) in the state directory
+(gitignored). Server containers are named `lodestone-<id>`. See
+[`docs/passkeys.md`](docs/passkeys.md) for WebAuthn configuration details.
 
 ## Project layout
 
@@ -100,9 +109,11 @@ containers are named `lodestone-<id>`.
 | `frontend/src/app/dashboard/page.tsx` | Server list + **Create server** |
 | `frontend/src/app/admin/page.tsx` | Service list + **New service** |
 | `frontend/src/app/login/page.tsx`, `frontend/src/app/register/page.tsx` | Sign-in / registration pages |
-| `frontend/src/components/auth-provider.tsx` | Session guard, header and logout |
-| `frontend/src/components/auth-form.tsx` | Shared login/register form |
-| `frontend/src/lib/auth.ts` | Client-side token storage |
+| `frontend/src/app/settings/page.tsx` | Security settings (passkey management) |
+| `frontend/src/components/auth-provider.tsx` | Session guard, header, login methods and logout |
+| `frontend/src/components/auth-form.tsx` | Shared login/register form with passkey buttons |
+| `frontend/src/components/passkey-manager.tsx` | Add/list/delete passkeys |
+| `frontend/src/lib/webauthn.ts` | Browser WebAuthn base64url ⇄ ArrayBuffer helpers |
 | `frontend/src/app/admin/services/new/page.tsx` | Create service page |
 | `frontend/src/app/admin/services/[key]/page.tsx` | Edit service page |
 | `frontend/src/components/service-editor.tsx` | Shared create/edit editor |
@@ -115,11 +126,14 @@ containers are named `lodestone-<id>`.
 | `frontend/src/lib/toml.ts` | Draft ⇄ TOML conversion + required-field validation |
 | `frontend/src/lib/api.ts` | Typed API client |
 | `frontend/src/lib/node-status.ts` | Node connection state helpers |
-| `backend/src/main.rs` | Axum API, service parsing, all `podman` calls |
+| `backend/src/main.rs` | Axum API, WebAuthn handlers, service parsing, all `podman` calls |
+| `backend/src/db.rs` | SQLite connection, pool and schema migrations |
+| `backend/src/db/auth.rs` | Accounts, Argon2 password hashing, sessions |
+| `backend/src/db/passkey.rs` | Passkey credential storage |
+| `backend/src/db/{node,server,service}.rs` | Remaining SQLite stores |
 | `backend/src/identity.rs` | Daemon identity generation & persistence |
-| `backend/src/auth.rs` | Accounts, Argon2 password hashing, sessions |
-| `backend/src/nodes.rs` | Node store, authenticated panel↔daemon calls |
 | `backend/src/allocation.rs` | Primary allocation validation |
+| `docs/passkeys.md` | Passkey flows, platform guidance and configuration |
 | `backend/services/*.toml` | Stock services (paper, vanilla, velocity) |
 | `.moon/workspace.yml`, `moon.yml`, `frontend/moon.yml`, `backend/moon.yml` | moonrepo v2 config |
 | `.github/workflows/ci.yml` | Code Quality CI |
@@ -135,13 +149,31 @@ containers are named `lodestone-<id>`.
 - **The first account ever created is an admin**; later accounts are regular
   users. The header shows the username and an `admin` badge where applicable,
   plus a **Log out** button.
-- Passwords are stored as Argon2id PHC strings (never plain text) in a private
-  `auth.json` in the state directory, together with random 256-bit session
-  tokens. Tokens last 7 days, survive restarts, and are invalidated on logout.
+- Passwords are stored as Argon2id PHC strings (never plain text) in SQLite.
+  Sessions use a random 256-bit token in an **HttpOnly, SameSite=Lax cookie**
+  (`lodestone_session`, with `Secure` when HTTPS is detected). Tokens last 7
+  days, survive restarts, and are invalidated on logout. Bearer tokens remain
+  accepted for API clients and the daemon.
 - Admin-only actions: creating/updating/deleting services and nodes. Reading and
   server operations are available to every signed-in account.
 - The daemon API (`/api/daemon/*`) still authenticates with the daemon identity
   key, not a user session.
+
+### Passkeys
+
+- Optional passwordless sign-in using WebAuthn passkeys. Register and manage
+  them under **Settings → Security** (`/settings`).
+- Two sign-in flows: a username-less **Sign in with a passkey** button
+  (discoverable credentials, with browser autofill / conditional UI in the
+  username field) and a username-scoped **Use a passkey for this account** link
+  next to the password field.
+- Passkeys are stored as public keys in SQLite (`passkey_credentials`); private
+  keys never leave your authenticator. Multiple passkeys per account are
+  supported and can be deleted individually.
+- Password sign-in remains available as a fallback. WebAuthn requires a secure
+  context: HTTPS in production, `http://localhost` in development.
+- Full details, platform guidance, and configuration are in
+  [`docs/passkeys.md`](docs/passkeys.md).
 
 ### Dashboard
 
@@ -253,9 +285,17 @@ edit route is `force-dynamic`). A single shared client component provides:
 | --- | --- | --- |
 | `GET` | `/api/health` | Liveness (`{"ok":true}`) |
 | `POST` | `/api/auth/register` | Create account; first one becomes admin |
-| `POST` | `/api/auth/login` | Sign in, returns `{ token, user }` |
-| `POST` | `/api/auth/logout` | Invalidate the current session token |
-| `GET` | `/api/auth/me` | Current account (requires token) |
+| `POST` | `/api/auth/login` | Sign in, sets the session cookie |
+| `POST` | `/api/auth/logout` | Invalidate the session and clear the cookie |
+| `GET` | `/api/auth/me` | Current account (requires session) |
+| `POST` | `/api/auth/passkeys` | Start passkey registration with `{ name }` |
+| `POST` | `/api/auth/passkeys/finish` | Finish registration with `{ credential }` |
+| `GET` | `/api/auth/passkeys` | List the signed-in user's passkeys |
+| `DELETE` | `/api/auth/passkeys/{id}` | Delete a passkey |
+| `POST` | `/api/auth/passkeys/login/start` | Start username-scoped login with `{ username }` |
+| `POST` | `/api/auth/passkeys/login/finish` | Finish with `{ credential, authId }` |
+| `POST` | `/api/auth/passkeys/login/discoverable/start` | Start username-less login |
+| `POST` | `/api/auth/passkeys/login/discoverable/finish` | Finish with `{ credential, authId }` |
 | `GET` | `/api/shells` | Static shell list (Unix or Windows variant) |
 | `GET` | `/api/services` | All services, including TOML source |
 | `POST` | `/api/services` | Create `{ key, source }`, validates key and TOML |
@@ -297,8 +337,9 @@ Additional backend behavior:
 - In raw image mode (`software` empty, `image` set): runs the image directly.
 - Appends `sh -c <startup_command>` when a startup command is configured.
 - Host ports start at 25565 and are assigned as `25565 + <number of servers>`.
-- Persists server records to `data/servers.json`; start/stop/restart/delete call
-  the matching `podman` command and refresh status.
+- Persists accounts, sessions, services, nodes, servers and passkeys in SQLite
+  (`<state-dir>/lodestone.db`); start/stop/restart/delete call the matching
+  `podman` command and refresh status.
 - Permissive CORS (any origin/method/header).
 
 ### Service TOML format
@@ -397,11 +438,12 @@ its own.
 
 ### 1. Security and access
 
-- [x] Accounts, login/registration, Argon2 password hashing and bearer-token
+- [x] Accounts, login/registration, Argon2 password hashing and HttpOnly cookie
       sessions — first account becomes admin.
 - [x] Route guards on every panel page and middleware on every API route.
-- [ ] Tokens live in `localStorage` rather than secure HttpOnly cookies; add CSRF
-      protection and cookie security.
+- [x] Session tokens in `HttpOnly` + `SameSite=Lax` cookies (`Secure` on HTTPS).
+- [x] Optional WebAuthn passkeys for passwordless and username-scoped sign-in.
+- [ ] Add CSRF protection; cookie `SameSite=Lax` mitigates but does not replace it.
 - [ ] The backend still listens on `0.0.0.0:8080` with permissive CORS. Bind to
       localhost by default and add TLS/reverse-proxy guidance.
 - [ ] No ownership model: any signed-in account can see and operate every
@@ -428,7 +470,7 @@ its own.
       a manual page reload.
 - [ ] Handle port allocation properly: `25565 + server count` can collide after
       deletions, and Podman errors are not reconciled with stored records.
-- [ ] Reconcile `servers.json` with real Podman state on startup; clean up
+- [ ] Reconcile the server table with real Podman state on startup; clean up
       orphaned containers when records are lost.
 - [ ] Use collision-safe server IDs (millisecond timestamps can collide) and
       validate/escape IDs everywhere.
@@ -476,7 +518,8 @@ its own.
       list request (batch or cache status).
 - [ ] Reload services when files change (currently loaded once at startup), and
       write service files atomically.
-- [ ] Make `servers.json` writes atomic and serialized; avoid lost updates.
+- [ ] Use SQLite transactions for multi-step writes so they are atomic and
+       serialized; avoid lost updates.
 - [ ] Remove `unwrap()` on mutexes and handle poisoned locks and Podman failures
       gracefully; add rollback when persistence fails after container creation.
 - [ ] Make bind address and port configurable; add structured logging, request
@@ -533,8 +576,8 @@ its own.
 
 ## Contributing
 
-- Keep changes scoped to the panel's stated constraints above; do not add a
-  database, websockets or generic app-hosting features unless explicitly
+- Keep changes scoped to the panel's stated constraints above; do not add
+  websockets, SFTP, plugins or generic app-hosting features unless explicitly
   requested. Panel authentication is in scope and required for all access.
 - Run `moon run :check` and `moon run :build` before committing.
 - Use moon tasks for routine commands, Oxlint/Oxfmt for the frontend, and

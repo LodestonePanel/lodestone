@@ -60,6 +60,13 @@ tasks:
       LODESTONE_STATE_DIR: "./data/dev"
       LODESTONE_PORT: "8080"
       RUST_LOG: "info"
+      # Local Garage instance started by `moon run root:all`. Keep these in
+      # sync with garage/start.sh.
+      LODESTONE_GARAGE_ENDPOINT: "http://localhost:3900"
+      LODESTONE_GARAGE_BUCKET: "lodestone-avatars"
+      LODESTONE_GARAGE_REGION: "garage"
+      LODESTONE_GARAGE_KEY_ID: "GK1096a77bb59fdc6a1b7c4e0f4c30d1a1"
+      LODESTONE_GARAGE_KEY_SECRET: "e8b0a4f5c0d76b3a92e1f5c8d4a70b6e3f19c2d5a8b07e4c6d1f3a9b2e8c5d70"
 
   run-release:
     command: "cargo run --release"
