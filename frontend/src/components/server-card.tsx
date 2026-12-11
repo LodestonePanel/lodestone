@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Boxes, ChevronRight, Plug } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import type { Server } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -50,18 +51,29 @@ export const statusConfig: Record<
   },
 };
 
-export function ServerCard({ server }: { server: Server }) {
+export function ServerCard({
+  server,
+  variant = "card",
+}: {
+  server: Server;
+  variant?: "card" | "list";
+}) {
   const status = statusConfig[server.status] ?? statusConfig.unknown;
   const software = server.software
     ? server.software.charAt(0).toUpperCase() + server.software.slice(1)
     : server.image;
+  const isCard = variant === "card";
 
-  return (
-    <Link
-      href={`/dashboard/servers/${server.id}`}
-      className="group flex items-center gap-4 py-4 outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      <span aria-hidden className="w-6 shrink-0 font-mono text-sm text-muted-foreground">
+  const content = (
+    <>
+      <span
+        aria-hidden
+        className={
+          isCard
+            ? "grid size-10 shrink-0 place-items-center rounded-xl bg-muted font-mono text-sm font-semibold text-muted-foreground ring-1 ring-foreground/5"
+            : "w-6 shrink-0 font-mono text-sm text-muted-foreground"
+        }
+      >
         {server.name.charAt(0).toUpperCase()}
       </span>
 
@@ -87,6 +99,28 @@ export function ServerCard({ server }: { server: Server }) {
       </div>
 
       <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
+    </>
+  );
+
+  if (isCard) {
+    return (
+      <Card className="gap-0 py-0 transition-colors hover:bg-accent/30">
+        <Link
+          href={`/dashboard/servers/${server.id}`}
+          className="group flex items-center gap-4 p-4 outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 sm:p-5"
+        >
+          {content}
+        </Link>
+      </Card>
+    );
+  }
+
+  return (
+    <Link
+      href={`/dashboard/servers/${server.id}`}
+      className="group flex items-center gap-4 py-4 outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {content}
     </Link>
   );
 }

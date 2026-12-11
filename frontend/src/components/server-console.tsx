@@ -2,7 +2,7 @@
 
 // oxlint-disable oxc/no-accumulating-spread
 
-import { ArrowDown, ChevronRight, Copy, Play, RotateCw, SendHorizontal, X } from "lucide-react";
+import { ArrowDown, Copy, RotateCw, Search, SendHorizontal, X } from "lucide-react";
 import {
   type CSSProperties,
   type FormEvent,
@@ -174,7 +174,7 @@ function withHighlight(text: string, query: string): ReactNode {
 }
 
 export function ServerConsole() {
-  const { server, power, pending } = useServerLive();
+  const { server, pending } = useServerLive();
   const id = server.id;
   const offline =
     server.status !== "running" && server.status !== "starting" && server.status !== "restarting";
@@ -385,19 +385,19 @@ export function ServerConsole() {
   const reconnect = () => setAttempt((value) => value + 1);
 
   // Fixed console height - 60vh with min/max constraints
-  const CONSOLE_HEIGHT = "60vh";
+  const consoleStyle = { "--console-height": "60vh" } as CSSProperties;
 
   return (
     <TooltipProvider>
-      <div className="flex h-[var(--console-height)] min-h-[32rem] max-h-[70vh] w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
-        <div
-          className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3 py-2"
-          style={{ "--console-height": CONSOLE_HEIGHT } as CSSProperties}
-        >
+      <div
+        className="flex h-[var(--console-height)] min-h-[32rem] max-h-[70vh] w-full min-w-0 flex-col overflow-hidden rounded-2xl border bg-background"
+        style={consoleStyle}
+      >
+        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">
           <div className="flex items-center gap-2">
             <span
               className={cn(
-                "size-2 rounded-full",
+                "size-1.5 rounded-full",
                 canSend
                   ? "bg-emerald-500"
                   : connection === "closed" || server.status === "dead"
@@ -405,10 +405,10 @@ export function ServerConsole() {
                     : "animate-pulse bg-amber-500 motion-reduce:animate-none",
               )}
             />
-            <span className="font-mono text-sm font-medium">console</span>
-            <span className="text-xs text-muted-foreground hidden sm:inline">{server.name}</span>
+            <span className="font-mono text-xs font-medium text-muted-foreground">console</span>
+            <span className="hidden text-xs text-muted-foreground/70 sm:inline">{server.name}</span>
           </div>
-          <div className="flex items-center gap-1 border-l pl-3">
+          <div className="flex items-center gap-0.5">
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -416,7 +416,7 @@ export function ServerConsole() {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-7"
+                    className="size-7 text-muted-foreground hover:text-foreground"
                     onClick={clearTerminal}
                     aria-label="Clear terminal"
                     disabled={lines.length === 0}
@@ -434,7 +434,7 @@ export function ServerConsole() {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-7"
+                    className="size-7 text-muted-foreground hover:text-foreground"
                     onClick={copySelection}
                     aria-label="Copy selection"
                   />
@@ -451,39 +451,40 @@ export function ServerConsole() {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-7"
+                    className="size-7 text-muted-foreground hover:text-foreground"
                     onClick={() => setSearchActive((value) => !value)}
                     aria-label={searchActive ? "Close search" : "Search"}
                   />
                 }
               >
-                <ChevronRight className={cn("size-4", searchActive && "rotate-90")} />
+                <Search className="size-4" />
               </TooltipTrigger>
               <TooltipContent>{searchActive ? "Close search" : "Search (Ctrl+F)"}</TooltipContent>
             </Tooltip>
+            {connection === "closed" && !offline && server.status !== "dead" && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground hover:text-foreground"
+                      onClick={reconnect}
+                      aria-label="Reconnect console"
+                    />
+                  }
+                >
+                  <RotateCw className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent>Reconnect</TooltipContent>
+              </Tooltip>
+            )}
           </div>
-          {offline ? (
-            <Button
-              size="sm"
-              onClick={() => void power("start")}
-              disabled={pending !== null || server.status === "starting"}
-            >
-              <Play data-icon="inline-start" />
-              {pending === "start" ? "Starting…" : "Start server"}
-            </Button>
-          ) : (
-            connection === "closed" &&
-            server.status !== "dead" && (
-              <Button size="sm" variant="ghost" onClick={reconnect}>
-                <RotateCw data-icon="inline-start" />
-                Reconnect
-              </Button>
-            )
-          )}
         </div>
 
         {searchActive && (
-          <div className="flex shrink-0 items-center gap-2 border-b bg-muted/20 px-3 py-2 focus-within:ring-3 focus-within:ring-inset focus-within:ring-ring/50">
+          <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2 focus-within:ring-3 focus-within:ring-inset focus-within:ring-ring/50">
             <Input
               ref={searchRef}
               type="text"
@@ -563,10 +564,7 @@ export function ServerConsole() {
         </div>
 
         {offline && (
-          <p
-            role="status"
-            className="shrink-0 border-t bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground"
-          >
+          <p role="status" className="shrink-0 border-t px-3 py-1.5 text-xs text-muted-foreground">
             Server is offline. Start it to follow the log and run commands.
           </p>
         )}

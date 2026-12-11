@@ -2,8 +2,7 @@
 
 import { ChartNoAxesCombined, Terminal, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, usePathname } from "next/navigation";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -19,18 +18,8 @@ export function ServerTabs({
   collapsed?: boolean;
 }) {
   const params = useParams();
+  const pathname = usePathname();
   const serverId = params.id as string;
-  const [active, setActive] = useState("#console");
-
-  useEffect(() => {
-    const sync = () => {
-      const hash = window.location.hash || "#console";
-      setActive(hash);
-    };
-    sync();
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
-  }, []);
 
   const tabs: Tab[] = [
     { href: `/dashboard/servers/${serverId}`, label: "Console", icon: Terminal },
@@ -56,7 +45,7 @@ export function ServerTabs({
         }
       >
         {tabs.map(({ href, label, icon: Icon, external }) => {
-          const current = active === (external ? `#${label.toLowerCase()}` : href);
+          const current = pathname === href;
           const link = external ? (
             <Link
               key={href}
@@ -69,9 +58,7 @@ export function ServerTabs({
                   ? cn("h-9 rounded-lg px-2.5", iconOnly && "w-9 justify-center px-0")
                   : "h-10 rounded-t-md px-2.5",
                 current
-                  ? sidebar
-                    ? "bg-accent text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--lodestone-clay)]"
-                    : "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--lodestone-clay)]"
+                  ? "bg-accent text-foreground"
                   : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
               )}
             >
@@ -90,9 +77,7 @@ export function ServerTabs({
                   ? cn("h-9 rounded-lg px-2.5", iconOnly && "w-9 justify-center px-0")
                   : "h-10 rounded-t-md px-2.5",
                 current
-                  ? sidebar
-                    ? "bg-accent text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--lodestone-clay)]"
-                    : "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--lodestone-clay)]"
+                  ? "bg-accent text-foreground"
                   : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
               )}
             >

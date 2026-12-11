@@ -3,16 +3,14 @@
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { ServerAvatar } from "@/components/server-avatar";
 import { ServerTabs } from "@/components/server-tabs";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Server } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "lodestone:server-sidebar-collapsed";
 
-/** The collapsible section rail for a server, redesigned for Lodestone theme. */
+/** Minimal section rail for a server — collapses to icons only. */
 export function ServerSidebar({ server }: { server: Server }) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -41,18 +39,16 @@ export function ServerSidebar({ server }: { server: Server }) {
   return (
     <TooltipProvider>
       <aside
-        className={cn(
-          "hidden shrink-0 flex-col border-r bg-muted/20 transition-[width] duration-200 md:flex motion-reduce:transition-none",
-          collapsed ? "w-14" : "w-56",
-        )}
+        aria-label={`${server.name} sections`}
+        className={`hidden shrink-0 flex-col justify-between border-r bg-background/40 transition-[width] duration-200 md:flex motion-reduce:transition-none ${
+          collapsed ? "w-12" : "w-48"
+        }`}
       >
-        <div
-          className={cn(
-            "flex h-12 shrink-0 items-center border-b",
-            collapsed ? "justify-center" : "gap-3 px-3",
-          )}
-        >
-          {!collapsed && <ServerAvatar name={server.name} className="size-10 rounded-xl text-sm" />}
+        <div id="server-sidebar-sections" className="min-h-0 flex-1 overflow-y-auto py-2">
+          <ServerTabs variant="sidebar" collapsed={collapsed} />
+        </div>
+
+        <div className={`flex shrink-0 justify-center border-t py-2 ${collapsed ? "" : "px-2"}`}>
           <Tooltip>
             <TooltipTrigger
               render={
@@ -64,7 +60,7 @@ export function ServerSidebar({ server }: { server: Server }) {
                   aria-label={label}
                   aria-expanded={!collapsed}
                   aria-controls="server-sidebar-sections"
-                  className="size-7 shrink-0 rounded-md text-muted-foreground"
+                  className="size-8 text-muted-foreground/70 hover:text-foreground"
                 />
               }
             >
@@ -74,11 +70,8 @@ export function ServerSidebar({ server }: { server: Server }) {
                 <PanelLeftClose className="size-4" />
               )}
             </TooltipTrigger>
-            <TooltipContent side={collapsed ? "right" : "bottom"}>{label}</TooltipContent>
+            <TooltipContent side="right">{label}</TooltipContent>
           </Tooltip>
-        </div>
-        <div id="server-sidebar-sections" className="min-h-0 flex-1 overflow-y-auto">
-          <ServerTabs variant="sidebar" collapsed={collapsed} />
         </div>
       </aside>
     </TooltipProvider>

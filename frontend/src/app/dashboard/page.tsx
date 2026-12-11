@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { LayoutGrid, List, Plus } from "lucide-react";
 
 import { ServerCard } from "@/components/server-card";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -17,9 +19,31 @@ import { getServers } from "@/lib/api";
 import { notifyError } from "@/lib/toast";
 import type { Server } from "@/lib/types";
 
+type ServerView = "card" | "list";
+const VIEW_STORAGE_KEY = "lodestone:server-view";
+
 export default function Dashboard() {
   const [servers, setServers] = useState<Server[]>([]);
   const [offline, setOffline] = useState(false);
+  const [view, setView] = useState<ServerView>("card");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+      if (saved === "card" || saved === "list") setView(saved);
+    } catch {
+      // Storage can be disabled; the toggle still works for this session.
+    }
+  }, []);
+
+  function changeView(next: ServerView) {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage failures.
+    }
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -63,24 +87,44 @@ export default function Dashboard() {
               : `${servers.length} Minecraft ${servers.length === 1 ? "server" : "servers"}.`}
           </p>
         </div>
-        <Button nativeButton={false} render={<Link href="/dashboard/servers/new" />}>
-          <Plus data-icon="inline-start" />
-          Create server
-        </Button>
+        <div className="flex items-center gap-2">
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            spacing={0}
+            value={[view]}
+            onValueChange={(values) => {
+              const next = values[0];
+              if (next === "card" || next === "list") changeView(next);
+            }}
+            aria-label="Server layout"
+          >
+            <ToggleGroupItem value="list" aria-label="List view">
+              <List />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="card" aria-label="Card view">
+              <LayoutGrid />
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <Button nativeButton={false} render={<Link href="/dashboard/servers/new" />}>
+            <Plus data-icon="inline-start" />
+            Create server
+          </Button>
+        </div>
       </div>
 
       <div className="pt-6">
         {servers.length > 0 ? (
-          <ul className="divide-y divide-border">
+          <ul className={view === "card" ? "grid gap-4 sm:grid-cols-2" : "divide-y divide-border"}>
             {servers.map((server) => (
               <li key={server.id}>
-                <ServerCard server={server} />
+                <ServerCard server={server} variant={view} />
               </li>
             ))}
           </ul>
         ) : (
           !offline && (
-            <div className="border-y py-16 text-center">
+            <Card className="px-4 py-16 text-center sm:px-6">
               <p className="text-sm font-medium">No servers yet</p>
               <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
                 Choose a service and create your first Minecraft server.
@@ -93,7 +137,7 @@ export default function Dashboard() {
                 <Plus data-icon="inline-start" />
                 Create server
               </Button>
-            </div>
+            </Card>
           )
         )}
       </div>
