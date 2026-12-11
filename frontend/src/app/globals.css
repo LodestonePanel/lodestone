@@ -226,6 +226,45 @@
   --ansi-bg-15: #e4e4e7;
 }
 
+/* Pitch-black "obsidian" variant. The default `.dark` palette above is grey. */
+html.theme-black {
+  color-scheme: dark;
+
+  --background: oklch(0.08 0.002 265);
+  --foreground: oklch(0.96 0 0);
+
+  --card: oklch(0.13 0.002 265);
+  --card-foreground: oklch(0.96 0 0);
+  --popover: oklch(0.13 0.002 265);
+  --popover-foreground: oklch(0.96 0 0);
+
+  --primary: oklch(0.94 0 0);
+  --primary-foreground: oklch(0.13 0 0);
+
+  --secondary: oklch(0.18 0.002 265);
+  --secondary-foreground: oklch(0.96 0 0);
+
+  --muted: oklch(0.18 0.002 265);
+  --muted-foreground: oklch(0.68 0 0);
+
+  --accent: oklch(0.18 0.002 265);
+  --accent-foreground: oklch(0.96 0 0);
+
+  /* Destructive keeps its hue in both themes so it still reads as danger. */
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.68 0 0);
+
+  --sidebar: oklch(0.13 0.002 265);
+  --sidebar-foreground: oklch(0.96 0 0);
+  --sidebar-primary: oklch(0.94 0 0);
+  --sidebar-primary-foreground: oklch(0.13 0 0);
+  --sidebar-accent: oklch(0.18 0.002 265);
+  --sidebar-accent-foreground: oklch(0.96 0 0);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.68 0 0);
+}
+
 @utility terminal-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
@@ -238,6 +277,9 @@
 
   html {
     @apply font-sans;
+    transition:
+      background-color 300ms ease,
+      color 300ms ease;
   }
 
   body {

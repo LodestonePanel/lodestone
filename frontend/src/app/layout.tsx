@@ -4,6 +4,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "@fontsource/geist-pixel";
 import "./globals.css";
 import { AuthProvider } from "@/components/auth-provider";
+import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={cn("h-full", "antialiased", "dark")}>
       <body className="min-h-full flex flex-col font-sans">
         <NuqsAdapter>
-          <AuthProvider>{children}</AuthProvider>
+          <ThemeProvider>
+            <AuthProvider>{children}</AuthProvider>
+          </ThemeProvider>
         </NuqsAdapter>
         <Toaster />
       </body>
