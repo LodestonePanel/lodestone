@@ -1,6 +1,10 @@
 import type {
   AuthResponse,
   CreateServerInput,
+  CreationChallengeResponse,
+  Passkey,
+  PasskeyCredentialJSON,
+  RequestChallengeResponse,
   Node,
   NodeConnection,
   NodePayload,
@@ -40,8 +44,14 @@ export const register = (username: string, password: string) =>
     body: JSON.stringify({ username, password }),
   });
 
+export interface LoginResponse {
+  user?: User;
+  totpRequired?: boolean;
+  username?: string;
+}
+
 export const login = (username: string, password: string) =>
-  request<AuthResponse>("/api/auth/login", {
+  request<LoginResponse>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ username, password }),
   });
@@ -49,6 +59,113 @@ export const login = (username: string, password: string) =>
 export const logout = () => request<void>("/api/auth/logout", { method: "POST" });
 
 export const getMe = () => request<User>("/api/auth/me");
+
+/** Absolute URL for a user's avatar, or null when they have none. */
+export const getAvatarUrl = (user: User): string | null =>
+  user.avatarUrl ? `${API_BASE}${user.avatarUrl}` : null;
+
+export interface UpdateProfileInput {
+  displayName: string;
+  username: string;
+  email: string;
+}
+
+export const updateProfile = (input: UpdateProfileInput) =>
+  request<User>("/api/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  request<void>("/api/auth/password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+
+export const uploadAvatar = (dataUrl: string) =>
+  request<User>("/api/auth/avatar", {
+    method: "POST",
+    body: JSON.stringify({ data: dataUrl }),
+  });
+
+export const deleteAvatar = () => request<void>("/api/auth/avatar", { method: "DELETE" });
+
+// --- Passkeys ---------------------------------------------------------------
+
+export const startPasskeyRegistration = (name: string) =>
+  request<{ challenge: CreationChallengeResponse }>("/api/auth/passkeys", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+
+export const finishPasskeyRegistration = (credential: PasskeyCredentialJSON) =>
+  request<void>("/api/auth/passkeys/finish", {
+    method: "POST",
+    body: JSON.stringify({ credential }),
+  });
+
+export const listPasskeys = () => request<{ passkeys: Passkey[] }>("/api/auth/passkeys");
+
+export const deletePasskey = (id: string) =>
+  request<void>(`/api/auth/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export const startPasskeyLogin = (username: string) =>
+  request<{ challenge: RequestChallengeResponse; authId: string }>(
+    "/api/auth/passkeys/login/start",
+    { method: "POST", body: JSON.stringify({ username }) },
+  );
+
+export const finishPasskeyLogin = (credential: PasskeyCredentialJSON, authId: string) =>
+  request<AuthResponse>("/api/auth/passkeys/login/finish", {
+    method: "POST",
+    body: JSON.stringify({ credential, authId }),
+  });
+
+export const startDiscoverableLogin = () =>
+  request<{ challenge: RequestChallengeResponse; authId: string }>(
+    "/api/auth/passkeys/login/discoverable/start",
+    { method: "POST" },
+  );
+
+export const finishDiscoverableLogin = (credential: PasskeyCredentialJSON, authId: string) =>
+  request<AuthResponse>("/api/auth/passkeys/login/discoverable/finish", {
+    method: "POST",
+    body: JSON.stringify({ credential, authId }),
+  });
+
+// --- TOTP (Authenticator App) -----------------------------------------------
+
+export interface TotpSetupResponse {
+  secret: string;
+  uri: string;
+  qrCodeBase64: string;
+}
+
+export interface TotpStatus {
+  enabled: boolean;
+}
+
+export const getTotpSetup = () => request<TotpSetupResponse>("/api/auth/totp/setup");
+
+export const enableTotp = (secret: string, code: string) =>
+  request<void>("/api/auth/totp/enable", {
+    method: "POST",
+    body: JSON.stringify({ secret, code }),
+  });
+
+export const disableTotp = (code: string) =>
+  request<void>("/api/auth/totp/disable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const getTotpStatus = () => request<TotpStatus>("/api/auth/totp/status");
+
+export const verifyTotpLogin = (username: string, code: string) =>
+  request<AuthResponse>("/api/auth/totp/verify", {
+    method: "POST",
+    body: JSON.stringify({ username, code }),
+  });
 
 export const getServices = () => request<Service[]>("/api/services");
 export const getServers = () => request<Server[]>("/api/servers");

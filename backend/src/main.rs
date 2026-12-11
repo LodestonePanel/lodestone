@@ -8,10 +8,13 @@
 mod allocation;
 mod db;
 mod identity;
+mod storage;
 
-use db::auth::PublicUser;
+use argon2::PasswordVerifier;
+use db::auth::{PublicUser, SESSION_SECONDS, iso_plus_seconds, public_user_from_row};
 use db::{Database, NodeStore, ServiceStore, initialize_database, node};
 use identity::Identity;
+use webauthn_rs::prelude::*;
 
 use axum::{
     Extension, Json, Router,
@@ -23,6 +26,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sqlx::Row;
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -47,6 +51,21 @@ struct AppState {
     identity: Arc<Identity>,
     services_dir: PathBuf,
     local_port: u16,
+    webauthn: Arc<Webauthn>,
+    /// S3-compatible Garage client for avatar uploads. Optional in dev.
+    garage: Arc<storage::GarageClient>,
+    /// In-memory single-use challenge storage for registration/authentication ceremonies.
+    /// Keyed by session token (the user's panel session cookie value).
+    passkey_challenges:
+        Arc<std::sync::Mutex<std::collections::HashMap<String, PasskeyCeremonyState>>>,
+}
+
+/// Holds the server-side state for an in-progress passkey ceremony (registration or authentication).
+#[derive(Clone)]
+enum PasskeyCeremonyState {
+    Registration(PasskeyRegistration),
+    Authentication(PasskeyAuthentication),
+    DiscoverableAuthentication(DiscoverableAuthentication),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -551,6 +570,13 @@ struct AuthResponse {
     user: PublicUser,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TotpRequiredResponse {
+    totp_required: bool,
+    username: String,
+}
+
 async fn register(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -574,15 +600,60 @@ async fn login(
     headers: HeaderMap,
     Json(payload): Json<CredentialsPayload>,
 ) -> Result<Response, ApiError> {
-    let (user, token) = state
-        .db
-        .auth()
-        .login(&payload.username, &payload.password)
+    let username = payload.username.trim();
+    if username.is_empty() {
+        return Err(bad_request("Username is required."));
+    }
+
+    // First check if user exists and password is correct (without creating session)
+    let user = sqlx::query(
+        r#"
+        SELECT id, username, password_hash, display_name, email, avatar_key, role, created_at, totp_enabled
+        FROM users WHERE LOWER(username) = LOWER(?)
+        "#,
+    )
+    .bind(username)
+    .fetch_optional(state.db.pool())
+    .await
+    .map_err(|e| internal(e.to_string()))?
+    .ok_or_else(|| bad_request("Invalid username or password."))?;
+
+    let password_hash: String = user.get("password_hash");
+    let parsed = password_hash::phc::PasswordHash::new(&password_hash)
+        .map_err(|_| bad_request("Stored password hash is invalid."))?;
+    if argon2::Argon2::default()
+        .verify_password(payload.password.as_bytes(), &parsed)
+        .is_err()
+    {
+        return Err(bad_request("Invalid username or password."));
+    }
+
+    let totp_enabled: i64 = user.get("totp_enabled");
+    if totp_enabled == 1 {
+        // Return TOTP required response
+        let response = Json(TotpRequiredResponse {
+            totp_required: true,
+            username: user.get("username"),
+        });
+        return Ok((StatusCode::OK, response).into_response());
+    }
+
+    // No TOTP required, create session
+    let token = identity::random_hex(32)?;
+    let expires_at = iso_plus_seconds(SESSION_SECONDS);
+    sqlx::query("INSERT INTO sessions (token, username, expires_at) VALUES (?, ?, ?)")
+        .bind(&token)
+        .bind(username)
+        .bind(&expires_at)
+        .execute(state.db.pool())
         .await
-        .map_err(bad_request)?;
+        .map_err(|e| internal(e.to_string()))?;
+
+    let public_user = public_user_from_row(&user);
+
     Ok(auth_response(
         StatusCode::OK,
-        user,
+        public_user,
         session_cookie(&token, &headers),
     ))
 }
@@ -606,8 +677,774 @@ async fn me(Extension(user): Extension<PublicUser>) -> Json<PublicUser> {
     Json(user)
 }
 
+// --- Passkey (WebAuthn) handlers ----------------------------------------------
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatePasskeyStartPayload {
+    name: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatePasskeyStartResponse {
+    challenge: CreationChallengeResponse,
+}
+
+async fn create_passkey_start(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+    Json(payload): Json<CreatePasskeyStartPayload>,
+) -> Result<Json<CreatePasskeyStartResponse>, ApiError> {
+    let existing = state
+        .db
+        .passkeys()
+        .get_by_username(&user.username)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    let exclude_credentials: Vec<CredentialID> =
+        existing.iter().map(|pk| pk.cred_id().clone()).collect();
+
+    let user_unique_id = Uuid::parse_str(&user.id).map_err(|_| bad_request("Invalid user ID"))?;
+
+    let (ccr, skr) = state
+        .webauthn
+        .start_passkey_registration(
+            user_unique_id,
+            &user.username,
+            &payload.name,
+            Some(exclude_credentials),
+        )
+        .map_err(|e| bad_request(format!("WebAuthn registration start failed: {e}")))?;
+
+    // Store the registration state keyed by the user's session token
+    let session_token = get_session_token_from_extension(&user);
+    state
+        .passkey_challenges
+        .lock()
+        .unwrap()
+        .insert(session_token, PasskeyCeremonyState::Registration(skr));
+
+    Ok(Json(CreatePasskeyStartResponse { challenge: ccr }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatePasskeyFinishPayload {
+    credential: RegisterPublicKeyCredential,
+}
+
+async fn create_passkey_finish(
+    State(state): State<AppState>,
+    Extension(user): Extension<PublicUser>,
+    Json(payload): Json<CreatePasskeyFinishPayload>,
+) -> Result<StatusCode, ApiError> {
+    let session_token = get_session_token_from_extension(&user);
+    let ceremony = {
+        let mut challenges = state.passkey_challenges.lock().unwrap();
+        challenges
+            .remove(&session_token)
+            .ok_or_else(|| bad_request("No pending passkey registration. Start a new one."))?
+    };
+
+    let PasskeyCeremonyState::Registration(skr) = ceremony else {
+        return Err(bad_request("Invalid ceremony state"));
+    };
+
+    let passkey = state
+        .webauthn
+        .finish_passkey_registration(&payload.credential, &skr)
+        .map_err(|e| bad_request(format!("WebAuthn registration failed: {e}")))?;
+
+    state
+        .db
+        .passkeys()
+        .add(
+            &user.username,
+            Uuid::parse_str(&user.id).unwrap(),
+            &payload.credential.id,
+            &passkey,
+        )
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(StatusCode::CREATED)
+}
+
+/// Extract session token from user extension (we don't have it, so use user ID as key)
+fn get_session_token_from_extension(user: &PublicUser) -> String {
+    format!("user-{}", user.id)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListPasskeysResponse {
+    passkeys: Vec<StoredPasskeyInfo>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredPasskeyInfo {
+    id: String,
+    name: String,
+    created_at: String,
+}
+
+async fn list_passkeys(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+) -> Result<Json<ListPasskeysResponse>, ApiError> {
+    let passkeys = state
+        .db
+        .passkeys()
+        .list(&user.username)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    let passkeys = passkeys
+        .into_iter()
+        .map(|pk| StoredPasskeyInfo {
+            id: pk.id,
+            name: pk.name,
+            created_at: pk.created_at,
+        })
+        .collect();
+    Ok(Json(ListPasskeysResponse { passkeys }))
+}
+
+#[derive(Debug, Deserialize)]
+struct DeletePasskeyPath {
+    id: String,
+}
+
+async fn delete_passkey(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+    Path(path): Path<DeletePasskeyPath>,
+) -> Result<StatusCode, ApiError> {
+    // Get the passkey to find its credential ID
+    let passkeys = state
+        .db
+        .passkeys()
+        .list(&user.username)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    let target = passkeys
+        .iter()
+        .find(|pk| pk.id == path.id)
+        .ok_or_else(|| bad_request("Passkey not found"))?;
+
+    // Parse the stored credential to get the credential ID
+    let stored_passkey: Passkey =
+        serde_json::from_str(&target.credential).map_err(|e| internal(e.to_string()))?;
+    let credential_id = stored_passkey.cred_id().clone();
+
+    state
+        .db
+        .passkeys()
+        .delete(&user.username, &credential_id)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginPasskeyStartPayload {
+    username: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginPasskeyStartResponse {
+    challenge: RequestChallengeResponse,
+    auth_id: String,
+}
+
+async fn login_passkey_start(
+    State(state): State<AppState>,
+    Json(payload): Json<LoginPasskeyStartPayload>,
+) -> Result<Json<LoginPasskeyStartResponse>, ApiError> {
+    let username = payload.username.trim();
+    if username.is_empty() {
+        return Err(bad_request("Username is required."));
+    }
+
+    let passkeys = state
+        .db
+        .passkeys()
+        .get_by_username(username)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    if passkeys.is_empty() {
+        return Err(bad_request("No passkeys registered for this user."));
+    }
+
+    let (rcr, ast) = state
+        .webauthn
+        .start_passkey_authentication(&passkeys)
+        .map_err(|e| bad_request(format!("WebAuthn authentication start failed: {e}")))?;
+
+    let auth_id = identity::random_hex(16)?;
+    state.passkey_challenges.lock().unwrap().insert(
+        format!("login-{auth_id}"),
+        PasskeyCeremonyState::Authentication(ast),
+    );
+
+    Ok(Json(LoginPasskeyStartResponse {
+        challenge: rcr,
+        auth_id,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginPasskeyFinishPayload {
+    credential: PublicKeyCredential,
+    auth_id: String,
+}
+
+async fn login_passkey_finish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<LoginPasskeyFinishPayload>,
+) -> Result<Response, ApiError> {
+    // Remove the ceremony state before any await so the MutexGuard is not held
+    // across await points (which would make the future !Send).
+    let ceremony = {
+        let mut challenges = state.passkey_challenges.lock().unwrap();
+        challenges
+            .remove(&format!("login-{}", payload.auth_id))
+            .ok_or_else(|| bad_request("No pending passkey authentication. Start a new one."))?
+    };
+
+    let PasskeyCeremonyState::Authentication(ast) = ceremony else {
+        return Err(bad_request("Invalid ceremony state"));
+    };
+
+    let result = state
+        .webauthn
+        .finish_passkey_authentication(&payload.credential, &ast)
+        .map_err(|e| bad_request(format!("WebAuthn authentication failed: {e}")))?;
+
+    // Resolve the user from the user handle embedded in the credential.
+    let user_handle = payload
+        .credential
+        .get_user_unique_id()
+        .ok_or_else(|| bad_request("Missing user handle in credential"))?;
+    let user_id = Uuid::from_slice(user_handle).map_err(|_| bad_request("Invalid user handle"))?;
+
+    // Refresh the stored passkey if its counter / backup flags changed.
+    if let Some(dp) = state
+        .db
+        .passkeys()
+        .get_by_credential_id(result.cred_id())
+        .await
+        .map_err(|e| internal(e.to_string()))?
+        && result.needs_update()
+    {
+        let mut updated = dp.passkey.clone();
+        updated.update_credential(&result);
+        state
+            .db
+            .passkeys()
+            .update(&updated)
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+    }
+
+    let row = sqlx::query(
+        "SELECT id, username, display_name, email, avatar_key, role, created_at, totp_enabled FROM users WHERE id = ?"
+    )
+    .bind(user_id.to_string())
+    .fetch_optional(state.db.pool())
+    .await
+    .map_err(|e| internal(e.to_string()))?
+    .ok_or_else(|| unauthorized("User not found"))?;
+
+    let username: String = row.get("username");
+    let totp_enabled: i64 = row.get("totp_enabled");
+
+    if totp_enabled == 1 {
+        // Return TOTP required response
+        let response = Json(TotpRequiredResponse {
+            totp_required: true,
+            username: username.clone(),
+        });
+        return Ok((StatusCode::OK, response).into_response());
+    }
+
+    let user = public_user_from_row(&row);
+
+    let token = identity::random_hex(32)?;
+    let expires_at = iso_plus_seconds(SESSION_SECONDS);
+    sqlx::query("INSERT INTO sessions (token, username, expires_at) VALUES (?, ?, ?)")
+        .bind(&token)
+        .bind(&username)
+        .bind(&expires_at)
+        .execute(state.db.pool())
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(auth_response(
+        StatusCode::OK,
+        user,
+        session_cookie(&token, &headers),
+    ))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginDiscoverableStartResponse {
+    challenge: RequestChallengeResponse,
+    auth_id: String,
+}
+
+async fn login_discoverable_start(
+    State(state): State<AppState>,
+) -> Result<Json<LoginDiscoverableStartResponse>, ApiError> {
+    let (rcr, ast) = state
+        .webauthn
+        .start_discoverable_authentication()
+        .map_err(|e| {
+            bad_request(format!(
+                "WebAuthn discoverable authentication start failed: {e}"
+            ))
+        })?;
+
+    let auth_id = identity::random_hex(16)?;
+    state.passkey_challenges.lock().unwrap().insert(
+        format!("discoverable-{auth_id}"),
+        PasskeyCeremonyState::DiscoverableAuthentication(ast),
+    );
+
+    Ok(Json(LoginDiscoverableStartResponse {
+        challenge: rcr,
+        auth_id,
+    }))
+}
+
+async fn login_discoverable_finish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<LoginPasskeyFinishPayload>,
+) -> Result<Response, ApiError> {
+    let ceremony = {
+        let mut challenges = state.passkey_challenges.lock().unwrap();
+        challenges
+            .remove(&format!("discoverable-{}", payload.auth_id))
+            .ok_or_else(|| {
+                bad_request("No pending discoverable authentication. Start a new one.")
+            })?
+    };
+
+    let PasskeyCeremonyState::DiscoverableAuthentication(ast) = ceremony else {
+        return Err(bad_request("Invalid ceremony state"));
+    };
+
+    let (user_id, credential_id) = state
+        .webauthn
+        .identify_discoverable_authentication(&payload.credential)
+        .map_err(|e| bad_request(format!("Failed to identify credential: {e}")))?;
+
+    let dp = state
+        .db
+        .passkeys()
+        .get_by_credential_id(credential_id)
+        .await
+        .map_err(|e| internal(e.to_string()))?
+        .ok_or_else(|| unauthorized("Credential not found"))?;
+
+    let result = state
+        .webauthn
+        .finish_discoverable_authentication_v2(&payload.credential, ast, dp.passkey.clone())
+        .map_err(|e| bad_request(format!("WebAuthn authentication failed: {e}")))?;
+
+    if result.needs_update() {
+        let mut updated = dp.passkey.clone();
+        updated.update_credential(&result);
+        state
+            .db
+            .passkeys()
+            .update(&updated)
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+    }
+
+    let row = sqlx::query(
+        "SELECT id, username, display_name, email, avatar_key, role, created_at, totp_enabled FROM users WHERE id = ?"
+    )
+    .bind(user_id.to_string())
+    .fetch_optional(state.db.pool())
+    .await
+    .map_err(|e| internal(e.to_string()))?
+    .ok_or_else(|| unauthorized("User not found"))?;
+
+    let username: String = row.get("username");
+    let totp_enabled: i64 = row.get("totp_enabled");
+
+    if totp_enabled == 1 {
+        // Return TOTP required response
+        let response = Json(TotpRequiredResponse {
+            totp_required: true,
+            username: username.clone(),
+        });
+        return Ok((StatusCode::OK, response).into_response());
+    }
+
+    let user = public_user_from_row(&row);
+
+    let token = identity::random_hex(32)?;
+    let expires_at = iso_plus_seconds(SESSION_SECONDS);
+    sqlx::query("INSERT INTO sessions (token, username, expires_at) VALUES (?, ?, ?)")
+        .bind(&token)
+        .bind(&username)
+        .bind(&expires_at)
+        .execute(state.db.pool())
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(auth_response(
+        StatusCode::OK,
+        user,
+        session_cookie(&token, &headers),
+    ))
+}
+
+// --- TOTP (Authenticator App) handlers ------------------------------------------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TotpSetupResponse {
+    secret: String,
+    uri: String,
+    qr_code_base64: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TotpEnablePayload {
+    secret: String,
+    code: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TotpVerifyPayload {
+    code: String,
+}
+
+async fn totp_setup(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+) -> Result<Json<TotpSetupResponse>, ApiError> {
+    let setup = state
+        .db
+        .totp()
+        .setup(&user.username)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(Json(TotpSetupResponse {
+        secret: setup.secret,
+        uri: setup.uri,
+        qr_code_base64: setup.qr_code_base64,
+    }))
+}
+
+async fn totp_enable(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+    Json(payload): Json<TotpEnablePayload>,
+) -> Result<StatusCode, ApiError> {
+    // Verify the code before enabling
+    let secret = totp_rs::Secret::try_from_base32(&payload.secret)
+        .map_err(|e| bad_request(format!("Invalid secret: {e}")))?;
+    let totp = totp_rs::Builder::new()
+        .with_algorithm(totp_rs::Algorithm::SHA1)
+        .with_digits(6)
+        .with_step_duration(30)
+        .with_skew(1)
+        .with_secret(secret)
+        .build()
+        .map_err(|e| bad_request(format!("TOTP init failed: {e}")))?;
+
+    if totp.check_current(&payload.code).is_none() {
+        return Err(bad_request("Invalid TOTP code."));
+    }
+
+    state
+        .db
+        .totp()
+        .enable(&user.username, &payload.secret)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn totp_disable(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+    Json(payload): Json<TotpVerifyPayload>,
+) -> Result<StatusCode, ApiError> {
+    // Verify the code before disabling
+    let valid = state
+        .db
+        .totp()
+        .verify(&user.username, &payload.code)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    if !valid {
+        return Err(bad_request("Invalid TOTP code."));
+    }
+
+    state
+        .db
+        .totp()
+        .disable(&user.username)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn totp_status(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+) -> Result<Json<db::totp::TotpStatus>, ApiError> {
+    let status = state
+        .db
+        .totp()
+        .get_status(&user.username)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(Json(status))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TotpLoginVerifyPayload {
+    username: String,
+    code: String,
+}
+
+async fn totp_login_verify(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<TotpLoginVerifyPayload>,
+) -> Result<Response, ApiError> {
+    let username = payload.username.trim();
+    if username.is_empty() {
+        return Err(bad_request("Username is required."));
+    }
+
+    let valid = state
+        .db
+        .totp()
+        .verify(username, &payload.code)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    if !valid {
+        return Err(bad_request("Invalid TOTP code."));
+    }
+
+    // TOTP verified, create session
+    let row = sqlx::query(
+        "SELECT id, username, display_name, email, avatar_key, role, created_at FROM users WHERE LOWER(username) = LOWER(?)"
+    )
+    .bind(username)
+    .fetch_optional(state.db.pool())
+    .await
+    .map_err(|e| internal(e.to_string()))?
+    .ok_or_else(|| unauthorized("User not found"))?;
+
+    let username: String = row.get("username");
+    let user = public_user_from_row(&row);
+
+    let token = identity::random_hex(32)?;
+    let expires_at = iso_plus_seconds(SESSION_SECONDS);
+    sqlx::query("INSERT INTO sessions (token, username, expires_at) VALUES (?, ?, ?)")
+        .bind(&token)
+        .bind(&username)
+        .bind(&expires_at)
+        .execute(state.db.pool())
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+
+    Ok(auth_response(
+        StatusCode::OK,
+        user,
+        session_cookie(&token, &headers),
+    ))
+}
+
+// --- Profile handlers ---------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProfilePayload {
+    display_name: String,
+    username: String,
+    email: String,
+}
+
+async fn update_profile(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateProfilePayload>,
+) -> Result<Json<PublicUser>, ApiError> {
+    let updated = state
+        .db
+        .auth()
+        .update_profile(&user.id, &payload.display_name, &payload.username, &payload.email)
+        .await
+        .map_err(bad_request)?;
+    Ok(Json(updated))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangePasswordPayload {
+    current_password: String,
+    new_password: String,
+}
+
+async fn change_password(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+    Json(payload): Json<ChangePasswordPayload>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db
+        .auth()
+        .update_password(&user.id, &payload.current_password, &payload.new_password)
+        .await
+        .map_err(bad_request)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadAvatarPayload {
+    /// Raw PNG/JPEG bytes encoded as base64.
+    data: String,
+}
+
+async fn upload_avatar(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+    Json(payload): Json<UploadAvatarPayload>,
+) -> Result<Json<PublicUser>, ApiError> {
+    state.garage.ensure_configured().map_err(bad_request)?;
+
+    use base64::Engine as _;
+    let data = payload.data.trim();
+    let encoded = data
+        .split_once(',')
+        .filter(|(prefix, _)| prefix.starts_with("data:") && prefix.contains(";base64"))
+        .map_or(data, |(_, value)| value);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|e| bad_request(format!("Invalid image data: {e}")))?;
+    if bytes.is_empty() || bytes.len() > 5 * 1024 * 1024 {
+        return Err(bad_request("Image must be between 1 byte and 5 MiB."));
+    }
+
+    // Decode, validate and normalise to a square PNG so we never store
+    // arbitrary bytes as an avatar.
+    let image = image::load_from_memory(&bytes)
+        .map_err(|e| bad_request(format!("Unsupported image: {e}")))?;
+    let image = image::imageops::resize(
+        &image,
+        256,
+        256,
+        image::imageops::FilterType::Lanczos3,
+    );
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| internal(format!("Could not encode avatar: {e}")))?;
+
+    let key = format!("{}.png", user.id);
+    state
+        .garage
+        .put_object(&key, "image/png", &png)
+        .await
+        .map_err(bad_request)?;
+
+    let updated = state
+        .db
+        .auth()
+        .set_avatar_key(&user.id, &key)
+        .await
+        .map_err(bad_request)?;
+    Ok(Json(updated))
+}
+
+async fn delete_avatar(
+    Extension(user): Extension<PublicUser>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, ApiError> {
+    state.garage.ensure_configured().map_err(bad_request)?;
+    if let Some(key) = state
+        .db
+        .auth()
+        .avatar_key_by_id(&user.id)
+        .await
+        .map_err(internal)?
+    {
+        let _ = state.garage.delete_object(&key).await;
+        state
+            .db
+            .auth()
+            .set_avatar_key(&user.id, "")
+            .await
+            .map_err(internal)?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct AvatarPath {
+    id: String,
+}
+
+async fn get_avatar(
+    State(state): State<AppState>,
+    Path(path): Path<AvatarPath>,
+) -> Result<Response, ApiError> {
+    state.garage.ensure_configured().map_err(bad_request)?;
+    let key = state
+        .db
+        .auth()
+        .avatar_key_by_id(&path.id)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| not_found("No avatar for this user."))?;
+
+    let (bytes, content_type) = state
+        .garage
+        .get_object(&key)
+        .await
+        .map_err(not_found)?;
+
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, HeaderValue::from_str(&content_type).unwrap_or_else(|_| HeaderValue::from_static("image/png")))],
+        bytes,
+    )
+        .into_response())
+}
+
 /// Every panel route except login/register/health requires a session token.
 /// Daemon routes authenticate with the daemon identity instead.
+/// Passkey login endpoints are public; registration/management require a session.
+/// TOTP setup/management endpoints require a session.
+/// TOTP verify during login is public.
 async fn require_auth(
     State(state): State<AppState>,
     mut request: Request,
@@ -616,8 +1453,19 @@ async fn require_auth(
     let path = request.uri().path().to_string();
     if matches!(
         path.as_str(),
-        "/api/health" | "/api/auth/login" | "/api/auth/register"
+        "/api/health"
+            | "/api/auth/login"
+            | "/api/auth/register"
+            | "/api/auth/passkeys/login/start"
+            | "/api/auth/passkeys/login/finish"
+            | "/api/auth/passkeys/login/discoverable/start"
+            | "/api/auth/passkeys/login/discoverable/finish"
+            | "/api/auth/totp/verify"
     ) {
+        return Ok(next.run(request).await);
+    }
+    // Avatars are public images referenced by <img> tags (no cookie needed).
+    if path.starts_with("/api/avatars/") {
         return Ok(next.run(request).await);
     }
     if path.starts_with("/api/daemon/") {
@@ -753,7 +1601,7 @@ async fn create_service(
 
     ServiceStore::create(state.db.pool(), &service)
         .await
-        .map_err(internal)?;
+        .map_err(|e| internal(e.to_string()))?;
 
     Ok(Json(service))
 }
@@ -772,7 +1620,7 @@ async fn update_service(
         .services()
         .update(&service.key, &service)
         .await
-        .map_err(internal)?;
+        .map_err(|e| internal(e.to_string()))?;
 
     Ok(Json(service))
 }
@@ -1124,7 +1972,7 @@ async fn create_server(
         args.extend(["sh".into(), "-c".into(), startup_command]);
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    podman(&args).map_err(internal)?;
+    podman(&args).map_err(|e| internal(e.to_string()))?;
 
     let server = state
         .db
@@ -1144,7 +1992,7 @@ async fn create_server(
             &payload.resources,
         )
         .await
-        .map_err(internal)?;
+        .map_err(|e| internal(e.to_string()))?;
 
     Ok(Json(server))
 }
@@ -1157,17 +2005,22 @@ async fn server_action(
 
     match action.as_str() {
         "start" => {
-            podman(&["start", &container]).map_err(internal)?;
+            podman(&["start", &container]).map_err(|e| internal(e.to_string()))?;
         }
         "stop" => {
-            podman(&["stop", &container]).map_err(internal)?;
+            podman(&["stop", &container]).map_err(|e| internal(e.to_string()))?;
         }
         "restart" => {
-            podman(&["restart", &container]).map_err(internal)?;
+            podman(&["restart", &container]).map_err(|e| internal(e.to_string()))?;
         }
         "delete" => {
-            podman(&["rm", "-f", &container]).map_err(internal)?;
-            state.db.servers().delete(&id).await.map_err(internal)?;
+            podman(&["rm", "-f", &container]).map_err(|e| internal(e.to_string()))?;
+            state
+                .db
+                .servers()
+                .delete(&id)
+                .await
+                .map_err(|e| internal(e.to_string()))?;
             return Ok(Json(Server {
                 id,
                 name: String::new(),
@@ -1194,7 +2047,7 @@ async fn server_action(
         .servers()
         .update_status(&id, &status)
         .await
-        .map_err(internal)?;
+        .map_err(|e| internal(e.to_string()))?;
 
     let server = state
         .db
@@ -1437,11 +2290,32 @@ async fn main() {
             std::process::exit(1);
         });
 
+    // Build WebAuthn relying party. Both values must match what the browser
+    // sees, otherwise registration and authentication ceremonies will fail.
+    let rp_origin = env::var("LODESTONE_RP_ORIGIN")
+        .unwrap_or_else(|_| format!("http://localhost:{local_port}"));
+    let rp_origin_url = Url::parse(&rp_origin).expect("invalid origin URL");
+    let rp_id = env::var("LODESTONE_RP_ID")
+        .unwrap_or_else(|_| if dev { "localhost" } else { "lodestone.local" }.to_string());
+    let webauthn = Arc::new(
+        WebauthnBuilder::new(&rp_id, &rp_origin_url)
+            .expect("invalid webauthn config")
+            .rp_name("Lodestone Panel")
+            .build()
+            .expect("failed to build webauthn"),
+    );
+
     let state = AppState {
         db,
         identity,
         services_dir,
         local_port,
+        webauthn,
+        garage: Arc::new(
+            storage::GarageClient::from_env()
+                .unwrap_or_else(storage::GarageClient::disabled),
+        ),
+        passkey_challenges: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
     };
 
     let app = Router::new()
@@ -1449,7 +2323,37 @@ async fn main() {
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
-        .route("/api/auth/me", get(me))
+        .route("/api/auth/me", get(me).patch(update_profile))
+        .route("/api/auth/password", post(change_password))
+        .route("/api/auth/avatar", post(upload_avatar).delete(delete_avatar))
+        .route("/api/avatars/{id}", get(get_avatar))
+        // Passkey (WebAuthn) routes
+        .route("/api/auth/passkeys", get(list_passkeys))
+        .route("/api/auth/passkeys", post(create_passkey_start))
+        .route("/api/auth/passkeys/finish", post(create_passkey_finish))
+        .route("/api/auth/passkeys/login/start", post(login_passkey_start))
+        .route(
+            "/api/auth/passkeys/login/finish",
+            post(login_passkey_finish),
+        )
+        .route(
+            "/api/auth/passkeys/login/discoverable/start",
+            post(login_discoverable_start),
+        )
+        .route(
+            "/api/auth/passkeys/login/discoverable/finish",
+            post(login_discoverable_finish),
+        )
+        .route(
+            "/api/auth/passkeys/{id}",
+            axum::routing::delete(delete_passkey),
+        )
+        // TOTP (Authenticator App) routes
+        .route("/api/auth/totp/setup", get(totp_setup))
+        .route("/api/auth/totp/enable", post(totp_enable))
+        .route("/api/auth/totp/disable", post(totp_disable))
+        .route("/api/auth/totp/status", get(totp_status))
+        .route("/api/auth/totp/verify", post(totp_login_verify))
         .route("/api/shells", get(list_shells))
         .route("/api/daemon/status", get(daemon_status))
         .route(

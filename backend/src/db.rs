@@ -13,13 +13,17 @@ use crate::identity::Identity;
 
 pub mod auth;
 pub mod node;
+pub mod passkey;
 pub mod server;
 pub mod service;
+pub mod totp;
 
 pub use auth::AuthStore;
 pub use node::NodeStore;
+pub use passkey::PasskeyStore;
 pub use server::ServerStore;
 pub use service::ServiceStore;
+pub use totp::TotpStore;
 
 /// Database connection pool and schema initialization.
 #[derive(Clone)]
@@ -62,6 +66,14 @@ impl Database {
 
     pub fn services(&self) -> ServiceStore {
         ServiceStore::new(self.pool.clone())
+    }
+
+    pub fn passkeys(&self) -> PasskeyStore {
+        PasskeyStore::new(self.pool.clone())
+    }
+
+    pub fn totp(&self) -> TotpStore {
+        TotpStore::new(self.pool.clone())
     }
 
     pub fn pool(&self) -> &SqlitePool {
@@ -194,16 +206,43 @@ impl Database {
         sqlx::query(
             r#"
             CREATE TABLE IF NOT EXISTS users (
-                id           TEXT PRIMARY KEY,
-                username     TEXT NOT NULL UNIQUE,
+                id            TEXT PRIMARY KEY,
+                username      TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
-                role         TEXT NOT NULL DEFAULT 'user',
-                created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+                display_name  TEXT NOT NULL DEFAULT '',
+                email         TEXT NOT NULL DEFAULT '',
+                avatar_key    TEXT NOT NULL DEFAULT '',
+                role          TEXT NOT NULL DEFAULT 'user',
+                created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+                totp_secret   TEXT NOT NULL DEFAULT '',
+                totp_enabled  INTEGER NOT NULL DEFAULT 0
             );
             "#,
         )
         .execute(pool)
         .await?;
+
+        // Add TOTP columns if upgrading from older schema
+        sqlx::query("ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT '';")
+            .execute(pool)
+            .await
+            .ok();
+        sqlx::query("ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;")
+            .execute(pool)
+            .await
+            .ok();
+        sqlx::query("ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT '';")
+            .execute(pool)
+            .await
+            .ok();
+        sqlx::query("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';")
+            .execute(pool)
+            .await
+            .ok();
+        sqlx::query("ALTER TABLE users ADD COLUMN avatar_key TEXT NOT NULL DEFAULT '';")
+            .execute(pool)
+            .await
+            .ok();
 
         sqlx::query(
             r#"
@@ -230,11 +269,36 @@ impl Database {
         .execute(pool)
         .await?;
 
+        // WebAuthn credentials. `credential` holds a serialised webauthn-rs
+        // Passkey (public key + counter + backup flags); no private keys here.
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS passkey_credentials (
+                id           TEXT PRIMARY KEY,
+                username     TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+                user_handle  TEXT NOT NULL,
+                name         TEXT NOT NULL,
+                credential   TEXT NOT NULL,
+                created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            "#,
+        )
+        .execute(pool)
+        .await?;
+
         // Create indexes
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_servers_node_id ON servers(node_id);")
             .execute(pool)
             .await?;
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);")
+            .execute(pool)
+            .await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_passkeys_username ON passkey_credentials(username);",
+        )
+        .execute(pool)
+        .await?;
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_passkeys_user_handle ON passkey_credentials(user_handle);")
             .execute(pool)
             .await?;
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_nodes_url ON nodes(url);")

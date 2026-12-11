@@ -116,6 +116,15 @@ pub fn random_hex(byte_count: usize) -> Result<String, String> {
     Ok(token)
 }
 
+/// Generate 20 random bytes for TOTP secret.
+pub fn random_bytes_20() -> Result<[u8; 20], String> {
+    let mut bytes = [0u8; 20];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|error| format!("could not read /dev/urandom: {error}"))?;
+    Ok(bytes)
+}
+
 /// Compare two credentials without short-circuiting on the first difference.
 pub fn constant_time_eq(left: &str, right: &str) -> bool {
     let left = left.as_bytes();

@@ -2,6 +2,10 @@
 export interface User {
   id: string;
   username: string;
+  displayName: string;
+  email: string;
+  /** Relative path; prepend the API base with `getAvatarUrl`. */
+  avatarUrl: string | null;
   role: "admin" | "user";
   createdAt: number;
 }
@@ -140,4 +144,78 @@ export interface ServerStats {
 /** Console output for a server's container. */
 export interface ServerLogs {
   lines: string[];
+}
+
+/** A registered passkey belonging to the signed-in user. */
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+// --- TOTP (Authenticator App) -----------------------------------------------
+
+export interface TotpSetupResponse {
+  secret: string;
+  uri: string;
+  qrCodeBase64: string;
+}
+
+export interface TotpStatus {
+  enabled: boolean;
+}
+
+// --- WebAuthn wire types ----------------------------------------------------
+// webauthn-rs serialises binary fields as unpadded base64url strings. The
+// helpers in lib/webauthn.ts convert them to/from the ArrayBuffers that the
+// browser's Credential Management API expects.
+
+export interface CredentialDescriptorJSON {
+  type: "public-key";
+  id: string;
+  transports?: string[];
+}
+
+export interface CreationChallengeResponse {
+  publicKey: {
+    rp: { name: string; id: string };
+    user: { id: string; name: string; displayName: string };
+    challenge: string;
+    pubKeyCredParams: { type: "public-key"; alg: number }[];
+    timeout?: number;
+    attestation?: string;
+    excludeCredentials?: CredentialDescriptorJSON[];
+    authenticatorSelection?: {
+      authenticatorAttachment?: string;
+      residentKey?: string;
+      requireResidentKey?: boolean;
+      userVerification?: string;
+    };
+  };
+}
+
+export interface RequestChallengeResponse {
+  publicKey: {
+    challenge: string;
+    rpId: string;
+    allowCredentials?: CredentialDescriptorJSON[];
+    timeout?: number;
+    userVerification?: string;
+  };
+}
+
+/** A credential produced by the browser, normalised for the backend. */
+export interface PasskeyCredentialJSON {
+  id: string;
+  rawId: string;
+  type: string;
+  response: {
+    clientDataJSON: string;
+    attestationObject?: string;
+    authenticatorData?: string;
+    signature?: string;
+    userHandle?: string | null;
+  };
+  clientExtensionResults?: Record<string, unknown>;
+  authenticatorAttachment?: string | null;
 }

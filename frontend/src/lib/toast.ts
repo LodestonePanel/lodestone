@@ -9,3 +9,8 @@ export function notifyError(message: string, title = "Something went wrong"): vo
 export function notifyInfo(message: string, title = "Notice"): void {
   toast.add({ type: "info", title, description: message });
 }
+
+/** Show a success notification. */
+export function notifySuccess(message: string, title = "Success"): void {
+  toast.add({ type: "success", title, description: message });
+}
