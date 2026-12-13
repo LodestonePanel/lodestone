@@ -204,59 +204,64 @@ export default function FilesPage() {
               </div>
               <Separator className="my-0" />
 
-              <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
-                <ResizablePanel defaultSize="80%" minSize={20}>
-                  <ResizablePanelGroup orientation="horizontal" className="h-full">
-                    <ResizablePanel defaultSize="30%" minSize={15} maxSize={50}>
-                      <FileExplorer
-                        currentPath={currentPath}
-                        setCurrentPath={setCurrentPath}
-                        onOpenFile={openFile}
-                        files={files}
-                        filesLoading={filesLoading}
-                        activePath={activePath}
-                      />
-                    </ResizablePanel>
-                    <ResizableHandle />
-                    <ResizablePanel defaultSize="70%" minSize={20}>
-                      <FileTabs
-                        openFiles={openFiles}
-                        activePath={activePath}
-                        onActivate={setActivePath}
-                        onClose={closeTab}
-                      />
-                      <div className="min-h-0 flex-1">
-                        {activeFile ? (
+              {activeFile ? (
+                <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+                  <ResizablePanel defaultSize="85%" minSize={20}>
+                    <ResizablePanelGroup orientation="horizontal" className="h-full">
+                      <ResizablePanel defaultSize="30%" minSize={15} maxSize={50}>
+                        <FileExplorer
+                          currentPath={currentPath}
+                          setCurrentPath={setCurrentPath}
+                          onOpenFile={openFile}
+                          files={files}
+                          filesLoading={filesLoading}
+                          activePath={activePath}
+                        />
+                      </ResizablePanel>
+                      <ResizableHandle />
+                      <ResizablePanel defaultSize="70%" minSize={20}>
+                        <FileTabs
+                          openFiles={openFiles}
+                          activePath={activePath}
+                          onActivate={setActivePath}
+                          onClose={closeTab}
+                        />
+                        <div className="min-h-0 flex-1">
                           <FileEditorPane
                             path={activeFile.path}
                             content={activeFile.content}
                             onSave={(content) => saveFile(activeFile.path, content)}
                           />
-                        ) : (
-                          <div className="min-h-0 flex-1 flex flex-col items-center justify-center p-6 text-center">
-                            <p className="text-sm text-muted-foreground">
-                              Open a file from the explorer to edit it.
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    </ResizablePanel>
-                  </ResizablePanelGroup>
-                </ResizablePanel>
-                <ResizableHandle />
-                <ResizablePanel
-                  defaultSize="15%"
-                  collapsible
-                  minSize={0}
-                  maxSize={50}
-                  panelRef={consoleRef}
-                  onResize={(size) => {
-                    setConsoleOpen(size.asPercentage > 0);
-                  }}
-                >
-                  <CollapsibleConsole open={consoleOpen} onToggle={toggleConsole} />
-                </ResizablePanel>
-              </ResizablePanelGroup>
+                        </div>
+                      </ResizablePanel>
+                    </ResizablePanelGroup>
+                  </ResizablePanel>
+                  <ResizableHandle />
+                  <ResizablePanel
+                    defaultSize="15%"
+                    collapsible
+                    minSize={0}
+                    maxSize={50}
+                    panelRef={consoleRef}
+                    onResize={(size) => {
+                      setConsoleOpen(size.asPercentage > 0);
+                    }}
+                  >
+                    <CollapsibleConsole open={consoleOpen} onToggle={toggleConsole} />
+                  </ResizablePanel>
+                </ResizablePanelGroup>
+              ) : (
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <FileExplorer
+                    currentPath={currentPath}
+                    setCurrentPath={setCurrentPath}
+                    onOpenFile={openFile}
+                    files={files}
+                    filesLoading={filesLoading}
+                    activePath={activePath}
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
