@@ -173,7 +173,11 @@ function withHighlight(text: string, query: string): ReactNode {
   return parts;
 }
 
-export function ServerConsole() {
+export function ServerConsole({
+  size = "default",
+}: {
+  size?: "default" | "compact";
+} = {}) {
   const { server, pending } = useServerLive();
   const id = server.id;
   const offline =
@@ -385,12 +389,18 @@ export function ServerConsole() {
   const reconnect = () => setAttempt((value) => value + 1);
 
   // Fixed console height - 60vh with min/max constraints
-  const consoleStyle = { "--console-height": "60vh" } as CSSProperties;
+  const consoleStyle: CSSProperties =
+    size === "compact" ? ({} as CSSProperties) : ({ "--console-height": "60vh" } as CSSProperties);
 
   return (
     <TooltipProvider>
       <div
-        className="flex h-[var(--console-height)] min-h-[32rem] max-h-[70vh] w-full min-w-0 flex-col overflow-hidden rounded-2xl border bg-background"
+        className={cn(
+          "flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-background",
+          size === "compact"
+            ? "h-full min-h-[12rem]"
+            : "h-[var(--console-height)] min-h-[32rem] max-h-[70vh] w-full",
+        )}
         style={consoleStyle}
       >
         <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">

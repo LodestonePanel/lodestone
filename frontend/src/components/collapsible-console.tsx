@@ -1,0 +1,43 @@
+"use client";
+
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useState } from "react";
+import { cn } from "cn";
+
+import { ServerConsole } from "@/components/server-console";
+
+/**
+ * Bottom console panel that can be extended or collapsed, similar to the
+ * panel in VSCode / Zed. Shares the server's live context via ServerConsole.
+ */
+export function CollapsibleConsole() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="flex min-w-0 flex-col border-t bg-background/50">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        aria-pressed={open}
+        aria-label={open ? "Collapse console" : "Expand console"}
+        className={cn(
+          "shrink-0 flex w-full items-center justify-between gap-2 border-b px-3 py-1.5 text-xs font-medium",
+          "transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        )}
+      >
+        <span className="flex items-center gap-2">
+          {open ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+          Console
+        </span>
+      </button>
+      <div
+        className={cn(
+          "transition-all duration-300 ease-out overflow-hidden",
+          open ? "h-[34vh] min-h-[16rem]" : "h-0",
+        )}
+      >
+        <ServerConsole size="compact" />
+      </div>
+    </div>
+  );
+}

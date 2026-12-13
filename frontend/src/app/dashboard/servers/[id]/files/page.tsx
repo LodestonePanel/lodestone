@@ -1,45 +1,36 @@
 "use client";
 
-import { ArrowLeft, ChevronRight, FileText, Folder, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { useAuth } from "@/components/auth-provider";
-import { FileEditor } from "@/components/file-editor";
+import { CollapsibleConsole } from "@/components/collapsible-console";
+import { ServerLiveProvider } from "@/components/server-live";
+import { FileEditorPane } from "@/components/file-editor-pane";
+import { FileExplorer } from "@/components/file-explorer";
+import { FileTabs } from "@/components/file-tabs";
 import { ServerSidebar } from "@/components/server-sidebar";
 import { ServerTabs } from "@/components/server-tabs";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { getServer, getServerFileContent, getServerFiles, saveServerFileContent } from "@/lib/api";
+import {
+  getServer,
+  getServerFileContent,
+  getServerFiles,
+  saveServerFileContent,
+  type ServerFileEntry,
+} from "@/lib/api";
 import type { Server } from "@/lib/types";
 import { notifyError, notifySuccess } from "@/lib/toast";
 
 export const dynamic = "force-dynamic";
 
-type FileEntry = {
-  name: string;
+type OpenFile = {
   path: string;
-  isDirectory: boolean;
-  size: number;
+  content: string;
 };
-
-function breadcrumbParts(path: string): { name: string; path: string }[] {
-  const parts: { name: string; path: string }[] = [];
-  let current = "";
-  for (const part of path.split("/")) {
-    if (part === "") continue;
-    current = current ? `${current}/${part}` : `/${part}`;
-    parts.push({ name: part, path: current });
-  }
-  return parts;
-}
-
-function formatSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${bytes} B`;
-}
 
 export default function FilesPage() {
   const { user } = useAuth();
@@ -49,12 +40,12 @@ export default function FilesPage() {
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentPath, setCurrentPath] = useState("/data");
-  const [files, setFiles] = useState<FileEntry[]>([]);
+  const [files, setFiles] = useState<ServerFileEntry[]>([]);
   const [filesLoading, setFilesLoading] = useState(true);
-  const [openingPath, setOpeningPath] = useState<string | null>(null);
-  const [editOpen, setEditOpen] = useState(false);
-  const [editingPath, setEditingPath] = useState("");
-  const [editingContent, setEditingContent] = useState("");
+  const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
+  const [activePath, setActivePath] = useState("");
+
+  const canWrite = user?.role === "admin";
 
   useEffect(() => {
     let active = true;
@@ -97,22 +88,55 @@ export default function FilesPage() {
 
   const openFile = useCallback(
     async (path: string) => {
-      setOpeningPath(path);
+      if (!canWrite) return;
       try {
         const data = await getServerFileContent(id, path);
-        setEditingPath(path);
-        setEditingContent(data.content);
-        setEditOpen(true);
+        setOpenFiles((previous) => {
+          if (previous.some((file) => file.path === path)) return previous;
+          return [...previous, { path, content: data.content }];
+        });
+        setActivePath(path);
       } catch (cause) {
         notifyError(
           cause instanceof Error ? cause.message : "Could not read the file.",
           "Open failed",
         );
-      } finally {
-        setOpeningPath(null);
+      }
+    },
+    [id, canWrite],
+  );
+
+  const saveFile = useCallback(
+    async (path: string, content: string) => {
+      try {
+        await saveServerFileContent(id, path, content);
+        setOpenFiles((previous) =>
+          previous.map((file) => (file.path === path ? { ...file, content } : file)),
+        );
+        notifySuccess("File saved.", "Saved");
+      } catch (cause) {
+        notifyError(
+          cause instanceof Error ? cause.message : "Could not save the file.",
+          "Save failed",
+        );
       }
     },
     [id],
+  );
+
+  const closeTab = useCallback(
+    (path: string) => {
+      setOpenFiles((previous) => {
+        const next = previous.filter((file) => file.path !== path);
+        if (next.length === 0) {
+          setActivePath("");
+        } else if (activePath === path) {
+          setActivePath(next[next.length - 1].path);
+        }
+        return next;
+      });
+    },
+    [activePath],
   );
 
   if (loading) {
@@ -145,126 +169,64 @@ export default function FilesPage() {
     );
   }
 
-  const canWrite = user?.role === "admin";
-  const crumbs = breadcrumbParts(currentPath);
+  const activeFile = openFiles.find((file) => file.path === activePath);
 
   return (
-    <main data-server-layout className="flex h-[calc(100dvh-3rem)] min-h-[32rem] flex-col">
-      <div className="flex min-h-0 flex-1">
-        <ServerSidebar server={server} />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="shrink-0 border-b bg-background/95 md:hidden">
-            <ServerTabs />
-          </div>
-          <div className="min-h-0 flex-1 overflow-auto">
-            <div className="flex min-h-full flex-col p-4 sm:p-6">
-              <div>
-                <h1 className="text-2xl font-medium tracking-[-0.03em] sm:text-[28px]">Files</h1>
-                <p className="mt-1.5 text-sm text-muted-foreground">
-                  {canWrite
-                    ? "Server files — click a file to edit it."
-                    : "Server files — read-only for your role."}
-                </p>
+    <ServerLiveProvider initialServer={server}>
+      <main data-server-layout className="flex h-[calc(100dvh-3rem)] min-h-[32rem] flex-col">
+        <div className="flex min-h-0 flex-1">
+          <ServerSidebar server={server} />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="shrink-0 border-b bg-background/95 md:hidden">
+              <ServerTabs />
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden flex-col">
+              <div className="shrink-0 flex items-center gap-2 border-b px-4 sm:p-3">
+                <h1 className="text-sm font-medium">Files</h1>
+                <span className="ml-auto text-xs font-mono text-muted-foreground">
+                  {canWrite ? "Editable" : "Read-only"}
+                </span>
               </div>
+              <Separator className="my-0" />
 
-              <div className="mt-4 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                {crumbs.map((part, index) => (
-                  <span key={part.path} className="flex items-center gap-1.5">
-                    {index > 0 && <ChevronRight className="size-3" />}
-                    <button
-                      type="button"
-                      onClick={() => setCurrentPath(part.path)}
-                      className="text-primary hover:underline"
-                    >
-                      {part.name}
-                    </button>
-                  </span>
-                ))}
-                {filesLoading && <Loader2 className="ml-1 size-3 animate-spin" />}
-              </div>
-
-              <Separator className="mt-3" />
-
-              <div className="mt-4 overflow-auto">
-                <table className="w-full border-collapse text-left">
-                  <thead>
-                    <tr className="border-b text-xs text-muted-foreground">
-                      <th className="pb-3 pr-4">Name</th>
-                      <th className="pb-3 pr-4 text-right">Type</th>
-                      <th className="pb-3 pr-4 text-right">Size</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {files.map((file) => {
-                      const clickable = file.isDirectory || canWrite;
-                      return (
-                        <tr
-                          key={file.path}
-                          onClick={() => {
-                            if (file.isDirectory) {
-                              setCurrentPath(file.path);
-                            } else if (canWrite) {
-                              void openFile(file.path);
-                            }
-                          }}
-                          className={`transition-colors ${
-                            clickable ? "cursor-pointer hover:bg-accent/50" : "opacity-70"
-                          }`}
-                        >
-                          <td className="py-3 pr-4">
-                            <div className="flex items-center gap-2">
-                              {file.isDirectory ? (
-                                <Folder className="size-4 text-muted-foreground" />
-                              ) : (
-                                <FileText className="size-4 text-muted-foreground" />
-                              )}
-                              <span className="max-w-xs truncate font-mono text-sm">
-                                {file.name}
-                              </span>
-                              {openingPath === file.path && (
-                                <Loader2 className="size-3 animate-spin text-muted-foreground" />
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3 pr-4 text-right">
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {file.isDirectory ? "dir" : "file"}
-                            </span>
-                          </td>
-                          <td className="py-3 pr-4 text-right">
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {file.isDirectory ? "—" : formatSize(file.size)}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {files.length === 0 && !filesLoading && (
-                      <tr>
-                        <td colSpan={3} className="py-8 text-center text-muted-foreground">
-                          No files found
-                        </td>
-                      </tr>
+              <div className="min-h-0 flex-1 flex overflow-hidden">
+                <FileExplorer
+                  currentPath={currentPath}
+                  setCurrentPath={setCurrentPath}
+                  onOpenFile={openFile}
+                  files={files}
+                  filesLoading={filesLoading}
+                />
+                <div className="min-w-0 flex-1 flex-col border-l">
+                  <FileTabs
+                    openFiles={openFiles}
+                    activePath={activePath}
+                    onActivate={setActivePath}
+                    onClose={closeTab}
+                  />
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    {activeFile ? (
+                      <FileEditorPane
+                        path={activeFile.path}
+                        content={activeFile.content}
+                        onSave={(content) => saveFile(activeFile.path, content)}
+                      />
+                    ) : (
+                      <div className="min-h-0 flex-1 flex flex-col items-center justify-center p-6 text-center">
+                        <p className="text-sm text-muted-foreground">
+                          Open a file from the explorer to edit it.
+                        </p>
+                      </div>
                     )}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
               </div>
+
+              <CollapsibleConsole />
             </div>
           </div>
         </div>
-      </div>
-
-      <FileEditor
-        key={editingPath}
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        path={editingPath}
-        content={editingContent}
-        onSave={async (content) => {
-          await saveServerFileContent(id, editingPath, content);
-          notifySuccess("File saved.", "Saved");
-        }}
-      />
-    </main>
+      </main>
+    </ServerLiveProvider>
   );
 }
