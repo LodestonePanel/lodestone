@@ -197,7 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {user && (
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-6">
+        <header className="sticky top-0 z-50 flex h-12 shrink-0 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur supports-backdrop-filter:bg-background/80 sm:px-6">
           <Link
             href="/dashboard"
             className="font-pixel text-base tracking-tight text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
