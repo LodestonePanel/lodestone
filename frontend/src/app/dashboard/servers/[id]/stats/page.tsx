@@ -1,20 +1,29 @@
 "use client";
 
-import { ArrowLeft, Cpu, HardDrive, MemoryStick, RefreshCw } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from "recharts";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { statusConfig } from "@/components/server-card";
 import { ServerSidebar } from "@/components/server-sidebar";
 import { ServerTabs } from "@/components/server-tabs";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { getServer, getServerStats } from "@/lib/api";
 import type { Server, ServerStats } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+
+const MAX_POINTS = 60; // ~3 minutes at 3s intervals
+const POLL_INTERVAL = 3_000;
+
+type HistoryPoint = {
+  t: number;
+  cpu: number;
+  memory: number;
+  disk: number;
+};
 
 function formatMib(value: number): string {
   if (value >= 1024) return `${(value / 1024).toFixed(1)} GiB`;
@@ -22,30 +31,118 @@ function formatMib(value: number): string {
   return `${value.toFixed(1)} MiB`;
 }
 
-function StatTile({
-  icon,
+function timestamp(): number {
+  return Date.now();
+}
+
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+function UsageChart({
   label,
   value,
   hint,
+  dataKey,
+  data,
+  color,
+  formatTick,
+  reference,
+  maxY,
 }: {
-  icon: React.ReactNode;
   label: string;
   value: string;
   hint?: string;
+  dataKey: keyof HistoryPoint;
+  data: HistoryPoint[];
+  color: string;
+  formatTick: (value: number) => string;
+  reference?: number;
+  maxY: number;
 }) {
+  const empty = data.length === 0;
+  const endTime = data.length > 0 ? data[data.length - 1].t : timestamp();
+
   return (
-    <div className="flex items-center gap-3 rounded-xl border bg-card/40 p-4">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="text-[11px] text-muted-foreground">{label}</p>
-        <p className="truncate font-mono text-sm font-medium">{value}</p>
-        {hint && <p className="truncate font-mono text-[11px] text-muted-foreground/70">{hint}</p>}
+    <div className="min-w-0 rounded-xl border bg-card/40 p-4">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <span className="text-xs text-muted-foreground">{label}</span>
+        <span className="truncate font-mono text-sm font-medium tabular-nums">{value}</span>
+      </div>
+      {hint && <p className="-mt-2 mb-2 font-mono text-[11px] text-muted-foreground/70">{hint}</p>}
+
+      <div className="relative">
+        <div
+          className="relative min-w-0 cursor-crosshair touch-pan-y"
+          style={{ height: empty ? 144 : 160 }}
+        >
+          {!empty ? (
+            <ResponsiveContainer width="100%" height={160}>
+              <AreaChart data={data} margin={{ top: 4, right: 4, left: 52, bottom: 0 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="t"
+                  type="number"
+                  domain={[endTime - 60_000, endTime]}
+                  tickLine={false}
+                  axisLine={false}
+                  minTickGap={36}
+                  tick={{ fontSize: 10 }}
+                  tickFormatter={formatTime}
+                  allowDataOverflow
+                />
+                <YAxis
+                  type="number"
+                  domain={[0, maxY]}
+                  tickLine={false}
+                  axisLine={false}
+                  width={52}
+                  tick={{ fontSize: 10 }}
+                  tickFormatter={formatTick}
+                  allowDataOverflow
+                />
+                {reference != null && reference > 0 && (
+                  <CartesianGrid
+                    horizontal
+                    vertical={false}
+                    strokeDasharray="4 4"
+                    stroke="var(--color-current)"
+                    strokeWidth={1}
+                    y={reference}
+                  />
+                )}
+                <Area
+                  type="monotone"
+                  dataKey={dataKey}
+                  stroke={color}
+                  strokeWidth={2}
+                  fill={color}
+                  fillOpacity={0.12}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="flex h-40 w-full items-center justify-center rounded-lg bg-muted/30">
+              <span className="text-xs text-muted-foreground">Waiting for data…</span>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
 }
+
+const COLORS = {
+  cpu: "oklch(0.72 0.17 160)", // green
+  memory: "oklch(0.7 0.15 250)", // blue
+  disk: "oklch(0.75 0.15 80)", // amber
+};
 
 export default function StatsPage() {
   const params = useParams();
@@ -53,6 +150,7 @@ export default function StatsPage() {
   const [server, setServer] = useState<Server | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [stats, setStats] = useState<ServerStats | null>(null);
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -71,7 +169,19 @@ export default function StatsPage() {
 
   const refresh = useCallback(async () => {
     try {
-      setStats(await getServerStats(id));
+      const next = await getServerStats(id);
+      setStats(next);
+      setHistory((points) =>
+        [
+          ...points,
+          {
+            t: timestamp(),
+            cpu: next.cpuPercent,
+            memory: next.memoryUsedMib,
+            disk: next.diskUsedMib,
+          },
+        ].slice(-MAX_POINTS),
+      );
     } catch {
       // Keep the last known values.
     } finally {
@@ -81,7 +191,7 @@ export default function StatsPage() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
+    const timer = window.setInterval(() => void refresh(), POLL_INTERVAL);
     return () => window.clearInterval(timer);
   }, [refresh]);
 
@@ -104,8 +214,10 @@ export default function StatsPage() {
     );
   }
 
-  const status = statusConfig[server.status] ?? statusConfig.unknown;
   const ramLimit = stats?.memoryLimitMib ?? 0;
+  const cpuMax = Math.max(100, Math.ceil((stats?.cpuPercent ?? 0) / 10) * 10);
+  const memMax = ramLimit > 0 ? Math.max(ramLimit, stats?.memoryUsedMib ?? 0) * 1.2 : 1024;
+  const diskMax = Math.max(stats?.diskUsedMib ?? 0, 1) * 1.2;
 
   return (
     <main data-server-layout className="flex h-[calc(100dvh-3rem)] min-h-[32rem] flex-col">
@@ -117,73 +229,73 @@ export default function StatsPage() {
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             <div className="flex min-h-full flex-col p-4 sm:p-6">
-              <section className="flex min-h-0 flex-1 flex-col">
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background">
-                  <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">
-                    <div className="flex items-center gap-2">
-                      <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
-                      <span className="font-mono text-xs font-medium text-muted-foreground">
-                        stats
-                      </span>
-                      <span className="hidden text-xs text-muted-foreground/70 sm:inline">
-                        {server.name}
-                      </span>
-                    </div>
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-7 text-muted-foreground hover:text-foreground"
-                              onClick={() => {
-                                setRefreshing(true);
-                                void refresh();
-                              }}
-                              disabled={refreshing}
-                              aria-label="Refresh usage"
-                            />
-                          }
-                        >
-                          <RefreshCw
-                            className={
-                              refreshing ? "animate-spin motion-reduce:animate-none" : "size-4"
-                            }
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent>Refresh</TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </div>
+              <div className="mb-3 flex justify-end">
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-muted-foreground hover:text-foreground"
+                          onClick={() => {
+                            setRefreshing(true);
+                            void refresh();
+                          }}
+                          disabled={refreshing}
+                          aria-label="Refresh usage"
+                        />
+                      }
+                    >
+                      <RefreshCw
+                        className={
+                          refreshing ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
+                        }
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>Refresh</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
 
-                  <div className="flex-1 p-4 sm:p-6">
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <StatTile
-                        icon={<Cpu className="size-4" />}
-                        label="CPU"
-                        value={`${(stats?.cpuPercent ?? 0).toFixed(1)}%`}
-                        hint="Live container usage"
-                      />
-                      <StatTile
-                        icon={<MemoryStick className="size-4" />}
-                        label="RAM"
-                        value={formatMib(stats?.memoryUsedMib ?? 0)}
-                        hint={ramLimit > 0 ? `of ${formatMib(ramLimit)}` : "No limit reported"}
-                      />
-                      <StatTile
-                        icon={<HardDrive className="size-4" />}
-                        label="Disk"
-                        value={formatMib(stats?.diskUsedMib ?? 0)}
-                        hint="Writable layer"
-                      />
-                    </div>
-                    <p className="mt-4 font-mono text-[11px] text-muted-foreground/70">
-                      Refreshes every 5 seconds
-                    </p>
-                  </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <UsageChart
+                  label="CPU"
+                  value={`${(stats?.cpuPercent ?? 0).toFixed(1)}%`}
+                  dataKey="cpu"
+                  data={history}
+                  color={COLORS.cpu}
+                  formatTick={(v) => `${v.toFixed(0)}%`}
+                  maxY={cpuMax}
+                />
+                <UsageChart
+                  label="RAM"
+                  value={formatMib(stats?.memoryUsedMib ?? 0)}
+                  hint={ramLimit > 0 ? `of ${formatMib(ramLimit)}` : "No limit reported"}
+                  dataKey="memory"
+                  data={history}
+                  color={COLORS.memory}
+                  formatTick={formatMib}
+                  reference={ramLimit}
+                  maxY={memMax}
+                />
+                <div className="lg:col-span-2">
+                  <UsageChart
+                    label="Disk"
+                    value={formatMib(stats?.diskUsedMib ?? 0)}
+                    hint="Writable layer"
+                    dataKey="disk"
+                    data={history}
+                    color={COLORS.disk}
+                    formatTick={formatMib}
+                    maxY={diskMax}
+                  />
                 </div>
-              </section>
+              </div>
+
+              <p className="mt-3 font-mono text-[11px] text-muted-foreground/70">
+                Updates every 3 seconds · last {MAX_POINTS} samples
+              </p>
             </div>
           </div>
         </div>
