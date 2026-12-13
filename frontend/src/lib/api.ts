@@ -180,9 +180,35 @@ export const sendServerCommand = (id: string, command: string) =>
     body: JSON.stringify({ command }),
   });
 
-export const serverAction = (id: string, action: "start" | "stop" | "restart") =>
+export const serverAction = (
+  id: string,
+  action: "start" | "stop" | "restart" | "suspend" | "resume" | "delete",
+) =>
   request<Server>(`/api/servers/${encodeURIComponent(id)}/${action}`, {
     method: "POST",
+  });
+
+export interface ServerFileEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  size: number;
+}
+
+export const getServerFiles = (id: string, path?: string) =>
+  request<ServerFileEntry[]>(
+    `/api/servers/${encodeURIComponent(id)}/files${path ? `?path=${encodeURIComponent(path)}` : ""}`,
+  );
+
+export const getServerFileContent = (id: string, path: string) =>
+  request<{ content: string }>(
+    `/api/servers/${encodeURIComponent(id)}/file/${encodeURIComponent(path)}`,
+  );
+
+export const saveServerFileContent = (id: string, path: string, content: string) =>
+  request<void>(`/api/servers/${encodeURIComponent(id)}/file/${encodeURIComponent(path)}`, {
+    method: "POST",
+    body: JSON.stringify({ content }),
   });
 
 export const createService = (key: string, source: string) =>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartNoAxesCombined, Terminal, type LucideIcon } from "lucide-react";
+import { ChartNoAxesCombined, FileText, Settings, Terminal, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 
@@ -27,6 +27,18 @@ export function ServerTabs({
       href: `/dashboard/servers/${serverId}/stats`,
       label: "Stats",
       icon: ChartNoAxesCombined,
+      external: true,
+    },
+    {
+      href: `/dashboard/servers/${serverId}/settings`,
+      label: "Settings",
+      icon: Settings,
+      external: true,
+    },
+    {
+      href: `/dashboard/servers/${serverId}/files`,
+      label: "Files",
+      icon: FileText,
       external: true,
     },
   ];
