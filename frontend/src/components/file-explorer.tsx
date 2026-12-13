@@ -34,6 +34,7 @@ export function FileExplorer({
           size="icon"
           onClick={() => void setCurrentPath(currentPath)}
           aria-label="Refresh file list"
+          className="hover:scale-90 active:scale-95 transition-transform duration-100"
         >
           <RotateCw className="size-3.5 animate-spin motion-reduce:animate-none" />
         </Button>
@@ -43,21 +44,21 @@ export function FileExplorer({
 
       <div className="min-h-0 flex-1 overflow-auto p-1">
         {filesLoading ? (
-          <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+          <div className="flex h-full items-center justify-center text-sm text-muted-foreground animate-in fade-in duration-200">
             <Loader2 className="animate-spin" />
           </div>
         ) : files.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-sm text-muted-foreground px-4">
+          <div className="flex h-full flex-col items-center justify-center text-sm text-muted-foreground px-4 animate-in fade-in duration-300">
             No files found
           </div>
         ) : (
           <div className="space-y-0.5">
             {crumbs.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 text-xs text-muted-foreground animate-in fade-in duration-200">
                 <button
                   type="button"
                   onClick={() => setCurrentPath("/")}
-                  className="text-primary hover:underline"
+                  className="text-primary hover:underline active:scale-95 transition-transform duration-100"
                 >
                   /
                 </button>
@@ -69,7 +70,7 @@ export function FileExplorer({
                       <button
                         type="button"
                         onClick={() => setCurrentPath(path)}
-                        className="text-primary hover:underline"
+                        className="text-primary hover:underline active:scale-95 transition-transform duration-100"
                       >
                         {part}
                       </button>
@@ -89,13 +90,16 @@ export function FileExplorer({
                     else onOpenFile(file.path);
                   }}
                   className={cn(
-                    "flex w-full items-center gap-2 px-2 py-1.5 text-sm transition-all duration-150 hover:bg-accent/50 rounded-lg",
+                    "flex w-full items-center gap-2 px-2 py-1.5 text-sm transition-all duration-150 hover:bg-accent/50 rounded-lg active:scale-95",
                     activePath === file.path
                       ? "bg-accent text-foreground"
                       : "text-muted-foreground hover:text-foreground",
                     "animate-in fade-in slide-in-from-left-2 duration-200",
-                    index > 0 && "delay-100",
-                    index > 1 && "delay-200",
+                    index > 0 && "delay-50",
+                    index > 1 && "delay-100",
+                    index > 2 && "delay-150",
+                    index > 3 && "delay-200",
+                    index > 4 && "delay-250",
                   )}
                 >
                   {file.isDirectory ? (

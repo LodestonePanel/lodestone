@@ -1,7 +1,8 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { useCallback, useState } from "react";
+import { cn } from "cn";
 
 import { type FileLanguage, FileCodeEditor } from "@/components/file-code-editor";
 
@@ -19,6 +20,7 @@ export function FileEditorPane({
 }) {
   const [value, setValue] = useState(content);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const language = languageForPath(path);
 
   const handleSave = useCallback(async () => {
@@ -26,6 +28,8 @@ export function FileEditorPane({
     try {
       await onSave(value);
       notifySuccess("File saved.", "Saved");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 600);
     } catch (cause) {
       notifyError(
         cause instanceof Error ? cause.message : "Could not save the file.",
@@ -44,9 +48,20 @@ export function FileEditorPane({
         <span className="truncate font-mono text-muted-foreground">{path}</span>
         <div className="flex items-center gap-2">
           <span className="font-mono text-[10px] text-muted-foreground/70">{fileName}</span>
-          <Button type="button" onClick={() => void handleSave()} disabled={saving} size="sm">
+          <Button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={saving}
+            size="sm"
+            className={cn(
+              "transition-colors duration-200 hover:scale-105 active:scale-95",
+              saved ? "bg-emerald-500 text-emerald-950" : "",
+            )}
+          >
             {saving ? (
               <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+            ) : saved ? (
+              <Check className="size-3.5" />
             ) : null}
             Save
           </Button>

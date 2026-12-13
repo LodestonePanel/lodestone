@@ -29,7 +29,7 @@ export function FileTabs({
   );
 
   return (
-    <div className="shrink-0 border-b bg-background/50">
+    <div className="shrink-0 border-b bg-background/50 animate-in fade-in duration-200">
       <Tabs value={activePath} onValueChange={onActivate}>
         <TabsList className="h-8 px-1">
           {openFiles.map((file) => {
@@ -40,10 +40,10 @@ export function FileTabs({
                 key={file.path}
                 value={file.path}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 text-sm transition-colors",
+                  "group flex items-center gap-1.5 px-3 text-sm transition-all duration-150 rounded-lg active:scale-95",
                   active
-                    ? "bg-background font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? "bg-background font-medium text-foreground shadow-sm data-[active=true]:bg-accent/20"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
                 )}
               >
                 <FileText className="size-3.5 shrink-0" />
@@ -53,7 +53,11 @@ export function FileTabs({
                   size="icon"
                   variant="ghost"
                   onClick={(event) => handleClose(file.path, event)}
-                  className="ml-1.5 size-5 shrink-0 opacity-0 group-hover:opacity-100 group-data-active:opacity-100 hover:text-destructive"
+                  className={cn(
+                    "ml-1.5 size-5 shrink-0 transition-all duration-150 opacity-0 group-hover:opacity-100",
+                    active ? "opacity-40 group-hover:opacity-100" : "",
+                    "hover:text-destructive hover:scale-110 active:scale-95",
+                  )}
                   aria-label={`Close ${name}`}
                 >
                   <X className="size-3.5" />

@@ -196,7 +196,7 @@ export default function FilesPage() {
               <ServerTabs />
             </div>
             <div className="min-h-0 flex-1 overflow-hidden flex-col">
-              <div className="shrink-0 flex items-center gap-2 border-b px-4 sm:p-3">
+              <div className="shrink-0 flex items-center gap-2 border-b px-4 sm:p-3 animate-in fade-in slide-in-from-top-2 duration-300">
                 <h1 className="text-sm font-medium">Files</h1>
                 <span className="ml-auto text-xs font-mono text-muted-foreground">
                   {canWrite ? "Editable" : "Read-only"}
