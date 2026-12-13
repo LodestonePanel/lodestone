@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronRight, FileText, Folder, Loader2, RotateCw } from "lucide-react";
+import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -12,12 +13,14 @@ export function FileExplorer({
   onOpenFile,
   files,
   filesLoading,
+  activePath,
 }: {
   currentPath: string;
   setCurrentPath: (path: string) => void;
   onOpenFile: (path: string) => void;
   files: ServerFileEntry[];
   filesLoading: boolean;
+  activePath?: string;
 }) {
   const crumbs = currentPath.split("/").filter(Boolean);
 
@@ -77,7 +80,7 @@ export function FileExplorer({
             )}
 
             <div className="divide-y divide-border/50">
-              {files.map((file) => (
+              {files.map((file, index) => (
                 <button
                   key={file.path}
                   type="button"
@@ -85,7 +88,15 @@ export function FileExplorer({
                     if (file.isDirectory) setCurrentPath(file.path);
                     else onOpenFile(file.path);
                   }}
-                  className="flex w-full items-center gap-2 px-2 py-1.5 text-sm transition-colors hover:bg-accent/50 rounded-lg"
+                  className={cn(
+                    "flex w-full items-center gap-2 px-2 py-1.5 text-sm transition-all duration-150 hover:bg-accent/50 rounded-lg",
+                    activePath === file.path
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                    "animate-in fade-in slide-in-from-left-2 duration-200",
+                    index > 0 && "delay-100",
+                    index > 1 && "delay-200",
+                  )}
                 >
                   {file.isDirectory ? (
                     <Folder className="size-4 text-muted-foreground" />

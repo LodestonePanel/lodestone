@@ -10,7 +10,8 @@ export type FileLanguage =
   | "json"
   | "yaml"
   | "shell"
-  | "dockerfile";
+  | "dockerfile"
+  | "skript";
 
 monaco.editor.defineTheme("lodestone-file", {
   base: "vs-dark",
@@ -28,6 +29,23 @@ monaco.editor.defineTheme("lodestone-file", {
     "editor.lineHighlightBackground": "#ffffff0d",
     "editorCursor.foreground": "#fafafa",
     "editorWidget.background": "#27272a",
+  },
+});
+
+monaco.languages.register({ id: "skript", extensions: [".sk"] });
+
+monaco.languages.setMonarchTokensProvider("skript", {
+  tokenizer: {
+    root: [
+      [/#.*$/, "comment"],
+      [/"(?:[^"\\]|\\.)*"/, "string"],
+      [
+        "\\b(?:command|on|if|else|while|loop|set|delete|add|remove|broadcast|message|send|give|teleport|wait|function|return|true|false)\\b",
+        "keyword",
+      ],
+      ["\\b\\d+(?:\\.\\d+)?\\b", "number"],
+      ["[{}\\[\\]()]", "operator"],
+    ],
   },
 });
 

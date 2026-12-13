@@ -1918,32 +1918,55 @@ async fn list_server_files(
     Query(query): Query<ListFilesQuery>,
 ) -> Result<Json<Vec<FileEntry>>, ApiError> {
     let _ = state;
-    let status = container_status(&id);
-    if status != "running" {
-        return Err(bad_request("Server is not running."));
-    }
-
     validate_file_path(&query.path)?;
     let container = container_name(&id);
-    // `stat` is available in both coreutils and BusyBox, while `find -printf`
-    // is GNU-only. `-exec ... +` batches calls so large directories stay fast.
-    let output = podman(&[
-        "exec",
-        &container,
-        "find",
-        &query.path,
-        "-maxdepth",
-        "1",
-        "-mindepth",
-        "1",
-        "-exec",
-        "stat",
-        "-c",
-        "%F\t%s\t%n",
-        "{}",
-        "+",
-    ])
-    .map_err(|e| internal(format!("Could not list files: {e}")))?;
+
+    let output = if container_status(&id) == "running" {
+        podman(&[
+            "exec",
+            &container,
+            "find",
+            &query.path,
+            "-maxdepth",
+            "1",
+            "-mindepth",
+            "1",
+            "-exec",
+            "stat",
+            "-c",
+            "%F\t%s\t%n",
+            "{}",
+            "+",
+        ])
+        .map_err(|e| internal(format!("Could not list files: {e}")))?
+    } else {
+        let temp_dir = std::env::temp_dir().join(format!("lodestone-files-{id}"));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+        podman(&[
+            "cp",
+            &format!("{container}:{path}", path = query.path),
+            temp_dir.to_str().unwrap(),
+        ])
+        .map_err(|e| internal(format!("Could not list files: {e}")))?;
+        let output = std::process::Command::new("find")
+            .args([
+                temp_dir.to_str().unwrap(),
+                "-maxdepth",
+                "1",
+                "-mindepth",
+                "1",
+                "-exec",
+                "stat",
+                "-c",
+                "%F\t%s\t%n",
+                "{}",
+                "+",
+            ])
+            .output()
+            .map_err(|e| internal(format!("Could not list files: {e}")))?;
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    };
 
     let mut entries = Vec::new();
     for line in output.lines() {
@@ -1981,17 +2004,18 @@ async fn get_server_file(
     State(_state): State<AppState>,
     Path((id, path)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
-    let status = container_status(&id);
-    if status != "running" {
-        return Err(bad_request("Server is not running."));
-    }
-
     let container = container_name(&id);
     let path = percent_decode(&path);
     validate_file_path(&path)?;
 
-    let output = podman(&["exec", &container, "cat", &path])
-        .map_err(|e| internal(format!("Could not read file: {e}")))?;
+    let output = if container_status(&id) == "running" {
+        podman(&["exec", &container, "cat", &path])
+            .map_err(|e| internal(format!("Could not read file: {e}")))?
+    } else {
+        // Container stopped: copy the file to stdout via podman cp.
+        podman(&["cp", &format!("{container}:{path}"), "-"])
+            .map_err(|e| internal(format!("Could not read file: {e}")))?
+    };
 
     Ok(Json(json!({ "content": output })))
 }
@@ -2001,41 +2025,37 @@ async fn save_server_file(
     Path((id, path)): Path<(String, String)>,
     Json(payload): Json<SaveFilePayload>,
 ) -> Result<StatusCode, ApiError> {
-    let status = container_status(&id);
-    if status != "running" {
-        return Err(bad_request("Server is not running."));
-    }
-
     let container = container_name(&id);
     let path = percent_decode(&path);
     validate_file_path(&path)?;
 
-    let mut child = Command::new("podman")
-        .args(["exec", "-i", &container, "sh", "-c", &format!("cat > \"{}\"", path)])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| internal(e.to_string()))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        use std::io::Write as _;
-        stdin
-            .write_all(payload.content.as_bytes())
+    let content = payload.content.into_bytes();
+    if container_status(&id) == "running" {
+        let mut child = Command::new("podman")
+            .args(["exec", "-i", &container, "sh", "-c", &format!("cat > \"{}\"", path)])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
             .map_err(|e| internal(e.to_string()))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| internal(e.to_string()))?;
-    if !output.status.success() {
-        return Err(bad_request("Could not write file."));
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write as _;
+            stdin.write_all(&content).map_err(|e| internal(e.to_string()))?;
+        }
+        let output = child
+            .wait_with_output()
+            .map_err(|e| internal(e.to_string()))?;
+        if !output.status.success() {
+            return Err(bad_request("Could not write file."));
+        }
+    } else {
+        // Container stopped: stage a temp file and copy it into the container.
+        let temp_path = std::env::temp_dir().join(format!("lodestone-file-{id}", id = path.replace('/', "_")));
+        std::fs::write(&temp_path, &content).map_err(|e| internal(e.to_string()))?;
+        podman(&["cp", temp_path.to_str().unwrap(), &format!("{container}:{path}")])
+            .map_err(|e| internal(format!("Could not write file: {e}")))?;
     }
     Ok(StatusCode::NO_CONTENT)
-}
-
-fn percent_decode(s: &str) -> String {
-    percent_encoding::percent_decode_str(s)
-        .decode_utf8_lossy()
-        .to_string()
 }
 
 fn validate_file_path(path: &str) -> Result<(), ApiError> {
@@ -2047,6 +2067,13 @@ fn validate_file_path(path: &str) -> Result<(), ApiError> {
     }
     Ok(())
 }
+
+fn percent_decode(s: &str) -> String {
+    percent_encoding::percent_decode_str(s)
+        .decode_utf8_lossy()
+        .to_string()
+}
+
 
 async fn create_server(
     State(state): State<AppState>,

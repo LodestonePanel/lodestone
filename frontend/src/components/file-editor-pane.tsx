@@ -66,5 +66,6 @@ function languageForPath(path: string): FileLanguage {
   if (name.endsWith(".yaml") || name.endsWith(".yml")) return "yaml";
   if (name === "dockerfile" || name.endsWith(".dockerfile")) return "dockerfile";
   if (name.endsWith(".sh")) return "shell";
+  if (name.endsWith(".sk")) return "skript";
   return "plaintext";
 }

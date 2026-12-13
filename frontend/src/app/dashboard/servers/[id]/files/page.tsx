@@ -3,7 +3,8 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PanelImperativeHandle } from "react-resizable-panels";
 
 import { useAuth } from "@/components/auth-provider";
 import { CollapsibleConsole } from "@/components/collapsible-console";
@@ -15,6 +16,7 @@ import { ServerSidebar } from "@/components/server-sidebar";
 import { ServerTabs } from "@/components/server-tabs";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import {
   getServer,
   getServerFileContent,
@@ -44,9 +46,22 @@ export default function FilesPage() {
   const [filesLoading, setFilesLoading] = useState(true);
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
   const [activePath, setActivePath] = useState("");
+  const [consoleOpen, setConsoleOpen] = useState(true);
+  const consoleRef = useRef<PanelImperativeHandle | null>(null);
 
   const canWrite = user?.role === "admin";
 
+  const toggleConsole = () => {
+    const panel = consoleRef.current;
+    if (!panel) return;
+    const willExpand = panel.isCollapsed();
+    if (willExpand) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
+    setConsoleOpen(willExpand);
+  };
   useEffect(() => {
     let active = true;
     getServer(id)
@@ -189,40 +204,59 @@ export default function FilesPage() {
               </div>
               <Separator className="my-0" />
 
-              <div className="min-h-0 flex-1 flex overflow-hidden">
-                <FileExplorer
-                  currentPath={currentPath}
-                  setCurrentPath={setCurrentPath}
-                  onOpenFile={openFile}
-                  files={files}
-                  filesLoading={filesLoading}
-                />
-                <div className="min-w-0 flex-1 flex-col border-l">
-                  <FileTabs
-                    openFiles={openFiles}
-                    activePath={activePath}
-                    onActivate={setActivePath}
-                    onClose={closeTab}
-                  />
-                  <div className="min-h-0 flex-1 overflow-hidden">
-                    {activeFile ? (
-                      <FileEditorPane
-                        path={activeFile.path}
-                        content={activeFile.content}
-                        onSave={(content) => saveFile(activeFile.path, content)}
+              <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+                <ResizablePanel defaultSize="80%" minSize={20}>
+                  <ResizablePanelGroup orientation="horizontal" className="h-full">
+                    <ResizablePanel defaultSize="30%" minSize={15} maxSize={50}>
+                      <FileExplorer
+                        currentPath={currentPath}
+                        setCurrentPath={setCurrentPath}
+                        onOpenFile={openFile}
+                        files={files}
+                        filesLoading={filesLoading}
+                        activePath={activePath}
                       />
-                    ) : (
-                      <div className="min-h-0 flex-1 flex flex-col items-center justify-center p-6 text-center">
-                        <p className="text-sm text-muted-foreground">
-                          Open a file from the explorer to edit it.
-                        </p>
+                    </ResizablePanel>
+                    <ResizableHandle />
+                    <ResizablePanel defaultSize="70%" minSize={20}>
+                      <FileTabs
+                        openFiles={openFiles}
+                        activePath={activePath}
+                        onActivate={setActivePath}
+                        onClose={closeTab}
+                      />
+                      <div className="min-h-0 flex-1">
+                        {activeFile ? (
+                          <FileEditorPane
+                            path={activeFile.path}
+                            content={activeFile.content}
+                            onSave={(content) => saveFile(activeFile.path, content)}
+                          />
+                        ) : (
+                          <div className="min-h-0 flex-1 flex flex-col items-center justify-center p-6 text-center">
+                            <p className="text-sm text-muted-foreground">
+                              Open a file from the explorer to edit it.
+                            </p>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <CollapsibleConsole />
+                    </ResizablePanel>
+                  </ResizablePanelGroup>
+                </ResizablePanel>
+                <ResizableHandle />
+                <ResizablePanel
+                  defaultSize="15%"
+                  collapsible
+                  minSize={0}
+                  maxSize={50}
+                  panelRef={consoleRef}
+                  onResize={(size) => {
+                    setConsoleOpen(size.asPercentage > 0);
+                  }}
+                >
+                  <CollapsibleConsole open={consoleOpen} onToggle={toggleConsole} />
+                </ResizablePanel>
+              </ResizablePanelGroup>
             </div>
           </div>
         </div>
