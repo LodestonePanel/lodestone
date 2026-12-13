@@ -1873,6 +1873,7 @@ dependencies = [
  "hmac 0.12.1",
  "image",
  "password-hash",
+ "percent-encoding",
  "qrcode",
  "reqwest",
  "serde",

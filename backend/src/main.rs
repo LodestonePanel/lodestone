@@ -18,7 +18,7 @@ use webauthn_rs::prelude::*;
 
 use axum::{
     Extension, Json, Router,
-    extract::{Path, Request, State},
+    extract::{Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -1330,8 +1330,27 @@ async fn change_password(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UploadAvatarPayload {
-    /// Raw PNG/JPEG bytes encoded as base64.
+    /// Square PNG bytes from the cropper, encoded as base64.
     data: String,
+}
+
+/// Re-encode an uploaded avatar as a small, square AVIF image.
+fn encode_avatar(bytes: &[u8]) -> Result<Vec<u8>, ApiError> {
+    use image::ImageEncoder as _;
+
+    let image = image::load_from_memory(bytes)
+        .map_err(|e| bad_request(format!("Unsupported image: {e}")))?;
+    let (width, height) = (image.width(), image.height());
+    let side = width.min(height);
+    let cropped = image::imageops::crop_imm(&image, (width - side) / 2, (height - side) / 2, side, side).to_image();
+    let resized = image::imageops::resize(&cropped, 256, 256, image::imageops::FilterType::Lanczos3);
+    let image = image::DynamicImage::ImageRgba8(resized);
+
+    let mut avif = Vec::new();
+    image::codecs::avif::AvifEncoder::new_with_speed_quality(&mut avif, 4, 80)
+        .write_image(image.as_bytes(), 256, 256, image::ExtendedColorType::Rgba8)
+        .map_err(|e| internal(format!("Could not encode avatar: {e}")))?;
+    Ok(avif)
 }
 
 async fn upload_avatar(
@@ -1354,25 +1373,20 @@ async fn upload_avatar(
         return Err(bad_request("Image must be between 1 byte and 5 MiB."));
     }
 
-    // Decode, validate and normalise to a square PNG so we never store
+    // Decode, centre-crop, downscale and re-encode as AVIF so we never store
     // arbitrary bytes as an avatar.
-    let image = image::load_from_memory(&bytes)
-        .map_err(|e| bad_request(format!("Unsupported image: {e}")))?;
-    let image = image::imageops::resize(
-        &image,
-        256,
-        256,
-        image::imageops::FilterType::Lanczos3,
-    );
-    let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(image)
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|e| internal(format!("Could not encode avatar: {e}")))?;
+    let avif = encode_avatar(&bytes)?;
+    let key = format!("{}.avif", user.id);
 
-    let key = format!("{}.png", user.id);
+    // Clean up the previous version, including avatars stored before the AVIF switch.
+    for old in [format!("{}.avif", user.id), format!("{}.png", user.id)] {
+        if old != key {
+            let _ = state.garage.delete_object(&old).await;
+        }
+    }
     state
         .garage
-        .put_object(&key, "image/png", &png)
+        .put_object(&key, "image/avif", &avif)
         .await
         .map_err(bad_request)?;
 
@@ -1390,14 +1404,17 @@ async fn delete_avatar(
     State(state): State<AppState>,
 ) -> Result<StatusCode, ApiError> {
     state.garage.ensure_configured().map_err(bad_request)?;
-    if let Some(key) = state
+    if state
         .db
         .auth()
         .avatar_key_by_id(&user.id)
         .await
         .map_err(internal)?
+        .is_some()
     {
-        let _ = state.garage.delete_object(&key).await;
+        for key in [format!("{}.avif", user.id), format!("{}.png", user.id)] {
+            let _ = state.garage.delete_object(&key).await;
+        }
         state
             .db
             .auth()
@@ -1434,7 +1451,7 @@ async fn get_avatar(
 
     Ok((
         StatusCode::OK,
-        [(header::CONTENT_TYPE, HeaderValue::from_str(&content_type).unwrap_or_else(|_| HeaderValue::from_static("image/png")))],
+        [(header::CONTENT_TYPE, HeaderValue::from_str(&content_type).unwrap_or_else(|_| HeaderValue::from_static("image/avif")))],
         bytes,
     )
         .into_response())
@@ -1504,6 +1521,9 @@ fn admin_only(path: &str, method: &Method) -> bool {
         || path.starts_with("/api/services/")
         || path == "/api/nodes"
         || path.starts_with("/api/nodes/")
+        || (path.starts_with("/api/servers/") && path.ends_with("/delete"))
+        || (path.starts_with("/api/servers/") && path.ends_with("/suspend"))
+        || (path.starts_with("/api/servers/") && path.ends_with("/resume"))
 }
 
 // --- Health -----------------------------------------------------------------
@@ -1834,7 +1854,13 @@ async fn server_command(
     }
 
     let container = container_name(&id);
-    if podman(&["exec", &container, "sh", "-c", "test -p /proc/1/fd/0"]).is_err() {
+    // `podman run -d` without `-i` gives PID 1 `/dev/null` as stdin, so writes
+    // silently disappear. With `-i` it is an anonymous pipe (`pipe:[...]`).
+    // `readlink` distinguishes the two; older `/proc` checks did not.
+    if podman(&["exec", &container, "readlink", "/proc/1/fd/0"])
+        .map(|target| target.trim() == "/dev/null")
+        .unwrap_or(false)
+    {
         return Err(bad_request(
             "This server was created without an interactive console. Recreate it to send commands.",
         ));
@@ -1843,20 +1869,183 @@ async fn server_command(
     let mut child = Command::new("podman")
         .args(["exec", "-i", &container, "sh", "-c", "cat > /proc/1/fd/0"])
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| internal(error.to_string()))?;
+    // If the container was started without `-i` its PID 1 has no readable
+    // stdin, so the write (or the exec itself) fails. Report that clearly
+    // instead of guessing from /proc, which lies for anonymous pipes.
     if let Some(mut stdin) = child.stdin.take() {
-        writeln!(stdin, "{command}").map_err(|error| internal(error.to_string()))?;
+        let _ = writeln!(stdin, "{command}");
     }
     let output = child
         .wait_with_output()
         .map_err(|error| internal(error.to_string()))?;
     if !output.status.success() {
-        return Err(bad_request("Could not send the command to the server."));
+        return Err(bad_request(
+            "This server was created without an interactive console. Recreate it to send commands.",
+        ));
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+// --- Server file handlers -------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListFilesQuery {
+    #[serde(default = "default_files_path")]
+    path: String,
+}
+
+fn default_files_path() -> String {
+    "/data".to_string()
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileEntry {
+    name: String,
+    path: String,
+    is_directory: bool,
+    size: u64,
+}
+
+async fn list_server_files(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<ListFilesQuery>,
+) -> Result<Json<Vec<FileEntry>>, ApiError> {
+    let _ = state;
+    let status = container_status(&id);
+    if status != "running" {
+        return Err(bad_request("Server is not running."));
+    }
+
+    validate_file_path(&query.path)?;
+    let container = container_name(&id);
+    // `stat` is available in both coreutils and BusyBox, while `find -printf`
+    // is GNU-only. `-exec ... +` batches calls so large directories stay fast.
+    let output = podman(&[
+        "exec",
+        &container,
+        "find",
+        &query.path,
+        "-maxdepth",
+        "1",
+        "-mindepth",
+        "1",
+        "-exec",
+        "stat",
+        "-c",
+        "%F\t%s\t%n",
+        "{}",
+        "+",
+    ])
+    .map_err(|e| internal(format!("Could not list files: {e}")))?;
+
+    let mut entries = Vec::new();
+    for line in output.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let file_type = parts.next().unwrap_or("");
+        let size = parts.next().unwrap_or("0").trim().parse::<u64>().unwrap_or(0);
+        let path = parts.next().unwrap_or("");
+        let name = path.rsplit('/').next().unwrap_or("");
+        if name.is_empty() {
+            continue;
+        }
+        let is_directory = file_type == "directory";
+        entries.push(FileEntry {
+            name: name.to_string(),
+            path: path.to_string(),
+            is_directory,
+            size: if is_directory { 0 } else { size },
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_directory
+            .cmp(&a.is_directory)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(Json(entries))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveFilePayload {
+    content: String,
+}
+
+async fn get_server_file(
+    State(_state): State<AppState>,
+    Path((id, path)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let status = container_status(&id);
+    if status != "running" {
+        return Err(bad_request("Server is not running."));
+    }
+
+    let container = container_name(&id);
+    let path = percent_decode(&path);
+    validate_file_path(&path)?;
+
+    let output = podman(&["exec", &container, "cat", &path])
+        .map_err(|e| internal(format!("Could not read file: {e}")))?;
+
+    Ok(Json(json!({ "content": output })))
+}
+
+async fn save_server_file(
+    State(_state): State<AppState>,
+    Path((id, path)): Path<(String, String)>,
+    Json(payload): Json<SaveFilePayload>,
+) -> Result<StatusCode, ApiError> {
+    let status = container_status(&id);
+    if status != "running" {
+        return Err(bad_request("Server is not running."));
+    }
+
+    let container = container_name(&id);
+    let path = percent_decode(&path);
+    validate_file_path(&path)?;
+
+    let mut child = Command::new("podman")
+        .args(["exec", "-i", &container, "sh", "-c", &format!("cat > \"{}\"", path)])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| internal(e.to_string()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write as _;
+        stdin
+            .write_all(payload.content.as_bytes())
+            .map_err(|e| internal(e.to_string()))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| internal(e.to_string()))?;
+    if !output.status.success() {
+        return Err(bad_request("Could not write file."));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn percent_decode(s: &str) -> String {
+    percent_encoding::percent_decode_str(s)
+        .decode_utf8_lossy()
+        .to_string()
+}
+
+fn validate_file_path(path: &str) -> Result<(), ApiError> {
+    if path.contains("..") {
+        return Err(bad_request("Path traversal is not allowed."));
+    }
+    if path.is_empty() {
+        return Err(bad_request("Path is required."));
+    }
+    Ok(())
 }
 
 async fn create_server(
@@ -2036,6 +2225,12 @@ async fn server_action(
                 status: "deleted".to_string(),
                 resources: ServerResources::default(),
             }));
+        }
+        "suspend" => {
+            podman(&["pause", &container]).map_err(|e| internal(e.to_string()))?;
+        }
+        "resume" => {
+            podman(&["unpause", &container]).map_err(|e| internal(e.to_string()))?;
         }
         _ => return Err(bad_request("Unknown action.")),
     }
@@ -2370,6 +2565,11 @@ async fn main() {
         .route("/api/nodes/{id}/test", axum::routing::post(test_node))
         .route("/api/servers", get(list_servers).post(create_server))
         .route("/api/servers/{id}", get(get_server))
+        .route("/api/servers/{id}/files", get(list_server_files))
+        .route(
+            "/api/servers/{id}/file/{*path}",
+            get(get_server_file).post(save_server_file),
+        )
         .route("/api/servers/{id}/stats", get(server_stats))
         .route("/api/servers/{id}/logs", get(server_logs))
         .route("/api/servers/{id}/command", post(server_command))
